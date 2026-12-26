@@ -375,6 +375,12 @@ package "linux_network" {
       properties { action = :limit port = "9091/tcp" from = "10.0.0.0/8" }
     }
 
+    step "host_bits" {
+      description = "Match the network ufw records for a source with host bits"
+      resource = "ufw_rule"
+      properties { port = "9092/tcp" from = "192.0.2.193/25" }
+    }
+
     step "app_from_source" {
       description = "Allow an application profile whose name has a space, from a source"
       resource = "ufw_rule"

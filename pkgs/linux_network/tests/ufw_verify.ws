@@ -9,6 +9,7 @@ fn verify(facts: Value) -> Result[bool, string] {
     let want = [
         "ufw allow 9090/tcp",
         "ufw limit from 10.0.0.0/8 to any port 9091 proto tcp",
+        "ufw allow from 192.0.2.128/25 to any port 9092 proto tcp",
         "ufw allow from 192.168.0.0/16 to any app 'WWW Full'",
     ]
     for w in want {
