@@ -103,7 +103,7 @@ fn sql_conn(params: Value, w: Want) -> Value {
         "server": Value::String(w.db_server),
         "sql_user": Value::String(common::param_str(params, "sql_user", "")),
         "sql_password": Value::String(common::param_str(params, "sql_password", "")),
-        "trust_server_certificate": Value::Bool(common::param_bool(params, "trust_server_certificate", true))
+        "trust_server_certificate": params.get("trust_server_certificate").unwrap_or(Value::Null)
     })
 }
 
@@ -113,7 +113,7 @@ fn sql_conn(params: Value, w: Want) -> Value {
 fn rights_login(w: Want, st: Value) -> string {
     if w.logon_type != 2 { return w.db_user }
     let id = ssrs::str_of(st, "identity_actual")
-    if !ssrs::is_local_server(w.db_server) && builtin_account(id) && !id.to_lower().starts_with("nt service\\") {
+    if !common::is_local_server(w.db_server) && builtin_account(id) && !id.to_lower().starts_with("nt service\\") {
         return ssrs::str_of(st, "user_domain") + "\\" + ssrs::str_of(st, "computer") + "$"
     }
     sql_login_name(id)
@@ -273,7 +273,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
             "$cfg.GenerateDatabaseCreationScript(" + common::ps_q(w.db_name) + ", 1033, $false)")?
     }
     if d.contains("rights") {
-        let remote = if ssrs::is_local_server(w.db_server) { "$false" } else { "$true" }
+        let remote = if common::is_local_server(w.db_server) { "$false" } else { "$true" }
         let windows_user = if w.logon_type == 1 { "$false" } else { "$true" }
         let user = if w.logon_type == 2 { ssrs::str_of(st2, "identity_actual") } else { w.db_user }
         run_generated(params, w, "database rights script",

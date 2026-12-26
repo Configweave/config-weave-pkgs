@@ -36,6 +36,9 @@ fn assertions(facts: Value) -> Result[bool, string] {
     expect("weave_app_db recovery model", q1("SELECT recovery_model_desc FROM sys.databases WHERE name = N'weave_app_db';")?, "SIMPLE")?
     expect("weave_app_db CDC", q1("SELECT CAST(is_cdc_enabled AS varchar(1)) FROM sys.databases WHERE name = N'weave_app_db';")?, "1")?
     expect("weave_app login", q1("SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.sql_logins WHERE name = N'weave_app' AND PWDCOMPARE(N'L0gin!Passw0rd', password_hash) = 1) THEN '1' ELSE '0' END;")?, "1")?
+    expect("weave_app policy", q1("SELECT CAST(is_policy_checked AS varchar(1)) FROM sys.sql_logins WHERE name = N'weave_app';")?, "0")?
+    expect("cw_policy policy", q1("SELECT CAST(is_policy_checked AS varchar(1)) FROM sys.sql_logins WHERE name = N'cw_policy';")?, "1")?
+    expect("cw_weak not created", q1("SELECT CAST(COUNT(*) AS varchar(4)) FROM sys.sql_logins WHERE name = N'cw_weak';")?, "0")?
     expect("weave_app user", q1("USE weave_app_db; SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'weave_app' AND SUSER_SNAME(sid) = N'weave_app') THEN '1' ELSE '0' END;")?, "1")?
     expect("weave_app in db_datareader", q1("USE weave_app_db; SELECT CAST(IS_ROLEMEMBER(N'db_datareader', N'weave_app') AS varchar(2));")?, "1")?
     expect("weave_app in db_datawriter", q1("USE weave_app_db; SELECT CAST(IS_ROLEMEMBER(N'db_datawriter', N'weave_app') AS varchar(2));")?, "1")?
