@@ -14,8 +14,8 @@ fn expect_version(binary: string, want: string) -> Result[unit, string] {
 // The testlab compares statuses, not messages. So this applies the test's own
 // playbook once more, with the binary the testlab left in the guest, and
 // reads the messages: `latest` is unchanged and names 7.4.9 and :zip, and
-// `fixed` fails naming 7.7.1 and :zip.
-fn expect_messages(test: string, latest: string, fixed: string) -> Result[bool, string] {
+// each step of `fixed` fails naming its version and :zip.
+fn expect_messages(test: string, latest: string, fixed: Map[string, string]) -> Result[bool, string] {
     let books = fs::glob("C:/weave/t/*__" + test + "/playbook")?
     if books.len() != 1 { return Err("expected one playbook of " + test + " under C:/weave/t, found " + str(books.len())) }
     let out = shell::run("C:/weave/config-weave.exe apply \"" + books[0].replace("\\", "/") + "\" test --json --continue-on-error", Value::Map(#{ "timeout": Value::Int(1200) }))?
@@ -29,12 +29,12 @@ fn expect_messages(test: string, latest: string, fixed: string) -> Result[bool, 
             seen = seen + 1
             if status != "already_configured" { return Err(latest + " is " + status + " on a further run: " + message) }
         }
-        if name == fixed {
+        if let Some(version) = fixed.get(name) {
             seen = seen + 1
-            if status != "error" || !message.contains("PowerShell 7.7.1 has no MSI") || !message.contains(":zip") { return Err(fixed + " does not name the version and :zip, but is " + status + ": " + message) }
+            if status != "error" || !message.contains("PowerShell " + version + " has no MSI") || !message.contains(":zip") { return Err(name + " does not name the version and :zip, but is " + status + ": " + message) }
         }
     }
-    if seen != 2 { return Err("the report does not hold " + latest + " and " + fixed + ": " + out.stdout) }
+    if seen != 1 + fixed.len() { return Err("the report does not hold " + latest + " and every fixed-version step: " + out.stdout) }
     for line in out.stderr.split("\n") {
         if line.contains("[" + latest + "]") && line.contains("7.4.9") && line.contains(":zip") { return Ok(true) }
     }

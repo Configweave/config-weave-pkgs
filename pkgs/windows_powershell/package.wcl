@@ -3548,7 +3548,7 @@ CMD
   // the MSI's root. Setup also installs the Visual C++ runtime, which winget
   // needs to start as SYSTEM.
   test "pwsh7_latest_without_msi_winget" {
-    description = "With :winget, version = \"latest\" installs the newest stable release that has an MSI when the newest release has none, never downgrades, and says so. A fixed version that winget offers only as MSIX is an error. Needs the network: aka.ms, winget's source and the PowerShell releases and tags on GitHub"
+    description = "With :winget, version = \"latest\" installs the newest stable release that has an MSI when the newest release has none, never downgrades, and says so. A fixed version without an MSI is an error, both when winget offers it only as MSIX and when winget does not list it. Needs the network: aka.ms, winget's source and the PowerShell releases and tags on GitHub"
     template = "x86_64/windows-server-2025"
     group = "win2025ps7nomsiwinget"
     memory = "4GiB"
@@ -3586,6 +3586,16 @@ CMD
       properties {
         method = :winget
         version = "7.7.1"
+      }
+    }
+
+    step "winget_fixed_unlisted" {
+      description = "A fixed version without an MSI that winget does not list is the same error"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :winget
+        version = "7.4.9"
       }
     }
   }
