@@ -495,7 +495,14 @@ Alpine, and keys and certificates made on the host. 4 resources:
   signed by a CA whose key is on the host (`ca_certificate` and
   `ca_private_key`), with `ensure`. It is replaced when it expires within
   `renew_before` (30 days by default), when the request or the issuer changes,
-  or when its signature does not verify.
+  or when its signature does not verify. An expired CA certificate is an
+  error, in check too. A new certificate ends no later than its CA: it gets
+  fewer days than `valid_days` when the CA ends before that, and it is an
+  error when it would then expire within `renew_before`.
+
+`csr` and `certificate` replace only an empty file or one of their own kind,
+in PEM or DER. Any other file at `path`, and one that also holds a private key,
+is an error and stays as it is.
 
 The last three run `openssl` (1.1.1 or later), which must be installed. They
 take no passphrase, so every key they read must be unencrypted. A CA signs
@@ -503,11 +510,11 @@ every name that a request asks for: keep the request file writable by trusted
 users only. A request for a CA certificate can only be self-signed. A service
 must be reloaded to use a new certificate.
 
-For `ca_certificate`, the `ca-certificates` package must be installed, for example by a package
-step that the `ca_certificate` step `requires`. Debian and Alpine do not
-check that the certificate is a CA certificate; the other distributions
-leave out one that is not, which is an error. A program that is already
-running keeps the trust store it loaded until it is restarted.
+For `ca_certificate`, the `ca-certificates` package must be installed, for
+example by a package step that the `ca_certificate` step `requires`. Debian and
+Alpine do not check that the certificate is a CA certificate; the other
+distributions leave out one that is not, which is an error. A program that is
+already running keeps the trust store it loaded until it is restarted.
 
 ### `linux_network`
 

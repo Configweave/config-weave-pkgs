@@ -57,7 +57,7 @@ package "linux_certs" {
   }
 
   resource "csr" {
-    description = "Ensure a certificate signing request (PKCS #10, PEM) exists for a private key. check builds the request again and compares everything but the signature, so another key, subject, name or usage is drift and the request is written again. A file that holds a private key is never overwritten. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
+    description = "Ensure a certificate signing request (PKCS #10, PEM) exists for a private key. check builds the request again and compares everything but the signature, so another key, subject, name or usage is drift and the request is written again. A file at path that is not empty and not a certificate request in PEM or DER, or that also holds a private key, is never overwritten: the step is an error. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
     script = "resources/csr.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute path of the request (no .. segments, not a symlink)" type = "string" required = true }
@@ -87,7 +87,7 @@ package "linux_certs" {
   }
 
   resource "certificate" {
-    description = "Ensure a certificate (X.509, PEM) exists for a request and does not expire soon. It is signed with the key of the request (self-signed: private_key) or by a CA whose key is on this host (ca_certificate and ca_private_key). Subject, names and usages come from the request; the serial number is random. The certificate is replaced when it expires within renew_before, when the request has another key, subject, name or usage, when the issuer differs, or when its signature does not verify. A new certificate is checked in the same way before it takes the place of the old one, which stays when the step fails. A CA signs every name the request asks for, so only trusted users may be able to write the request file; a request for a CA certificate is refused there and can only be self-signed. A file that holds a private key is never overwritten. A service that uses the certificate must be reloaded to see a new one. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
+    description = "Ensure a certificate (X.509, PEM) exists for a request and does not expire soon. It is signed with the key of the request (self-signed: private_key) or by a CA whose key is on this host (ca_certificate and ca_private_key). Subject, names and usages come from the request; the serial number is random. The certificate is replaced when it expires within renew_before, when the request has another key, subject, name or usage, when the issuer differs, or when its signature does not verify. A new certificate is checked in the same way before it takes the place of the old one, which stays when the step fails. A CA signs every name the request asks for, so only trusted users may be able to write the request file; a request for a CA certificate is refused there and can only be self-signed. An expired CA certificate is an error, in check too, even when the certificate itself is still valid. A new certificate ends no later than its CA certificate: it gets fewer days than valid_days when the CA ends before that, and it is an error when it would then expire within renew_before. A file at path that is not empty and not a certificate in PEM or DER, or that also holds a private key, is never overwritten: the step is an error. A service that uses the certificate must be reloaded to see a new one. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
     script = "resources/certificate.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute path of the certificate (no .. segments, not a symlink)" type = "string" required = true }
@@ -101,9 +101,9 @@ package "linux_certs" {
     }
     param "csr" { description = "Absolute path of the certificate request (required when present). Only read" type = "string" default = "" }
     param "private_key" { description = "For a self-signed certificate: absolute path of the unencrypted private key of the request. Not together with ca_certificate and ca_private_key. Only read" type = "string" default = "" }
-    param "ca_certificate" { description = "Absolute path of the CA certificate in PEM; the first one in the file signs. It must not be expired when a certificate is signed" type = "string" default = "" }
+    param "ca_certificate" { description = "Absolute path of the CA certificate in PEM; the first one in the file signs. It must not be expired: the step is then an error, in check too" type = "string" default = "" }
     param "ca_private_key" { description = "Absolute path of the unencrypted private key of ca_certificate. Only read" type = "string" default = "" }
-    param "valid_days" { description = "Days a new certificate stays valid, 1 to 36500. Must be longer than renew_before. An existing certificate's lifetime is not compared: renew_before decides when it is replaced" type = "int" default = 365 }
+    param "valid_days" { description = "Days a new certificate stays valid, 1 to 36500; fewer when the CA certificate ends before that. Must be longer than renew_before. An existing certificate's lifetime is not compared: renew_before decides when it is replaced" type = "int" default = 365 }
     param "renew_before" { description = "Replace the certificate once it expires within this span. Run the playbook more often than that" type = "duration" default = 30d }
     param "mode" { description = "Mode as 3 or 4 octal digits" type = "string" default = "0644" }
     param "owner" { description = "Optional file owner, as a user name or numeric uid" type = "string" default = "" }
@@ -1425,6 +1425,349 @@ SETUP
       resource = "certificate"
       expect = "already_configured"
       properties { path = "/srv/pki/old/never.crt" ensure = :absent }
+    }
+  }
+
+  // The next two tests have the same files and steps: OpenSSL 1.1 does not find
+  // out the format of a file by itself, and OpenSSL 3 does.
+
+  test "keys_guard" {
+    description = "A request or a certificate replaces only a file of its own kind or an empty one, and a key in any format stays as it is"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+umask 022
+command -v openssl >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssl >/dev/null; }
+mkdir -p /srv/pki/files
+cd /srv/pki/files
+for k in leaf other; do openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $k.key; done
+openssl req -new -key leaf.key -subj /CN=leaf.cw-test.invalid -out leaf.csr
+openssl req -x509 -new -key other.key -subj /CN=other.cw-test.invalid -days 300 -out cert.pem
+openssl req -new -key other.key -subj /CN=other.cw-test.invalid -out request.pem
+openssl pkey -in other.key -outform DER -out der.key
+openssl pkcs8 -topk8 -in other.key -passout pass:cw-test -outform DER -out encrypted.der
+openssl pkcs12 -export -in cert.pem -inkey other.key -passout pass: -out bundle.p12
+cat cert.pem other.key > bundle.pem
+cat request.pem other.key > request-bundle.pem
+openssl x509 -in cert.pem -outform DER -out cert.der
+cat cert.der der.key > bundle.der
+openssl req -in request.pem -outform DER -out request.der
+echo "not a certificate" > notes.txt
+: > empty.crt
+: > empty.csr
+mkdir /srv/pki/before
+cp -p * /srv/pki/before/
+SETUP
+    verify = "tests/keys_guard_verify.ws"
+
+    step "crt_der_key" {
+      description = "A certificate does not overwrite a key in DER"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/der.key" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_der_key" {
+      description = "A request does not overwrite a key in DER"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/der.key" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_encrypted_key" {
+      description = "A certificate does not overwrite an encrypted key in DER"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/encrypted.der" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_pkcs12" {
+      description = "A certificate does not overwrite a PKCS #12 file with a key"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/bundle.p12" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_pem_bundle" {
+      description = "A certificate does not overwrite a PEM file that holds a certificate and a key"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/bundle.pem" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_der_bundle" {
+      description = "A certificate does not overwrite a DER file that holds a certificate and a key"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/bundle.der" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_pem_bundle" {
+      description = "A request does not overwrite a PEM file that holds a request and a key"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/request-bundle.pem" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_text" {
+      description = "A certificate does not overwrite another file"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/notes.txt" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_text" {
+      description = "A request does not overwrite another file"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/notes.txt" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "csr_over_crt" {
+      description = "A request does not overwrite a certificate"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/cert.pem" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_over_csr" {
+      description = "A certificate does not overwrite a request"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/request.pem" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_der" {
+      description = "A certificate in DER is replaced"
+      resource = "certificate"
+      properties { path = "/srv/pki/files/cert.der" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_der" {
+      description = "A request in DER is replaced"
+      resource = "csr"
+      properties { path = "/srv/pki/files/request.der" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_empty" {
+      description = "An empty file is replaced by a certificate"
+      resource = "certificate"
+      properties { path = "/srv/pki/files/empty.crt" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_empty" {
+      description = "An empty file is replaced by a request"
+      resource = "csr"
+      properties { path = "/srv/pki/files/empty.csr" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+  }
+
+  test "keys_guard_openssl_1_1" {
+    description = "The same with OpenSSL 1.1 and busybox"
+    image = "alpine:3.16"
+    setup = <<'SETUP'
+set -e
+umask 022
+apk add -q openssl
+mkdir -p /srv/pki/files
+cd /srv/pki/files
+for k in leaf other; do openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $k.key; done
+openssl req -new -key leaf.key -subj /CN=leaf.cw-test.invalid -out leaf.csr
+openssl req -x509 -new -key other.key -subj /CN=other.cw-test.invalid -days 300 -out cert.pem
+openssl req -new -key other.key -subj /CN=other.cw-test.invalid -out request.pem
+openssl pkey -in other.key -outform DER -out der.key
+openssl pkcs8 -topk8 -in other.key -passout pass:cw-test -outform DER -out encrypted.der
+openssl pkcs12 -export -in cert.pem -inkey other.key -passout pass: -out bundle.p12
+cat cert.pem other.key > bundle.pem
+cat request.pem other.key > request-bundle.pem
+openssl x509 -in cert.pem -outform DER -out cert.der
+cat cert.der der.key > bundle.der
+openssl req -in request.pem -outform DER -out request.der
+echo "not a certificate" > notes.txt
+: > empty.crt
+: > empty.csr
+mkdir /srv/pki/before
+cp -p * /srv/pki/before/
+SETUP
+    verify = "tests/keys_guard_verify.ws"
+
+    step "crt_der_key" {
+      description = "A certificate does not overwrite a key in DER"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/der.key" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_der_key" {
+      description = "A request does not overwrite a key in DER"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/der.key" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_encrypted_key" {
+      description = "A certificate does not overwrite an encrypted key in DER"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/encrypted.der" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_pkcs12" {
+      description = "A certificate does not overwrite a PKCS #12 file with a key"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/bundle.p12" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_pem_bundle" {
+      description = "A certificate does not overwrite a PEM file that holds a certificate and a key"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/bundle.pem" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_der_bundle" {
+      description = "A certificate does not overwrite a DER file that holds a certificate and a key"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/bundle.der" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_pem_bundle" {
+      description = "A request does not overwrite a PEM file that holds a request and a key"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/request-bundle.pem" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_text" {
+      description = "A certificate does not overwrite another file"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/notes.txt" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_text" {
+      description = "A request does not overwrite another file"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/notes.txt" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "csr_over_crt" {
+      description = "A request does not overwrite a certificate"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/files/cert.pem" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_over_csr" {
+      description = "A certificate does not overwrite a request"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/files/request.pem" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "crt_der" {
+      description = "A certificate in DER is replaced"
+      resource = "certificate"
+      properties { path = "/srv/pki/files/cert.der" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_der" {
+      description = "A request in DER is replaced"
+      resource = "csr"
+      properties { path = "/srv/pki/files/request.der" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "crt_empty" {
+      description = "An empty file is replaced by a certificate"
+      resource = "certificate"
+      properties { path = "/srv/pki/files/empty.crt" csr = "/srv/pki/files/leaf.csr" private_key = "/srv/pki/files/leaf.key" }
+    }
+
+    step "csr_empty" {
+      description = "An empty file is replaced by a request"
+      resource = "csr"
+      properties { path = "/srv/pki/files/empty.csr" private_key = "/srv/pki/files/leaf.key" common_name = "leaf.cw-test.invalid" }
+    }
+  }
+
+  test "ca_expiry" {
+    description = "An expired CA certificate is an error, also for a certificate that ends later, and a new certificate ends no later than its CA"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+umask 022
+command -v openssl >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssl >/dev/null; }
+mkdir -p /srv/pki/ca /root/ca
+cd /srv/pki/ca
+for k in ca leaf; do openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $k.key; done
+openssl req -new -key leaf.key -subj /CN=leaf.cw-test.invalid -out leaf.csr
+openssl req -x509 -new -key ca.key -subj "/CN=CW Test CA" -days 100 -out ca100.crt
+openssl req -x509 -new -key ca.key -subj "/CN=CW Test CA" -days 20 -out ca20.crt
+# only openssl ca makes a certificate that has ended already
+cat > /root/ca/conf <<'CONF'
+[ca]
+default_ca = d
+[d]
+database = /root/ca/index
+new_certs_dir = /root/ca
+serial = /root/ca/serial
+default_md = sha256
+policy = p
+x509_extensions = e
+[p]
+commonName = supplied
+[e]
+basicConstraints = critical,CA:TRUE
+CONF
+: > /root/ca/index
+echo 01 > /root/ca/serial
+openssl req -new -key ca.key -subj "/CN=CW Test CA" -out /root/ca/csr
+openssl ca -batch -selfsign -config /root/ca/conf -keyfile ca.key -in /root/ca/csr -startdate 20200101000000Z -enddate 20210101000000Z -notext -out expired.crt
+if openssl x509 -noout -checkend 0 -in expired.crt; then exit 1; fi
+echo "basicConstraints=critical,CA:FALSE" > /root/ca/ext
+sign() { openssl x509 -req -in leaf.csr -CA $1.crt -CAkey ca.key -set_serial 7 -extfile /root/ca/ext -days $2 -out $3.crt; }
+sign expired 300 outlives
+sign ca20 5 kept
+sign ca20 5 brief
+mkdir /srv/pki/before
+cp -p * /srv/pki/before/
+SETUP
+    verify = "tests/ca_expiry_verify.ws"
+
+    step "outlives" {
+      description = "A certificate that is still valid is an error when its CA has expired"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/ca/outlives.crt" csr = "/srv/pki/ca/leaf.csr" ca_certificate = "/srv/pki/ca/expired.crt" ca_private_key = "/srv/pki/ca/ca.key" }
+    }
+
+    step "expired_new" {
+      description = "An expired CA signs no new certificate"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/ca/never.crt" csr = "/srv/pki/ca/leaf.csr" ca_certificate = "/srv/pki/ca/expired.crt" ca_private_key = "/srv/pki/ca/ca.key" }
+    }
+
+    step "shortened" {
+      description = "A new certificate ends no later than its CA"
+      resource = "certificate"
+      properties { path = "/srv/pki/ca/shortened.crt" csr = "/srv/pki/ca/leaf.csr" ca_certificate = "/srv/pki/ca/ca100.crt" ca_private_key = "/srv/pki/ca/ca.key" }
+    }
+
+    step "ca_ends_soon" {
+      description = "A CA that ends within renew_before is an error, and the old certificate stays"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/ca/kept.crt" csr = "/srv/pki/ca/leaf.csr" ca_certificate = "/srv/pki/ca/ca20.crt" ca_private_key = "/srv/pki/ca/ca.key" }
+    }
+
+    step "brief" {
+      description = "The same CA signs with a shorter renew_before"
+      resource = "certificate"
+      properties { path = "/srv/pki/ca/brief.crt" csr = "/srv/pki/ca/leaf.csr" ca_certificate = "/srv/pki/ca/ca20.crt" ca_private_key = "/srv/pki/ca/ca.key" renew_before = 10d }
     }
   }
 
