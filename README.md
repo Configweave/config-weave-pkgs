@@ -468,6 +468,10 @@ Alpine. 1 resource:
   certificate in the generated bundle. A new `content` under the same `name`
   replaces the old certificate, which is then no longer trusted. `:absent`
   removes `<name>.crt`; a copy that the distribution ships stays trusted.
+  When the file is gone already but the directory changed after the bundle was
+  generated, `:absent` updates the store too, because the certificate can still
+  be trusted. With `content` it does so only when the bundle has that
+  certificate.
   `content` holds exactly one certificate, and a damaged one is an error.
   When the tool fails or leaves the certificate out, the old file is put back
   and the step fails.
