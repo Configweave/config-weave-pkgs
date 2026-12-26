@@ -1,5 +1,6 @@
 use value
 use fs
+use log
 use path
 use http
 use shell
@@ -36,6 +37,21 @@ fn any_imported(ids: List[string]) -> Result[bool, string] {
         if common::key_imported(id)? { return Ok(true) }
     }
     Ok(false)
+}
+
+// The keys of the file `content` is about to replace lose their trust, so a
+// rotated key does not stay in the rpm database. A key that is in both files
+// is imported again right after. `content` is read first: when rpm refuses
+// it, nothing is removed.
+fn drop_replaced_keys(p: string, content: string) -> Result[unit, string] {
+    if !fs::is_file(p) || read_text(p) == content { return Ok(()) }
+    common::key_ids(content)?
+    if let Ok(ids) = common::key_ids(read_text(p)) {
+        for id in ids { common::delete_key(id)? }
+    } else {
+        log::warn(p + " holds no key that rpm can read, so no replaced key was removed from the rpm database")
+    }
+    Ok(())
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
@@ -93,6 +109,10 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         fs::copy(p, tmp)?
     } else {
         fs::write(tmp, content)?
+        if let Err(e) = drop_replaced_keys(p, content) {
+            fs::delete(tmp).unwrap_or(())
+            return Err(e)
+        }
     }
     let out = shell::bash("rpm --import " + common::q(tmp), Value::Null)?
     if !out.success {

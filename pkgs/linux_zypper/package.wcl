@@ -34,7 +34,7 @@ package "linux_zypper" {
   }
 
   resource "repository" {
-    description = "Ensure a zypper repository is defined with exactly these settings, or removed. Settings are read from the repository's section in /etc/zypp/repos.d and reconciled with zypper modifyrepo; a changed url, which modifyrepo cannot change, removes and adds the repository again. The URL is not probed when the repository is added"
+    description = "Ensure a zypper repository is defined with exactly these settings, or removed. Settings are read from the repository's section in /etc/zypp/repos.d and reconciled with zypper modifyrepo; a changed url, which modifyrepo cannot change, removes and adds the repository again. The URL is not probed when the repository is added. A login goes into username and password: they are written to /etc/zypp/credentials.d/config-weave-<alias>, owned by root with mode 0600, and the stored URL gets credentials=config-weave-<alias> added. That file is rewritten when it differs, and deleted when the repository is removed or declared without a login"
     script = "resources/repository.ws"
     concurrency = "exclusive"
     lock = "zypp"
@@ -47,15 +47,17 @@ package "linux_zypper" {
       symbol "present" { description = "Add the repository, or bring its settings in line" }
       symbol "absent"  { description = "Remove the repository (zypper removerepo)" }
     }
-    param "url" { description = "Repository URL, such as https://download.opensuse.org/repositories/X/15.6/ or dir:/srv/repo (required when present)" type = "string" default = "" }
+    param "url" { description = "Repository URL, such as https://download.opensuse.org/repositories/X/15.6/ or dir:/srv/repo (required when present). A password in it (user:password@) is refused; use username and password" type = "string" default = "" }
     param "name" { description = "Display name; empty means the alias" type = "string" default = "" }
     param "enabled" { description = "Whether the repository is enabled" type = "bool" default = true }
     param "autorefresh" { description = "Whether zypper refreshes its metadata automatically" type = "bool" default = true }
     param "gpgcheck" { description = "Whether zypper checks signatures for this repository" type = "bool" default = true }
+    param "username" { description = "User name for a repository that needs a login; needs password and an http://, https:// or ftp:// url without a user name or credentials= of its own. Must not start or end with whitespace. Only https keeps the login private on the network" type = "string" default = "" }
+    param "password" { description = "Password for username; use secret(\"...\"). Must not start or end with whitespace" type = "string" default = "" }
   }
 
   resource "gpg_key" {
-    description = "Ensure an RPM signing key is imported into the rpm database, with its armored copy at /etc/pki/rpm-gpg/<name>.asc, or that both are gone. Present checks the rpm database as well as the file, so a key removed with rpm -e is imported again. A url is downloaded once, and its stored copy stands for it afterwards: a key changed at the url is not noticed until the file is deleted"
+    description = "Ensure an RPM signing key is imported into the rpm database, with its armored copy at /etc/pki/rpm-gpg/<name>.asc, or that both are gone. Present checks the rpm database as well as the file, so a key removed with rpm -e is imported again. When content changes, every key of the old file is removed from the rpm database before the new content is imported, so a rotated key is no longer trusted. A key that another file also holds is removed too; the step for that file imports it again. A url is downloaded once, and its stored copy stands for it afterwards: a key changed at the url is not noticed. To fetch it again, apply the step with ensure = :absent first, which also removes the old key from the rpm database"
     script = "resources/gpg_key.ws"
     concurrency = "exclusive"
     lock = "zypp"
@@ -317,6 +319,96 @@ SETUP
     }
   }
 
+  // The url is that of a local server, which verify starts. Setup seeds a login
+  // file that drifted, a login that is no longer declared and one to remove.
+  test "repository_login" {
+    description = "repository keeps a login in a private credentials file that zypper uses, and refuses a password in url"
+    image = "opensuse/leap:15.6"
+    group = "leap"
+    memory = "2GiB"
+    setup = <<'SETUP'
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+c=/etc/zypp/credentials.d
+for r in cw-login cw-login-drift cw-login-dropped cw-login-gone cw-login-user cw-login-inurl cw-login-half cw-login-dir; do zypper -q rr $r >/dev/null 2>&1; rm -f $c/config-weave-$r; done
+mkdir -p $c
+for r in cw-login-drift cw-login-dropped cw-login-gone; do
+  zypper -q ar --no-check --refresh "http://127.0.0.1:8099/$r?credentials=config-weave-$r" $r || exit 1
+  printf 'username=cw\npassword=old\n' > $c/config-weave-$r
+  chmod 644 $c/config-weave-$r
+done
+# Answers 401 without a login and 404 with one, and writes each login it
+# gets to /tmp/cw-logins, in base64 as it was sent.
+cat > /tmp/cw-login-server.pl <<'PERL'
+use IO::Socket::INET;
+my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => 8099, Listen => 5, ReuseAddr => 1) or die $!;
+open(my $o, '>', '/tmp/cw-logins') or die $!; $o->autoflush(1);
+while (my $c = $s->accept) {
+  my $login = '';
+  while (my $l = <$c>) {
+    $l =~ s/\r?\n//; last if $l eq '';
+    $login = $1 if $l =~ /^Authorization: Basic (.*)/i;
+  }
+  print $o "$login\n" if $login ne '';
+  my $status = $login eq '' ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"cw\"" : '404 Not Found';
+  print $c "HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  close $c;
+}
+PERL
+SETUP
+    verify = "tests/zypper_repository_login_verify.ws"
+
+    step "login" {
+      description = "Add a repository with a login"
+      resource = "repository"
+      properties { alias = "cw-login" url = "http://127.0.0.1:8099/cw-login" username = "cw user" password = "p@ss:w#rd%40'=x" }
+    }
+
+    step "drift" {
+      description = "A wrong password and mode in the credentials file are brought back in line"
+      resource = "repository"
+      properties { alias = "cw-login-drift" url = "http://127.0.0.1:8099/cw-login-drift" username = "cw" password = "new" }
+    }
+
+    step "dropped" {
+      description = "A login that is no longer declared is removed"
+      resource = "repository"
+      properties { alias = "cw-login-dropped" url = "http://127.0.0.1:8099/cw-login-dropped" }
+    }
+
+    step "remove" {
+      description = "Remove a repository and its login"
+      resource = "repository"
+      properties { alias = "cw-login-gone" ensure = :absent }
+    }
+
+    step "user_in_url" {
+      description = "A user name without a password stays allowed in url"
+      resource = "repository"
+      properties { alias = "cw-login-user" url = "http://cw@127.0.0.1:8099/cw-login-user" }
+    }
+
+    step "password_in_url" {
+      description = "A password in url is refused"
+      resource = "repository"
+      expect = "error"
+      properties { alias = "cw-login-inurl" url = "http://cw:pw@127.0.0.1:8099/cw-login-inurl" }
+    }
+
+    step "half" {
+      description = "A user name without a password is refused"
+      resource = "repository"
+      expect = "error"
+      properties { alias = "cw-login-half" url = "http://127.0.0.1:8099/cw-login-half" username = "cw" }
+    }
+
+    step "scheme" {
+      description = "A login for a local directory is refused"
+      resource = "repository"
+      expect = "error"
+      properties { alias = "cw-login-dir" url = "dir:/srv/cw-plain" username = "cw" password = "pw" }
+    }
+  }
+
   // Real rpm --import of generated test keys. Setup leaves cw-reimport's
   // file in place but its key out of the rpm database, and imports
   // cw-gone's key with its file.
@@ -391,6 +483,60 @@ SETUP
       resource = "gpg_key"
       expect = "error"
       properties { name = "cw-both" content = "x" url = "https://example.invalid/key.asc" }
+    }
+  }
+
+  // The seeded file holds two keys, both imported. Its new content keeps the
+  // second one and has a new key in place of the first.
+  test "gpg_key_rotates" {
+    description = "gpg_key takes a replaced key out of the rpm database and keeps the keys that are still in content"
+    image = "opensuse/leap:15.6"
+    group = "leap"
+    memory = "2GiB"
+    setup = <<'SETUP'
+mkdir -p /etc/pki/rpm-gpg
+cat > /etc/pki/rpm-gpg/cw-rotate.asc <<'KEY'
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEaVW5ABYJKwYBBAHaRw8BAQdAW1CX0oOrDsS3jbQQFdeXfyZF/RyZ1tRp/Vq+
+7o7da1K0NENvbmZpZyBXZWF2ZSBSb3RhdGlvbiBvbGQgPG9sZEBjb25maWctd2Vh
+dmUuaW52YWxpZD6IkwQTFgoAOxYhBLpB41XSX8Waa2ng/DtN92SmDy0gBQJpVbkA
+AhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEDtN92SmDy0giUsBAPfH
+tIf9jvn3W/AlPSyqRtMF2ktiAxW+1dQWuJnfwFTWAQDrTky9A7EAUSMV85zqXjhX
+afqKF7JVq6rp14EoPKIFDg==
+=4cDb
+-----END PGP PUBLIC KEY BLOCK-----
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEaVW5ABYJKwYBBAHaRw8BAQdAFs9DG7KCFX00ZvqGJkpV6PQ3YeXkZmPY/XtK
+QAuNBia0NkNvbmZpZyBXZWF2ZSBSb3RhdGlvbiBrZXB0IDxrZXB0QGNvbmZpZy13
+ZWF2ZS5pbnZhbGlkPoiTBBMWCgA7FiEECLzsbaUuaH1Rj0Yvq7YN450c6O0FAmlV
+uQACGwMFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AACgkQq7YN450c6O3OYAD/
+VbSnXf0QcU7x3mwEX7SfvvpCFDPIT/NxlyQtldTiYC4A/RQe8AuubznFoiOtdFOf
+QFhA675tKI7E5VHO0d14LN8I
+=MIA5
+-----END PGP PUBLIC KEY BLOCK-----
+KEY
+for id in 29409301-6955b900 9d1ce8ed-6955b900 a60f2d20-6955b900; do rpm -q gpg-pubkey-$id >/dev/null 2>&1 && rpm -e --allmatches gpg-pubkey-$id; done
+rpm --import /etc/pki/rpm-gpg/cw-rotate.asc
+rpm -q gpg-pubkey-a60f2d20-6955b900 gpg-pubkey-9d1ce8ed-6955b900 || exit 1
+SETUP
+    verify = "tests/zypper_gpg_rotate_verify.ws"
+
+    step "refused" {
+      description = "Content that is not a key is an error and removes no key"
+      resource = "gpg_key"
+      expect = "error"
+      properties { name = "cw-rotate" content = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nnot a key\n-----END PGP PUBLIC KEY BLOCK-----\n" }
+    }
+
+    step "rotate" {
+      description = "Replace one of the two keys"
+      resource = "gpg_key"
+      properties {
+        name = "cw-rotate"
+        content = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVW5ABYJKwYBBAHaRw8BAQdAFs9DG7KCFX00ZvqGJkpV6PQ3YeXkZmPY/XtK\nQAuNBia0NkNvbmZpZyBXZWF2ZSBSb3RhdGlvbiBrZXB0IDxrZXB0QGNvbmZpZy13\nZWF2ZS5pbnZhbGlkPoiTBBMWCgA7FiEECLzsbaUuaH1Rj0Yvq7YN450c6O0FAmlV\nuQACGwMFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AACgkQq7YN450c6O3OYAD/\nVbSnXf0QcU7x3mwEX7SfvvpCFDPIT/NxlyQtldTiYC4A/RQe8AuubznFoiOtdFOf\nQFhA675tKI7E5VHO0d14LN8I\n=MIA5\n-----END PGP PUBLIC KEY BLOCK-----\n-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVW5ABYJKwYBBAHaRw8BAQdANKxPvZ6rM+esNamjHoFnaBQNcKdqX5sfor+f\n2SIXLVa0NENvbmZpZyBXZWF2ZSBSb3RhdGlvbiBuZXcgPG5ld0Bjb25maWctd2Vh\ndmUuaW52YWxpZD6IkwQTFgoAOxYhBJ2bKZdD9xXQPVcjwPn8BkEpQJMBBQJpVbkA\nAhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEPn8BkEpQJMBrEUA/jlP\nu8HXs69Pc9vhIzEMlcLfhGA5yvxLzf1Q6l4qvLMDAP95tIGi/7SscirsHGePISI2\nvOdzzurEu+OtLr9xajqnCg==\n=dNJ/\n-----END PGP PUBLIC KEY BLOCK-----\n"
+      }
     }
   }
 
