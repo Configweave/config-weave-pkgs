@@ -12,7 +12,7 @@ package "windows_share" {
       default = :present
 
       symbol "present" { description = "Create or reconcile the share" }
-      symbol "absent"  { description = "Remove the share; the directory and its files stay. Special (administrative) shares such as ADMIN$ and C$ are refused" }
+      symbol "absent"  { description = "Remove the share; the directory and its files stay. Special (administrative) shares such as ADMIN$ and C$ are refused. With the Server service disabled, a share that is still stored is an error" }
     }
     param "path" { description = "Directory backing the share, created when missing; required when present. Compared as a full path, case-insensitively and ignoring trailing separators. Changing it recreates the share, which drops its open sessions" type = "string" default = "" }
     param "description" { description = "Share description; empty leaves it unmanaged" type = "string" default = "" }

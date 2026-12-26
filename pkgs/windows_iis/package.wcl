@@ -367,7 +367,7 @@ package "windows_iis" {
       default = :present
 
       symbol "present" { description = "Add the binding" }
-      symbol "absent"  { description = "Remove the binding" }
+      symbol "absent"  { description = "Remove the binding. An applicationHost.config that IIS cannot read is an error, not an absent binding" }
     }
     param "protocol" {
       description = "Binding protocol"

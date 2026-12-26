@@ -103,7 +103,7 @@ package "windows_powershell" {
       default = :present
 
       symbol "present" { description = "Enable remoting and start the listeners" }
-      symbol "absent"  { description = "Disable the session configurations" }
+      symbol "absent"  { description = "Disable the session configurations. While WinRM is stopped they are read and disabled in the registry, and the service is left as it is" }
     }
     param "edition" {
       description = "Which PowerShell registers the endpoint"
@@ -115,7 +115,7 @@ package "windows_powershell" {
       symbol "pwsh_preview"       { description = "The PowerShell preview build" }
       symbol "windows_powershell" { description = "Windows PowerShell 5.1 — the microsoft.powershell endpoint" }
     }
-    param "configuration_name" { description = "Session configuration whose enabled state is checked; empty uses the edition's default endpoint name" type = "string" default = "" }
+    param "configuration_name" { description = "Session configuration whose enabled state is checked, and which :absent disables; empty uses the edition's default endpoint name" type = "string" default = "" }
     param "skip_network_profile_check" { description = "Enable remoting even on a public network profile (-SkipNetworkProfileCheck)" type = "bool" default = false }
   }
 
