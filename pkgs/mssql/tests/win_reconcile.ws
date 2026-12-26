@@ -161,7 +161,7 @@ fn features_incomplete(m: Machine) -> Result[bool, string] {
         if !r.message.contains("'" + uninstall + "'") { return Err("features not completely installed: the error does not have the command: " + r.message) }
     }
     let code = psh(m, "removing the features", "(Start-Process C:\\sqlsetup\\SETUP.EXE -ArgumentList '" + uninstall + "' -Wait -PassThru).ExitCode")?
-    if code == "3010" { m.reboot()? } else { expect("exit code of the uninstall", code, "0")? }
+    if code == "3010" { m.reboot()? } else { expect("exit code of the uninstall", code, "0")?; () }
     expect("full-text search after the uninstall", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "0")?
     converge(m, "features after the uninstall", want)?
     expect("full-text search after the way out", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "1")

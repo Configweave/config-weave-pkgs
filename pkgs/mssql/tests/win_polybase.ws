@@ -137,7 +137,7 @@ fn way_out(m: Machine, what: string, props: Value, names: List[string], uninstal
     refused("apply", m.apply_resource("mssql.instance", props)?)?
     expect(what + ", setup runs", setup_runs(m)?, runs)?
     let code = setup(m, uninstall)?
-    if code == "3010" { m.reboot()? } else { expect(what + ", exit code of the uninstall", code, "0")? }
+    if code == "3010" { m.reboot()? } else { expect(what + ", exit code of the uninstall", code, "0")?; () }
     status_is(what + ", check after the uninstall", m.check_resource("mssql.instance", props)?, "not_configured")
 }
 
@@ -157,7 +157,7 @@ fn on_existing_engine(m: Machine) -> Result[bool, string] {
 fn remove_polybase(m: Machine) -> Result[bool, string] {
     if recorded(m, "MSSQLSERVER", "SQL_Polybase_Core_Inst")? == "" { return Ok(true) }
     let code = setup(m, "/Q /ACTION=Uninstall /INSTANCENAME=MSSQLSERVER /FEATURES=POLYBASE")?
-    if code == "3010" { m.reboot()? } else { expect("removing POLYBASE", code, "0")? }
+    if code == "3010" { m.reboot()? } else { expect("removing POLYBASE", code, "0")?; () }
     Ok(true)
 }
 
