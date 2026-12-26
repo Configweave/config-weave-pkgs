@@ -1782,16 +1782,17 @@ package "windows_iis" {
 
   // The provider's passwords are stored encrypted and cannot be read back,
   // so a salted hash of the ones last written here is kept under
-  // HKLM\\SOFTWARE\\ConfigWeave\\windows_iis and compared instead; a password
-  // changed outside config-weave is not detected. See the script's header.
+  // HKLM\\SOFTWARE\\ConfigWeave\\windows_iis and compared instead. Only
+  // SYSTEM and Administrators can read that key. A password changed outside
+  // config-weave is not detected. See the script's header.
   resource "central_certificate_store" {
     description = "Ensure the IIS central certificate store's enabled state, share and credentials"
     script = "resources/central_certificate_store.ws"
     concurrency = "global"
-    param "enabled" { description = "Enable or disable the central certificate provider; needs the :cert_provider role service. Omitted with cert_store_location set means enabled; false disables it and ignores the other params" type = "bool" }
+    param "enabled" { description = "Enable or disable the central certificate provider; needs the :cert_provider role service. Omitted with cert_store_location set means enabled; false disables it, removes the recorded password hash and ignores the other params" type = "bool" }
     param "cert_store_location" { description = "Local path or UNC share holding the .pfx files; required to enable. IIS picks a certificate by matching the request's host name to the file name, so www.example.com needs www.example.com.pfx and a wildcard needs _.example.com.pfx" type = "string" default = "" }
     param "username" { description = "Account the provider reads the store as, local or domain; required to enable, for a local path too" type = "string" default = "" }
-    param "password" { description = "Password for username; required to enable. Passed through the environment, never logged, and compared through a stored salted hash" type = "string" default = "" }
+    param "password" { description = "Password for username; required to enable. Passed through the environment, never logged, and compared through a salted hash that only SYSTEM and Administrators can read" type = "string" default = "" }
     param "private_key_password" { description = "Password protecting the private keys in the .pfx files; empty when they are unprotected. Handled like password" type = "string" default = "" }
   }
 
@@ -4431,6 +4432,26 @@ package "windows_iis" {
       resource = "app_pool_environment_variable"
       expect = "error"
       properties { pool = "DefaultAppPool" name = "WEAVE_ENV" ensure = :absent }
+    }
+  }
+
+  // On its own machine, not in group win2025: it needs no state of the other
+  // tests, so it runs alone with a filter.
+  test "central_certificate_store_restricts_state" {
+    description = "A central certificate store that is configured already, with a recorded password hash in a key that every user can read, gets that key restricted"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes and no pipes. The hash is the
+    // one the resource records for this salt and the passwords of the step,
+    // so the access to the key is the only difference. The setup fails when
+    // Users (BU) have no access to the key.
+    setup = "mkdir C:\\weave-ccs & net user weave-ccs Lattice-91x! /add & powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-CertProvider,Web-Scripting-Tools; Import-Module WebAdministration; Enable-WebCentralCertProvider -CertStoreLocation C:\\weave-ccs -UserName weave-ccs -Password Lattice-91x! -PrivateKeyPassword weave-pk; $k = 'HKLM:\\SOFTWARE\\ConfigWeave\\windows_iis'; New-Item -Force $k; Set-ItemProperty $k CcsSalt 'weave-old-salt'; Set-ItemProperty $k CcsSecretHash '2931f1f971e4631ebf70284da214f234f51c2914066a5a27386bd41aaa864499'; if (-not (Get-Acl $k).Sddl.Contains(';BU)')) { throw 'Users have no access to the key' }"
+    verify = "tests/iis_central_certificate_store_verify.ws"
+
+    step "restricted" {
+      description = "Nothing but the access to the recorded hash differs"
+      resource = "central_certificate_store"
+      properties { cert_store_location = "C:\\weave-ccs" username = "weave-ccs" password = "Lattice-91x!" private_key_password = "weave-pk" }
     }
   }
 }

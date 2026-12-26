@@ -835,7 +835,8 @@ Behaviour worth knowing before writing a playbook:
   certificate store) reach PowerShell through the environment and are
   masked in the log. Write-only passwords are compared where IIS hands them
   back decrypted; the central certificate store keeps a salted hash of what
-  it last wrote.
+  it last wrote, in a registry key that only SYSTEM and Administrators can
+  read, until the store is disabled.
 - **Certificates.** `binding` checks both the configured certificate hash
   and the HTTP.sys binding. `self_signed_certificate` only ever matches
   self-signed certificates (issuer equal to subject) and, when it replaces
