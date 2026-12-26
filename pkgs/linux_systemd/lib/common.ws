@@ -68,6 +68,16 @@ fn require_segment(key: string, s: string) -> Result[unit, string] {
     Ok(())
 }
 
+// Whether a name ends in the suffix of a unit type that can have a unit
+// file. systemctl reads any other name as a service: `nginx` is
+// nginx.service. Scopes are left out: programs create them.
+fn has_unit_type(name: string) -> bool {
+    for t in ["service", "socket", "timer", "path", "mount", "automount", "swap", "target", "slice", "device"] {
+        if name.ends_with("." + t) { return true }
+    }
+    false
+}
+
 fn has_systemctl() -> Result[bool, string] {
     Ok(shell::bash("command -v systemctl >/dev/null 2>&1", Value::Null)?.success)
 }

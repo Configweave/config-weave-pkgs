@@ -7,13 +7,10 @@ use common
 
 fn unit_path(unit: string) -> string { "/etc/systemd/system/" + unit }
 
-// Scopes are left out: programs create them, and they have no unit file.
 fn validate_name(unit: string) -> Result[unit, string] {
     if unit == "" { return Err("missing 'name' parameter") }
     common::require_segment("name", unit)?
-    for t in ["service", "socket", "timer", "path", "mount", "automount", "swap", "target", "slice", "device"] {
-        if unit.ends_with("." + t) { return Ok(()) }
-    }
+    if common::has_unit_type(unit) { return Ok(()) }
     Err("'name' must end in a unit type (.service, .socket, .timer, .path, .mount, .automount, .swap, .target, .slice or .device): " + unit)
 }
 

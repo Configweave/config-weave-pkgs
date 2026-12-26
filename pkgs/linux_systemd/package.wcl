@@ -43,7 +43,7 @@ package "linux_systemd" {
   // The same shape as `service` for every unit type, plus `masked`. The body
   // is `content`, as in `unit_file`, because `unit` is the resource itself.
   resource "unit" {
-    description = "Ensure a systemd unit of any type: its unit file, boot enablement, running state and mask. Needs systemd running as PID 1. Every part except `ensure` defaults to unmanaged. When `content` is set and `state` is :running, a unit that is running from an older file is restarted after daemon-reload: a restarted mount is unmounted and mounted again, a restarted socket stops the service it triggers for that time, and a target, slice or device is only reloaded"
+    description = "Ensure a systemd unit of any type: its unit file, boot enablement, running state and mask. Needs systemd running as PID 1. Every part except `ensure` defaults to unmanaged. When `content` is set and `state` is :running, a unit that is running from an older file is restarted after daemon-reload: a restarted mount is unmounted and mounted again, a restarted socket stops the service it triggers for that time (when the socket then fails to start, that service stays stopped), and a target, slice or device is only reloaded"
     script = "resources/unit.ws"
     concurrency = "exclusive"
     param "name" { description = "Unit name with its type suffix, for example backup.timer: .service, .socket, .timer, .path, .mount, .automount, .swap, .target, .slice or .device. No '/', whitespace or glob characters, and no leading '.' or '-'. A mount, automount or swap is named after its path, as `systemd-escape -p` prints it. An instance (backup@home.timer) is a unit of its own" type = "string" required = true }
@@ -98,7 +98,7 @@ package "linux_systemd" {
       default = :present
 
       symbol "present" { description = "The file exists with exactly `content`. A masked unit (a link to /dev/null) is an error in apply; any other link is replaced by a real file and its target is left alone. A link whose target already has `content` stays" }
-      symbol "absent"  { description = "Delete the file, and its drop-in directory once that is empty. When this takes the unit away, the unit is first stopped and disabled, because systemd cannot disable it later. It is left as it is when it still exists without the file: a drop-in, a mask, an alias link, a slice or device, a file with a copy in another systemd directory such as /usr/lib/systemd/system, or an instance whose template is there. Running instances of a template are not stopped" }
+      symbol "absent"  { description = "Delete the file, and its drop-in directory once that is empty. When this takes the unit away, the unit is first stopped and disabled, because systemd cannot disable it later. It is left as it is when it still exists without the file: a drop-in, a name without a unit type, a mask, an alias link, a slice or device, a file with a copy in another systemd directory such as /usr/lib/systemd/system, or an instance whose template is there. Running instances of a template are not stopped" }
     }
     param "content" { description = "Unit file content (required when :present)" type = "string" default = "" }
     param "daemon_reload" { description = "Run systemctl daemon-reload after writing or deleting, and treat a unit systemd has not reloaded as drift. Skipped, without error, when systemctl is missing or systemd is not running (a container, a chroot): the file is then read at the next boot" type = "bool" default = false }

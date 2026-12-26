@@ -31,17 +31,18 @@ fn reloading(params: Value) -> Result[bool, string] {
     Ok(common::has_systemctl()? && common::systemd_running())
 }
 
-// Whether deleting the file leaves no unit of that name. A drop-in is no
-// unit, a mask hides one, an alias link only names another one, and slices
+// Whether deleting the file leaves no unit of that name. A drop-in or a
+// file without a unit type is no unit, a mask hides one, an alias link only names another one, and slices
 // and devices exist without a file. The same file in another directory of
 // systemd takes over, and so does the template of an instance.
 fn takes_unit_away(name: string, p: string) -> Result[bool, string] {
-    if name.contains("/") || name.ends_with(".slice") || name.ends_with(".device") { return Ok(false) }
+    if name.contains("/") || !common::has_unit_type(name) { return Ok(false) }
+    if name.ends_with(".slice") || name.ends_with(".device") { return Ok(false) }
     if !fs::lexists(p) || common::is_masked(p)? { return Ok(false) }
     if let Ok(target) = fs::read_link(p) {
         if path::filename(target) != name { return Ok(false) }
     }
-    let dirs = ["/run/systemd/system", "/run/systemd/generator", "/run/systemd/generator.late", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"]
+    let dirs = ["/run/systemd/system", "/run/systemd/transient", "/run/systemd/generator.early", "/run/systemd/generator", "/run/systemd/generator.late", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"]
     for dir in dirs {
         if fs::exists(dir + "/" + name) { return Ok(false) }
     }
