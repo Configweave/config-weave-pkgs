@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use shell
 
@@ -41,6 +42,14 @@ fn lock_bin() -> Result[string, string] {
     if fs::exists("/usr/bin/dnf") { return Ok("dnf") }
     if fs::exists("/usr/bin/yum") { return Ok("yum") }
     Err("hold requires dnf5, dnf or yum with the versionlock plugin")
+}
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
 }
 
 fn param_bool(params: Value, key: string, fallback: bool) -> bool {

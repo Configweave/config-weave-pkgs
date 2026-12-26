@@ -65,7 +65,7 @@ package "linux_dnf" {
   }
 
   resource "hold" {
-    description = "Ensure a versionlock on a package is present or absent: present locks the installed version, so dnf neither upgrades nor re-versions it. Needs the versionlock plugin: dnf5-plugins (dnf5), python3-dnf-plugin-versionlock (dnf) or yum-plugin-versionlock (yum); microdnf has none. A missing plugin is an error"
+    description = "Ensure a versionlock on a package is present or absent: present locks the installed version, so dnf neither upgrades nor re-versions it. Needs the versionlock plugin: dnf5-plugins (dnf5), python3-dnf-plugin-versionlock (dnf) or yum-plugin-versionlock (yum); microdnf has none. A missing plugin is reported as not configured, and is an error when the step is applied"
     script = "resources/hold.ws"
     concurrency = "exclusive"
     lock = "rpmdb"
@@ -454,29 +454,10 @@ SETUP
   }
 
   // Every step is checked before the first one is applied, so check meets a
-  // plugin that an earlier step has yet to install.
+  // plugin that an earlier step has yet to install. dnf4 and yum need one, dnf5
+  // knows versionlock without.
   test "hold_new_plugin" {
-    description = "hold waits in check for dnf5's versionlock plugin that an earlier step installs"
-    image = "fedora:44"
-    memory = "2GiB"
-    setup = "! rpm -q dnf5-plugins >/dev/null || dnf -y -q remove dnf5-plugins >/dev/null"
-
-    step "plugin" {
-      description = "Install the plugin"
-      resource = "package"
-      properties { name = "dnf5-plugins" }
-    }
-
-    step "hold" {
-      description = "Lock a package with the new plugin"
-      resource = "hold"
-      requires = ["plugin"]
-      properties { name = "tzdata" }
-    }
-  }
-
-  test "hold_new_plugin_dnf4" {
-    description = "hold waits in check for dnf4's versionlock plugin that an earlier step installs"
+    description = "hold waits in check for the versionlock plugin that an earlier step installs"
     image = "rockylinux:9"
     memory = "2GiB"
     setup = "! rpm -q python3-dnf-plugin-versionlock >/dev/null || dnf -y -q remove python3-dnf-plugin-versionlock >/dev/null"
@@ -497,9 +478,9 @@ SETUP
 
   test "hold_no_plugin" {
     description = "Without the versionlock plugin, applying a hold is an error"
-    image = "fedora:44"
+    image = "rockylinux:9"
     memory = "2GiB"
-    setup = "! rpm -q dnf5-plugins >/dev/null || dnf -y -q remove dnf5-plugins >/dev/null"
+    setup = "! rpm -q python3-dnf-plugin-versionlock >/dev/null || dnf -y -q remove python3-dnf-plugin-versionlock >/dev/null"
 
     step "hold" {
       description = "There is nothing to lock with"
