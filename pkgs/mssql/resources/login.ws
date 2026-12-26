@@ -39,7 +39,7 @@ fn checks(params: Value, name: string, sql: bool) -> List[List[string]] {
     let lang = common::param_str(params, "default_language", "")
     if lang != "" { out.push(["default_language", "p.default_language_name = " + common::tsql_lit(lang)]) }
     if sql {
-        out.push(["check_policy", "l.is_policy_checked = " + common::tsql_bool(common::param_bool(params, "check_policy", false))])
+        out.push(["check_policy", "l.is_policy_checked = " + common::tsql_bool(common::param_bool(params, "check_policy", true))])
         out.push(["check_expiration", "l.is_expiration_checked = " + common::tsql_bool(common::param_bool(params, "check_expiration", false))])
         out.push(["password", "PWDCOMPARE(" + common::tsql_lit(common::param_str(params, "password", "")) + ", l.password_hash) = 1"])
     }
@@ -88,7 +88,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let db = common::tsql_id(common::param_str(params, "default_database", "master"))
     let lang = common::param_str(params, "default_language", "")
     let lang_opt = if lang != "" { ", DEFAULT_LANGUAGE = " + common::tsql_id(lang) } else { "" }
-    let policy = if common::param_bool(params, "check_policy", false) { "ON" } else { "OFF" }
+    let policy = if common::param_bool(params, "check_policy", true) { "ON" } else { "OFF" }
     let expiry = if common::param_bool(params, "check_expiration", false) { "ON" } else { "OFF" }
 
     let have = current_auth(params, name)?

@@ -3,6 +3,7 @@ use fs
 use shell
 use sys
 use registry
+use env
 use service
 use time
 use http
@@ -133,12 +134,38 @@ fn sqlcmd_target(params: Value) -> string {
     if inst != "" && inst != "MSSQLSERVER" { base + "\\" + inst } else { base }
 }
 
+// Whether `server` (host[\instance][,port]) names this machine.
+fn is_local_server(server: string) -> bool {
+    let host = server.split("\\").get(0).unwrap_or("").split(",").get(0).unwrap_or("").trim().to_lower()
+    host == "" || host == "localhost" || host == "." || host == "(local)" || host == "127.0.0.1" || host == env::hostname().to_lower()
+}
+
+// is_local_server for anything sqlcmd -S takes: with a protocol prefix, as a
+// pipe path (\\host\pipe\...), or as this machine's name with its domain.
+fn connects_locally(server: string) -> bool {
+    let s = server.trim().to_lower()
+    for p in ["admin:", "tcp:", "np:", "lpc:"] {
+        if s.starts_with(p) { s = s.slice(p.len(), s.len()).trim() }
+    }
+    if s.starts_with("\\\\") { s = s.slice(2, s.len()) }
+    if is_local_server(s) || s == "::1" { return true }
+    if sys::family() != "windows" { return false }
+    let host = s.split("\\").get(0).unwrap_or("").split(",").get(0).unwrap_or("").trim()
+    let own = env::hostname().to_lower() + "."
+    if !host.starts_with(own) { return false }
+    let Ok(Some(domain)) = registry::read("HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters", "Domain") else { return false }
+    host == own + domain.as_string().unwrap_or("").to_lower()
+}
+
 // Runs a T-SQL batch. The batch goes to sqlcmd on stdin and the SQL password
 // through SQLCMDPASSWORD, so neither reaches the command line or the disk.
 fn sqlcmd(params: Value, batch: string, scalar: bool) -> Result[string, string] {
     let user = param_str(params, "sql_user", "")
     let pw = param_str(params, "sql_password", "")
-    let trust = if param_bool(params, "trust_server_certificate", true) { " -C" } else { "" }
+    let trusted = param_bool(params, "trust_server_certificate", connects_locally(param_str(params, "server", "")))
+    // go-sqlcmd and the ODBC sqlcmd before 18 validate the certificate only
+    // when -N asks for an encrypted connection; 18 always does.
+    let trust = if trusted { " -C" } else { " -N" }
     let fmt_args = if scalar { " -h -1 -W" } else { "" }
     // Keep $(...) literal in Agent commands and passwords.
     let cmd = q(sqlcmd_bin()) + " -S " + q(sqlcmd_target(params)) + trust + " -x -l 30 -b -r 1" + fmt_args
@@ -154,7 +181,13 @@ fn sqlcmd(params: Value, batch: string, scalar: bool) -> Result[string, string] 
     } else {
         shell::run(cmd + " -E", Value::Map(#{ "stdin": stdin }))?
     }
-    if !out.success { return Err(cmd_error("sqlcmd", out)) }
+    if !out.success {
+        let e = cmd_error("sqlcmd", out)
+        if !trusted && e.contains("certificate") {
+            return Err(e + " (the server certificate is validated; 'trust_server_certificate = true' connects without that)")
+        }
+        return Err(e)
+    }
     Ok(out.stdout)
 }
 

@@ -134,7 +134,7 @@ package "mssql" {
     param "wait_timeout"      { description = "Seconds apply waits for the web service to answer after the restart" type = "int" default = 300 }
     param "sql_user"                  { description = "SQL login to connect to the catalogue server as, for creating the database and granting rights; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"              { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate"  { description = "Pass sqlcmd -C to trust the catalogue server's certificate without validating it" type = "bool" default = true }
+    param "trust_server_certificate"  { description = "true trusts the catalogue server's certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when database_server names this machine: (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -163,6 +163,7 @@ package "mssql" {
       symbol "absent"  { description = "Drop it, after forcing SINGLE_USER. A database that is not an MDS one is never dropped" }
     }
     param "server"        { description = "SQL Server to create it on, host[\\instance]" type = "string" default = "localhost" }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). This is for the queries the resource runs through sqlcmd. Omitted, it is trusted only when server names this machine: (local), localhost, a loopback address or its own host name" type = "bool" }
     param "collation"     { description = "Database collation; empty = the server's. Not changeable on an existing database" type = "string" default = "" }
     param "administrator" { description = "Windows account (DOMAIN\\user) that becomes the MDS system administrator; required when present. Not changeable on an existing database" type = "string" default = "" }
     param "mds_version"   { description = "MDS install folder under C:\\Program Files\\Microsoft SQL Server: 150 (2019), 140, 130, 120 or 110; empty = the newest installed, which must be 150 or older" type = "string" default = "" }
@@ -188,6 +189,7 @@ package "mssql" {
     param "password_revision" { description = "Any label for the current password; change it to push a rotated one. Recorded under HKLM\\SOFTWARE\\config-weave\\mssql\\mds_web_application\\<site>" type = "string" default = "" }
     param "database"          { description = "MDS database the site uses (mssql.mds_database); required" type = "string" default = "" }
     param "server"            { description = "SQL Server holding the database, host[\\instance]" type = "string" default = "localhost" }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). This is for the queries the resource runs through sqlcmd. Omitted, it is trusted only when server names this machine: (local), localhost, a loopback address or its own host name" type = "bool" }
     param "url"               { description = "The web application URL MDS records; empty = http://<computer name>:<port>" type = "string" default = "" }
     param "mds_version"       { description = "MDS install folder: 150 (2019), 140, 130, 120 or 110; empty = the newest installed, which must be 150 or older" type = "string" default = "" }
   }
@@ -210,7 +212,7 @@ package "mssql" {
     param "instance"                  { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                  { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"              { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate"  { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate"  { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   resource "login" {
@@ -239,14 +241,14 @@ package "mssql" {
     param "default_language"        { description = "Default language, e.g. us_english; empty = leave as is" type = "string" default = "" }
     param "enabled"                 { description = "Whether the login is enabled" type = "bool" default = true }
     param "server_roles"            { description = "Server roles the login must be a member of, comma separated, e.g. sysadmin,dbcreator. Roles not listed are left alone" type = "string" default = "" }
-    param "check_policy"            { description = "SQL logins: enforce the Windows password policy (CHECK_POLICY)" type = "bool" default = false }
+    param "check_policy"            { description = "SQL logins: enforce the Windows password policy (CHECK_POLICY), as SQL Server does by default. A password that the policy refuses is an error; set false to allow it" type = "bool" default = true }
     param "check_expiration"        { description = "SQL logins: enforce password expiration (CHECK_EXPIRATION); needs check_policy" type = "bool" default = false }
     param "recreate_on_auth_change" { description = "Allow changing auth on an existing login by dropping and recreating it. The new login gets a new SID, which orphans its database users (mssql.database_user remaps them)" type = "bool" default = false }
     param "server"                    { description = "Target server/host; empty = (local) on Windows, localhost on Linux" type = "string" default = "" }
     param "instance"                  { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                  { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"              { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate"  { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate"  { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   resource "database" {
@@ -281,7 +283,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   resource "database_user" {
@@ -305,7 +307,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -329,7 +331,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   resource "cdc_table" {
@@ -355,7 +357,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -394,7 +396,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   resource "replication_publisher" {
@@ -422,7 +424,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -454,7 +456,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -508,7 +510,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -544,7 +546,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -565,7 +567,7 @@ package "mssql" {
     param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
     param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
     param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
-    param "trust_server_certificate" { description = "Pass sqlcmd -C to trust the server certificate without validating it. The default suits a local engine with its self-signed certificate; set false for a remote server with a CA-issued one" type = "bool" default = true }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
   }
 
   // ---------------------------------------------------------------------------
@@ -610,6 +612,19 @@ SETUP
       description = "Create a SQL login"
       resource = "login"
       properties { name = "weave_app" auth = :sql password = "L0gin!Passw0rd" check_policy = false sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "default_policy_login" {
+      description = "A SQL login gets the password policy when check_policy is omitted"
+      resource = "login"
+      properties { name = "cw_policy" auth = :sql password = "P0licy!Passw0rd" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "weak_password_login" {
+      description = "The policy refuses a weak password"
+      resource = "login"
+      expect = "error"
+      properties { name = "cw_weak" auth = :sql password = "weak" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
     }
 
     step "app_db" {
@@ -676,6 +691,140 @@ SETUP
     }
   }
 
+  // One engine with a certificate for sql.weave.test from a CA the machine
+  // trusts. other.weave.test is the same engine under a name that is not in
+  // the certificate.
+  test "server_certificate" {
+    description = "The server certificate is trusted by default only on this machine, and validated for another server; an explicit trust_server_certificate wins"
+    image = "mcr.microsoft.com/mssql/server:2022-latest"
+    memory = "4GiB"
+    setup = <<'SETUP'
+set -e
+export ACCEPT_EULA=Y MSSQL_PID=Developer MSSQL_SA_PASSWORD='Str0ng!Passw0rd' SQLCMDPASSWORD='Str0ng!Passw0rd'
+echo '127.0.0.1 sql.weave.test other.weave.test' >> /etc/hosts
+mkdir -p /tmp/ca && cd /tmp/ca
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj '/CN=Weave test CA' -keyout ca.key -out ca.crt
+openssl req -newkey rsa:2048 -nodes -subj '/CN=sql.weave.test' -keyout sql.key -out sql.csr
+echo 'subjectAltName=DNS:sql.weave.test' > san.txt
+openssl x509 -req -in sql.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile san.txt -out sql.crt
+cp ca.crt /usr/local/share/ca-certificates/weave-test.crt
+update-ca-certificates
+mkdir -p /var/opt/mssql
+printf '[network]\ntlscert = /tmp/ca/sql.crt\ntlskey = /tmp/ca/sql.key\n' > /var/opt/mssql/mssql.conf
+nohup /opt/mssql/bin/sqlservr >/tmp/sqlservr.log 2>&1 &
+sq() { /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"; }
+for i in $(seq 1 120); do sq -l 2 -Q 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
+SETUP
+
+    step "valid" {
+      description = "Another server, with a valid certificate"
+      resource = "database"
+      properties { name = "cw_valid" server = "sql.weave.test" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "wrong_name" {
+      description = "Another server, with a certificate for a different name, is refused"
+      resource = "database"
+      expect = "error"
+      properties { name = "cw_wrong_name" server = "tcp:other.weave.test,1433" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "wrong_name_trusted" {
+      description = "The same server with trust_server_certificate = true"
+      resource = "database"
+      properties { name = "cw_trusted" server = "other.weave.test" trust_server_certificate = true sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "local" {
+      description = "No server: this machine, trusted"
+      resource = "database"
+      properties { name = "cw_local" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "local_port" {
+      description = "This machine with a protocol and a port, trusted"
+      resource = "database"
+      properties { name = "cw_local_port" server = "tcp:localhost,1433" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "local_validated" {
+      description = "This machine with trust_server_certificate = false: the certificate has another name, so it is refused"
+      resource = "database"
+      expect = "error"
+      properties { name = "cw_local_validated" trust_server_certificate = false sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+  }
+
+  test "server_certificate_go_sqlcmd" {
+    description = "The same with go-sqlcmd, which mssql.instance installs on Windows"
+    image = "mcr.microsoft.com/mssql/server:2022-latest"
+    memory = "4GiB"
+    setup = <<'SETUP'
+set -e
+export ACCEPT_EULA=Y MSSQL_PID=Developer MSSQL_SA_PASSWORD='Str0ng!Passw0rd' SQLCMDPASSWORD='Str0ng!Passw0rd'
+echo '127.0.0.1 sql.weave.test other.weave.test' >> /etc/hosts
+mkdir -p /tmp/ca && cd /tmp/ca
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj '/CN=Weave test CA' -keyout ca.key -out ca.crt
+openssl req -newkey rsa:2048 -nodes -subj '/CN=sql.weave.test' -keyout sql.key -out sql.csr
+echo 'subjectAltName=DNS:sql.weave.test' > san.txt
+openssl x509 -req -in sql.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile san.txt -out sql.crt
+cp ca.crt /usr/local/share/ca-certificates/weave-test.crt
+update-ca-certificates
+mkdir -p /var/opt/mssql
+printf '[network]\ntlscert = /tmp/ca/sql.crt\ntlskey = /tmp/ca/sql.key\n' > /var/opt/mssql/mssql.conf
+nohup /opt/mssql/bin/sqlservr >/tmp/sqlservr.log 2>&1 &
+sq() { /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"; }
+for i in $(seq 1 120); do sq -l 2 -Q 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
+mv /opt/mssql-tools18 /opt/tools-off
+rm -rf /opt/mssql-tools
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl bzip2
+curl -fsSL https://github.com/microsoft/go-sqlcmd/releases/download/v1.11.0/sqlcmd-linux-amd64.tar.bz2 -o /tmp/sqlcmd.tar.bz2
+echo '2e41111d2e00782d50b9f8887bf603890af1e85e308708703e4ce27dc3c410e7  /tmp/sqlcmd.tar.bz2' | sha256sum -c
+tar -xjf /tmp/sqlcmd.tar.bz2 -C /usr/local/bin sqlcmd
+# Without -C and -N this sqlcmd accepts a certificate for another name.
+echo 'SELECT 1' | /usr/local/bin/sqlcmd -S other.weave.test -U sa -b
+SETUP
+
+    step "valid" {
+      description = "Another server, with a valid certificate"
+      resource = "database"
+      properties { name = "cw_valid" server = "sql.weave.test" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "wrong_name" {
+      description = "Another server, with a certificate for a different name, is refused"
+      resource = "database"
+      expect = "error"
+      properties { name = "cw_wrong_name" server = "tcp:other.weave.test,1433" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "wrong_name_trusted" {
+      description = "The same server with trust_server_certificate = true"
+      resource = "database"
+      properties { name = "cw_trusted" server = "other.weave.test" trust_server_certificate = true sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "local" {
+      description = "No server: this machine, trusted"
+      resource = "database"
+      properties { name = "cw_local" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "local_port" {
+      description = "This machine with a protocol and a port, trusted"
+      resource = "database"
+      properties { name = "cw_local_port" server = "tcp:localhost,1433" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "local_validated" {
+      description = "This machine with trust_server_certificate = false: the certificate has another name, so it is refused"
+      resource = "database"
+      expect = "error"
+      properties { name = "cw_local_validated" trust_server_certificate = false sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+  }
+
   // Every step here starts from an object setup seeded with different
   // settings, so a resource that only checks existence (or cannot change an
   // existing object) fails the convergence assertions.
@@ -694,6 +843,7 @@ EXEC sp_configure 'cost threshold for parallelism', 5; RECONFIGURE;
 EXEC sp_configure 'show advanced options', 0; RECONFIGURE;
 CREATE LOGIN cw_login WITH PASSWORD = N'0ld!Passw0rd12', DEFAULT_DATABASE = tempdb, CHECK_POLICY = ON;
 ALTER LOGIN cw_login DISABLE;
+CREATE LOGIN cw_no_policy WITH PASSWORD = N'P0licy!Passw0rd', CHECK_POLICY = OFF;
 CREATE LOGIN cw_owner WITH PASSWORD = N'0wner!Passw0rd1', CHECK_POLICY = OFF;
 CREATE LOGIN cw_old_login WITH PASSWORD = N'0ld!Passw0rd12', CHECK_POLICY = OFF;
 CREATE LOGIN cw_new_login WITH PASSWORD = N'N3w!Passw0rd12', CHECK_POLICY = OFF;
@@ -753,6 +903,12 @@ SETUP
       description = "Reset a login's password, enabled state, default database, policy and roles"
       resource = "login"
       properties { name = "cw_login" auth = :sql password = "N3w!Passw0rd12$(SQLCMDUSER)" check_policy = false server_roles = "dbcreator" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "login_policy" {
+      description = "Turn on the password policy of a login that has none"
+      resource = "login"
+      properties { name = "cw_no_policy" auth = :sql password = "P0licy!Passw0rd" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
     }
 
     step "database" {

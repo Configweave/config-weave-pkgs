@@ -4,6 +4,7 @@ use registry
 use hash
 use time
 use env
+use acl
 use common
 
 // ---------------------------------------------------------------------------
@@ -19,7 +20,8 @@ use common
 // changed password is still noticed, this resource records a salted SHA-256
 // of the passwords it last wrote under HKLM\SOFTWARE\ConfigWeave\windows_iis
 // and compares against that. A password changed outside config-weave is not
-// detected; the next change made here overwrites it.
+// detected; the next change made here overwrites it. Only SYSTEM and
+// Administrators can read that key, and disabling the store removes the hash.
 //
 // Caveat: the provider's registry key is not documented on
 // learn.microsoft.com. It is what the provider uses today, but it is not a
@@ -71,6 +73,35 @@ fn secret_hash(salt: string, params: Value) -> string {
         common::param_str(params, "private_key_password", ""))
 }
 
+fn registry_target() -> Value { Value::Map(#{ "target": Value::String("registry") }) }
+
+fn state_acl() -> Value {
+    let entries: List[Value] = []
+    for sid in ["S-1-5-18", "S-1-5-32-544"] {
+        entries.push(Value::Map(#{
+            "principal": Value::String(sid),
+            "kind": Value::String("allow"),
+            "rights": Value::List([Value::String("full_control")]),
+            "inherit": Value::List([Value::String("container")])
+        }))
+    }
+    Value::Map(#{ "protected": Value::Bool(true), "entries": Value::List(entries) })
+}
+
+fn state_restricted() -> Result[bool, string] {
+    if !registry::key_exists(state_key())? { return Ok(false) }
+    Ok(acl::diff(state_key(), state_acl(), registry_target())?.is_empty())
+}
+
+// Before a hash is written, so that it is never readable to others.
+fn restrict_state() -> Result[unit, string] {
+    if state_restricted()? { return Ok(()) }
+    registry::create_key(state_key())?
+    acl::set(state_key(), state_acl(), registry_target())
+}
+
+fn hash_kept() -> Result[bool, string] { Ok(read_str(state_key(), "CcsSecretHash")? != "") }
+
 fn secrets_match(params: Value) -> Result[bool, string] {
     let salt = read_str(state_key(), "CcsSalt")?
     if salt == "" { return Ok(false) }
@@ -109,8 +140,9 @@ fn converged(params: Value, now: Value) -> Result[bool, string] {
     if on.is_none() { return Ok(true) }
     let on = on.unwrap_or(false)
     if get_bool(now, "enabled") != on { return Ok(false) }
-    if !on { return Ok(true) }
+    if !on { return Ok(!hash_kept()?) }
     validate_on(params)?
+    if !state_restricted()? { return Ok(false) }
     if norm_path(common::get_str(now, "cert_store_location")) != norm_path(common::param_str(params, "cert_store_location", "")) {
         return Ok(false)
     }
@@ -127,10 +159,16 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let now = probe()?
     if converged(params, now)? { return Ok(ApplyResult::Success) }
     if !want_on(params)?.unwrap_or(false) {
-        log::info("disabling the central certificate store")
-        common::ps_run("Disable-WebCentralCertProvider")?
+        if get_bool(now, "enabled") {
+            log::info("disabling the central certificate store")
+            common::ps_run("Disable-WebCentralCertProvider")?
+        }
+        if hash_kept()? { registry::delete_value(state_key(), "CcsSecretHash")? }
         return Ok(ApplyResult::Success)
     }
+    validate_on(params)?
+    restrict_state()?
+    if converged(params, now)? { return Ok(ApplyResult::Success) }
     let loc = common::param_str(params, "cert_store_location", "")
     // Plain strings: Enable-WebCentralCertProvider declares -Password and
     // -PrivateKeyPassword as [String], not [SecureString]. Handing it a
@@ -147,7 +185,6 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
             "CW_SECRET_PK": Value::String(pk),
         }))?
     let salt = hash::sha256(env::hostname() + common::itoa(time::now_millis()))
-    registry::create_key(state_key())?
     registry::write(state_key(), "CcsSalt", Value::String(salt), "sz")?
     registry::write(state_key(), "CcsSecretHash", Value::String(secret_hash(salt, params)), "sz")?
     Ok(ApplyResult::Success)
