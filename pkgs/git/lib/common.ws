@@ -1,6 +1,10 @@
 use value
 use fs
+use env
+use sys
+use path
 use shell
+use links
 
 // git-config helpers shared by every script in the git package. Imported
 // with `use common`; nothing here is package-external.
@@ -40,10 +44,34 @@ fn scope_flag(params: Value) -> Result[string, string] {
 // >= 2.30) instead of mutating HOME: no shell needed, and it works
 // unchanged on Windows, where the global config is %USERPROFILE%\.gitconfig.
 // System scope never reads it.
-fn git_opts(params: Value) -> Value {
+//
+// git follows any symlink on the way to the file, so off Windows, where
+// files have no uid to compare, the links are checked first (lib/links.ws)
+// and git gets the path with the links replaced.
+fn git_opts(params: Value) -> Result[Value, string] {
+    if is_system(params) { return Ok(Value::Null) }
     let h = param_str(params, "home", "")
-    if h == "" || is_system(params) { return Value::Null }
-    Value::Map(#{ "env": Value::Map(#{ "GIT_CONFIG_GLOBAL": Value::String(h + "/.gitconfig") }) })
+    let windows = sys::family() == "windows"
+    if h == "" {
+        if !windows { for f in default_files() { links::resolve(f)? } }
+        return Ok(Value::Null)
+    }
+    let file = h + "/.gitconfig"
+    if !windows { file = links::resolve(file)? }
+    Ok(Value::Map(#{ "env": Value::Map(#{ "GIT_CONFIG_GLOBAL": Value::String(file) }) }))
+}
+
+// The files git reads and writes for --global without `home`.
+fn default_files() -> List[string] {
+    let g = env::get("GIT_CONFIG_GLOBAL").unwrap_or("")
+    if g != "" { return [g] }
+    let out: List[string] = []
+    let h = env::get("HOME").unwrap_or("")
+    let xdg = env::get("XDG_CONFIG_HOME").unwrap_or("")
+    if xdg == "" && h != "" { xdg = h + "/.config" }
+    if xdg != "" { out.push(xdg + "/git/config") }
+    if h != "" { out.push(h + "/.gitconfig") }
+    out
 }
 
 // `flags` go before the key; `--` ends option parsing, so a key can never
@@ -51,8 +79,8 @@ fn git_opts(params: Value) -> Value {
 // options at its first positional.
 fn git(params: Value, flags: string, key: string, rest: string) -> Result[CmdOutput, string] {
     let cmd = "git config " + scope_flag(params)? + " " + flags + " -- " + q(key)
-    if rest != "" { return shell::run(cmd + " " + rest, git_opts(params)) }
-    shell::run(cmd, git_opts(params))
+    if rest != "" { return shell::run(cmd + " " + rest, git_opts(params)?) }
+    shell::run(cmd, git_opts(params)?)
 }
 
 // A failed command's error: stderr, else stdout, always with the exit code.
@@ -113,7 +141,8 @@ fn cfg_get(params: Value, key: string) -> Result[Option[string], string] {
 // System scope writes git's own system path and ignores `home`.
 fn ensure_parent(params: Value) -> Result[unit, string] {
     let h = param_str(params, "home", "")
-    if h != "" && !is_system(params) { fs::mkdir(h)? }
+    if h == "" || is_system(params) { return Ok(()) }
+    fs::mkdir(if sys::family() == "windows" { h } else { links::resolve(h)? })
     Ok(())
 }
 
