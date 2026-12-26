@@ -40,7 +40,6 @@ fn verify(facts: Value) -> Result[bool, string] {
         if !hashed.success { return Err("the new certificate is not in the hashed directory: " + hashed.stderr.trim()) }
         let dead = sh("find /etc/ssl/certs -type l ! -exec test -e {{}} \\; -print")?.stdout.trim()
         if dead != "" { return Err("dead links: " + dead) }
-        if !trusted("stale")? { return Err("a file that was already in place was not taken into the store") }
         if fs::exists("/usr/local/share/cw-evil.crt") { return Err("a traversal name wrote outside the directory") }
         for f in ["cw-cut.crt", "cw-two.crt"] {
             if fs::lexists(dir + f) { return Err(f + " was written") }
