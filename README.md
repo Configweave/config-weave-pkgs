@@ -101,6 +101,7 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
   other unit type, with masking, and `unit_file` for the file alone).
 - `linux_accounts`: users, groups and per-user sudo rules.
 - `linux_ssh`: authorized keys, known hosts and ssh/sshd config drop-ins.
+- `linux_certs`: trusted CA certificates in the system trust store.
 - `git`: global and system git config — typed resources per section
   (`user`, `core`, `commit`, `push`, `pull`, `fetch`, `merge`, `diff`,
   `rebase`, `init`, `status`, `log`, `color`), plus `alias`,
@@ -416,8 +417,10 @@ Keys, known hosts and ssh/sshd configuration. 4 resources:
   600, both owned by the user. A symlink at `authorized_keys` is an error,
   never read through or replaced, and so is one at `.ssh` when `:present`.
 - `known_host` — one `known_hosts` entry, with `ensure`. `name` makes the
-  step own a host: a new key of the same type replaces the old one, and
-  `:absent` with only `name` removes every plain entry for that host. The
+  step rotate keys of the same type and marker for one host and port.
+  A bare `name` takes its port from the first matching host in `key`.
+  With `:absent` and no `key`, a bare name removes only port 22 entries.
+  Use `[host]:2222` to select port 2222 explicitly. The
   default file is in the passwd home of the user config-weave runs as, not
   `$HOME`. In a home, `.ssh` and the file belong to the home's owner. A
   symlink at the file is an error, never read through or replaced, and so is
@@ -443,6 +446,28 @@ first value they read. Files left by older versions under the
 drop-in resources need the distribution's `Include …/*.d/*.conf` line in
 the main config, which Debian, Ubuntu and Fedora ship. Option keys are
 letters and digits only, and line breaks in any value are rejected.
+
+### `linux_certs`
+
+The system trust store of Debian, Ubuntu, RHEL, Fedora, SUSE, Arch and
+Alpine. 1 resource:
+
+- `ca_certificate` — one CA certificate, given as PEM in `content`, that the
+  system trusts, with `ensure`. It writes `<name>.crt` to the distribution's
+  directory for local certificates and runs the distribution's own tool
+  (`update-ca-certificates` or `update-ca-trust`). check also looks for the
+  certificate in the generated bundle. A new `content` under the same `name`
+  replaces the old certificate, which is then no longer trusted. `:absent`
+  removes `<name>.crt`; a copy that the distribution ships stays trusted.
+  `content` holds exactly one certificate, and a damaged one is an error.
+  When the tool fails or leaves the certificate out, the old file is put back
+  and the step fails.
+
+The `ca-certificates` package must be installed, for example by a package
+step that the `ca_certificate` step `requires`. Debian and Alpine do not
+check that the certificate is a CA certificate; the other distributions
+leave out one that is not, which is an error. A program that is already
+running keeps the trust store it loaded until it is restarted.
 
 ### `linux_network`
 

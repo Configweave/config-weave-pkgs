@@ -30,10 +30,19 @@ fn same_entry(a: List[string], b: List[string]) -> bool {
     a.get(0) == b.get(0) && a.get(1) == b.get(1) && a.get(2) == b.get(2) && a.get(3) == b.get(3)
 }
 
-// Whether a plain (unhashed) host list names `name`, bare or as [name]:port.
+// A bare name can take its port from any matching alias in the supplied key.
+fn host_token(name: string, hosts: string) -> string {
+    if name == "" || name.starts_with("[") { return name }
+    for h in hosts.split(",") {
+        if h == name || h.starts_with("[" + name + "]:") { return h }
+    }
+    name
+}
+
+// Existing entries must match the resolved token exactly.
 fn names_host(hosts: string, name: string) -> bool {
     for h in hosts.split(",") {
-        if h == name || h.starts_with("[" + name + "]:") { return true }
+        if h == name { return true }
     }
     false
 }
@@ -87,6 +96,9 @@ fn rewrite(text: string, params: Value) -> Result[string, string] {
     let key = common::param_str(params, "key", "").trim()
     let name = common::param_str(params, "name", "")
     let want = parse_entry(key)
+    if let Some(w) = want {
+        name = host_token(name, w.get(1).unwrap_or(""))
+    }
     let lines = if text == "" { [] } else { text.split("\n") }
     if text.ends_with("\n") { let trailing = lines.pop() }
     let out = []

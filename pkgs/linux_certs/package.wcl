@@ -1,0 +1,687 @@
+package "linux_certs" {
+  description = "Trusted CA certificates in the system trust store of Debian, Ubuntu, RHEL, Fedora, SUSE, Arch and Alpine"
+
+  resource "ca_certificate" {
+    description = "Ensure a CA certificate is trusted by the system, or that a certificate this resource added is not. The certificate is written to <name>.crt in the distribution's directory for local certificates, and the distribution's own tool then generates the trust store from it: /usr/local/share/ca-certificates with update-ca-certificates (Debian, Ubuntu, Alpine), /etc/pki/ca-trust/source/anchors with update-ca-trust (RHEL, Fedora), /etc/pki/trust/anchors with update-ca-certificates (SUSE), or /etc/ca-certificates/trust-source/anchors with update-ca-trust (Arch). check compares the file and also looks for the certificate in the generated bundle, so a file the tool has not read yet is not reported as configured. Needs the ca-certificates package, which minimal images lack; without it check reports drift and apply is an error. When the tool fails or leaves the certificate out, the old file is put back and the step fails. A program that is already running keeps the trust store it loaded until it is restarted"
+    script = "resources/ca_certificate.ws"
+    // every step regenerates the one store of the host
+    concurrency = "exclusive"
+    param "name" { description = "File basename without .crt: letters, digits, '_', '-' and '.', not starting with '.' or '-'" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Trust the certificate. Another certificate under the same name is replaced and no longer trusted" }
+      symbol "absent"  { description = "Remove <name>.crt and update the store. A copy of the certificate that the distribution ships, or that is there under another name, stays trusted" }
+    }
+    param "content" { description = "The CA certificate in PEM (required when present, ignored when absent): exactly one BEGIN CERTIFICATE block. Text around the block is allowed and is not written to the file. A damaged certificate, a second one or a private key is an error. RHEL, Fedora, SUSE and Arch accept only a CA certificate; Debian and Alpine do not check that it is one" type = "string" default = "" }
+  }
+
+  // Each test starts with two certificates that the distribution's own tool
+  // made trusted: "old", which the rotate step replaces, and "gone", which is
+  // removed. The verify script asks openssl which ones the host trusts.
+
+  test "debian_converges" {
+    description = "ca_certificate trusts, rotates and removes a CA certificate on Debian, and refuses damaged input"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+command -v update-ca-certificates >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates openssl >/dev/null; }
+mkdir -p /root/cw-certs
+cd /root/cw-certs
+echo /usr/local/share/ca-certificates > anchors
+cat > corp.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei
+VGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E
+FgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6
+co/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei
+HyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M
+-----END CERTIFICATE-----
+PEM
+cat > new.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO
+ZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y
+jwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I
+o2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU
+QjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0
+M+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==
+-----END CERTIFICATE-----
+PEM
+cat > old.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU2gAwIBAgIUDa0f3yQ9u7+Cj4Sh+5BUJnROrkswCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgT2xkIENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBP
+bGQgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQj6Wfy6egPkGS07aP2VXnY
+tWHCYlv8qeIeVM93QJjoS443+1DQd5PN05HWfHQFRzMdnNDqpmJSxGhuqgw/tgCR
+o2MwYTAdBgNVHQ4EFgQUHeq7n9C4yWoAoDhgHKUDye8KnZ0wHwYDVR0jBBgwFoAU
+Heq7n9C4yWoAoDhgHKUDye8KnZ0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhAKY7RRVdUt0FsQRhLcvY4n0vqutGEkJ0
+1XuRGSTNVmQaAiEAySJDSmn/1JtLkruhYNvAyz9wcGsQenKMGTObsu5axSk=
+-----END CERTIFICATE-----
+PEM
+cat > gone.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUVUJj1qVW5HuLCK1Zzt7uuMEGYvgwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBHb25lIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IEdvbmUgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASzBYIYTW4zbIEVMN1Sq7+hHOUQmKuebvxZNqL+
+z+Q/XmarfaLd0Vw5q7iSDFGTX9wNplEY+0ML9pyyPxlvGbUXo2MwYTAdBgNVHQ4E
+FgQUaCIYZfpRRcuncSyDB8+MWX8rSa8wHwYDVR0jBBgwFoAUaCIYZfpRRcuncSyD
+B8+MWX8rSa8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDSAAwRQIhAMbvoZR18m1rv/yPzvKGqrsHbvhUW69gRhze+8u7lOfGAiAo
+50DihlJO+IzmBsqqppOyyS0TYTQKSWkr2tFpaNWIYQ==
+-----END CERTIFICATE-----
+PEM
+cp old.pem /usr/local/share/ca-certificates/cw-rotate.crt
+cp gone.pem /usr/local/share/ca-certificates/cw-gone.crt
+update-ca-certificates
+openssl verify old.pem gone.pem
+if openssl verify corp.pem; then exit 1; fi
+SETUP
+    verify = "tests/ca_certificate_verify.ws"
+
+    step "trust" {
+      description = "Trust a new CA certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-corp" content = "subject=CN = CW Test Corp CA\r\n-----BEGIN CERTIFICATE-----\r\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\r\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\r\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\r\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\r\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\r\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\r\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\r\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\r\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\r\n-----END CERTIFICATE-----" }
+    }
+
+    step "rotate" {
+      description = "Replace a trusted certificate under the same name"
+      resource = "ca_certificate"
+      properties { name = "cw-rotate" content = "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw\nN1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO\nZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y\njwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I\no2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU\nQjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0\nM+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "remove" {
+      description = "Remove a trusted certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-gone" ensure = :absent }
+    }
+
+    step "never_there" {
+      description = "Removing a certificate that was never there changes nothing"
+      resource = "ca_certificate"
+      expect = "already_configured"
+      properties { name = "cw-never" ensure = :absent }
+    }
+
+    step "cut_off" {
+      description = "A certificate that lost a line is rejected"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "cw-cut" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "two" {
+      description = "Two certificates in one step are rejected"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "cw-two" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw\nN1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO\nZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y\njwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I\no2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU\nQjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0\nM+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "no_content" {
+      description = "A present certificate needs content"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "cw-empty" }
+    }
+
+    step "traversal" {
+      description = "A name that leaves the directory is rejected"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "../cw-evil" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "extension" {
+      description = "A name with the extension is rejected"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "cw-gone.crt" ensure = :absent }
+    }
+  }
+
+  test "alpine_converges" {
+    description = "ca_certificate trusts, rotates and removes a CA certificate on Alpine"
+    image = "alpine:3.23"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+apk add -q ca-certificates openssl
+mkdir -p /root/cw-certs
+cd /root/cw-certs
+echo /usr/local/share/ca-certificates > anchors
+cat > corp.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei
+VGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E
+FgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6
+co/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei
+HyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M
+-----END CERTIFICATE-----
+PEM
+cat > new.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO
+ZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y
+jwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I
+o2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU
+QjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0
+M+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==
+-----END CERTIFICATE-----
+PEM
+cat > old.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU2gAwIBAgIUDa0f3yQ9u7+Cj4Sh+5BUJnROrkswCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgT2xkIENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBP
+bGQgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQj6Wfy6egPkGS07aP2VXnY
+tWHCYlv8qeIeVM93QJjoS443+1DQd5PN05HWfHQFRzMdnNDqpmJSxGhuqgw/tgCR
+o2MwYTAdBgNVHQ4EFgQUHeq7n9C4yWoAoDhgHKUDye8KnZ0wHwYDVR0jBBgwFoAU
+Heq7n9C4yWoAoDhgHKUDye8KnZ0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhAKY7RRVdUt0FsQRhLcvY4n0vqutGEkJ0
+1XuRGSTNVmQaAiEAySJDSmn/1JtLkruhYNvAyz9wcGsQenKMGTObsu5axSk=
+-----END CERTIFICATE-----
+PEM
+cat > gone.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUVUJj1qVW5HuLCK1Zzt7uuMEGYvgwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBHb25lIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IEdvbmUgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASzBYIYTW4zbIEVMN1Sq7+hHOUQmKuebvxZNqL+
+z+Q/XmarfaLd0Vw5q7iSDFGTX9wNplEY+0ML9pyyPxlvGbUXo2MwYTAdBgNVHQ4E
+FgQUaCIYZfpRRcuncSyDB8+MWX8rSa8wHwYDVR0jBBgwFoAUaCIYZfpRRcuncSyD
+B8+MWX8rSa8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDSAAwRQIhAMbvoZR18m1rv/yPzvKGqrsHbvhUW69gRhze+8u7lOfGAiAo
+50DihlJO+IzmBsqqppOyyS0TYTQKSWkr2tFpaNWIYQ==
+-----END CERTIFICATE-----
+PEM
+cp old.pem /usr/local/share/ca-certificates/cw-rotate.crt
+cp gone.pem /usr/local/share/ca-certificates/cw-gone.crt
+update-ca-certificates
+openssl verify old.pem gone.pem
+if openssl verify corp.pem; then exit 1; fi
+SETUP
+    verify = "tests/ca_certificate_verify.ws"
+
+    step "trust" {
+      description = "Trust a new CA certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-corp" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "rotate" {
+      description = "Replace a trusted certificate under the same name"
+      resource = "ca_certificate"
+      properties { name = "cw-rotate" content = "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw\nN1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO\nZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y\njwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I\no2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU\nQjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0\nM+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "remove" {
+      description = "Remove a trusted certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-gone" ensure = :absent }
+    }
+  }
+
+  test "fedora_converges" {
+    description = "ca_certificate trusts, rotates and removes a CA certificate on Fedora, and puts the old file back when p11-kit leaves the new one out"
+    image = "fedora:44"
+    memory = "2GiB"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+rpm -q ca-certificates openssl >/dev/null || dnf -y -q install ca-certificates openssl
+mkdir -p /root/cw-certs
+cd /root/cw-certs
+echo /etc/pki/ca-trust/source/anchors > anchors
+cat > corp.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei
+VGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E
+FgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6
+co/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei
+HyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M
+-----END CERTIFICATE-----
+PEM
+cat > new.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO
+ZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y
+jwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I
+o2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU
+QjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0
+M+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==
+-----END CERTIFICATE-----
+PEM
+cat > old.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU2gAwIBAgIUDa0f3yQ9u7+Cj4Sh+5BUJnROrkswCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgT2xkIENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBP
+bGQgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQj6Wfy6egPkGS07aP2VXnY
+tWHCYlv8qeIeVM93QJjoS443+1DQd5PN05HWfHQFRzMdnNDqpmJSxGhuqgw/tgCR
+o2MwYTAdBgNVHQ4EFgQUHeq7n9C4yWoAoDhgHKUDye8KnZ0wHwYDVR0jBBgwFoAU
+Heq7n9C4yWoAoDhgHKUDye8KnZ0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhAKY7RRVdUt0FsQRhLcvY4n0vqutGEkJ0
+1XuRGSTNVmQaAiEAySJDSmn/1JtLkruhYNvAyz9wcGsQenKMGTObsu5axSk=
+-----END CERTIFICATE-----
+PEM
+cat > gone.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUVUJj1qVW5HuLCK1Zzt7uuMEGYvgwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBHb25lIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IEdvbmUgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASzBYIYTW4zbIEVMN1Sq7+hHOUQmKuebvxZNqL+
+z+Q/XmarfaLd0Vw5q7iSDFGTX9wNplEY+0ML9pyyPxlvGbUXo2MwYTAdBgNVHQ4E
+FgQUaCIYZfpRRcuncSyDB8+MWX8rSa8wHwYDVR0jBBgwFoAUaCIYZfpRRcuncSyD
+B8+MWX8rSa8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDSAAwRQIhAMbvoZR18m1rv/yPzvKGqrsHbvhUW69gRhze+8u7lOfGAiAo
+50DihlJO+IzmBsqqppOyyS0TYTQKSWkr2tFpaNWIYQ==
+-----END CERTIFICATE-----
+PEM
+cp old.pem /etc/pki/ca-trust/source/anchors/cw-rotate.crt
+cp gone.pem /etc/pki/ca-trust/source/anchors/cw-gone.crt
+update-ca-trust
+openssl verify old.pem gone.pem
+if openssl verify corp.pem; then exit 1; fi
+cat > keep.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU+gAwIBAgIUP0BnT5d3x22XxMadhOpweHEYrHEwCgYIKoZIzj0EAwIw
+ITEfMB0GA1UEAwwWQ1cgVGVzdCBVbmV4dHJhY3RlZCBDQTAgFw0yNjEyMjYxNTQy
+MDdaGA8yMTI2MTIwMjE1NDIwN1owITEfMB0GA1UEAwwWQ1cgVGVzdCBVbmV4dHJh
+Y3RlZCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGrONAi9mvrw+/unmqmv
+9+mJyPSMFNs2eEks8V7YeEhlCpZJJWKm+1RiGDE+zR+TIrVZ+VHESoWrzEvk7JAN
+J+KjYzBhMB0GA1UdDgQWBBTXxUmtsx2IOLWgAI1OXg9UvLS62jAfBgNVHSMEGDAW
+gBTXxUmtsx2IOLWgAI1OXg9UvLS62jAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB
+/wQEAwIBBjAKBggqhkjOPQQDAgNHADBEAiBt180XXR7jEO5EBsXC5f3zdGFudQiw
+FoU0B5Yt59XE2wIgeVWi1cK4TiZA554sJ0EYDt637XVwIoEoJTb/+r7g4a0=
+-----END CERTIFICATE-----
+PEM
+install -m 0644 keep.pem /etc/pki/ca-trust/source/anchors/cw-keep.crt
+update-ca-trust
+SETUP
+    verify = "tests/ca_certificate_verify.ws"
+
+    step "trust" {
+      description = "Trust a new CA certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-corp" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "rotate" {
+      description = "Replace a trusted certificate under the same name"
+      resource = "ca_certificate"
+      properties { name = "cw-rotate" content = "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw\nN1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO\nZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y\njwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I\no2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU\nQjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0\nM+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "remove" {
+      description = "Remove a trusted certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-gone" ensure = :absent }
+    }
+
+    step "leaf" {
+      description = "A server certificate is not a CA certificate: update-ca-trust leaves it out, which is an error"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "cw-leaf" content = "-----BEGIN CERTIFICATE-----\nMIIBujCCAWCgAwIBAgIUJJeabz6p6Q26Di2N0FhOotU9KQgwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAxMTU0MjA3WjAaMRgwFgYDVQQDDA9jdy10ZXN0LmludmFsaWQwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAARqR+kYHe0zXppPbF622OwtR08ZprUVN/p+wNuy\nqd3RxbZyQe+wiwUqAw/TaMXc+X0ahdnpabwKZBmLXcTpPCKzo4GBMH8wDAYDVR0T\nAQH/BAIwADAaBgNVHREEEzARgg9jdy10ZXN0LmludmFsaWQwEwYDVR0lBAwwCgYI\nKwYBBQUHAwEwHQYDVR0OBBYEFOTt8quPUv2RsU5QjT+lolRcFvz3MB8GA1UdIwQY\nMBaAFFxP2ubLDsop+TqMenKPwxr7cka+MAoGCCqGSM49BAMCA0gAMEUCIQCLI8if\nCBCzsE9gjbVEtabZcrSga9oEwOPkpQNh1MrKegIgblb40CuRCTbeME6ywMi7PMlC\n1URDsub/9f6YM8FfbPw=\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "leaf_over_ca" {
+      description = "A refused certificate does not replace the trusted one"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "cw-keep" content = "-----BEGIN CERTIFICATE-----\nMIIBujCCAWCgAwIBAgIUJJeabz6p6Q26Di2N0FhOotU9KQgwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAxMTU0MjA3WjAaMRgwFgYDVQQDDA9jdy10ZXN0LmludmFsaWQwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAARqR+kYHe0zXppPbF622OwtR08ZprUVN/p+wNuy\nqd3RxbZyQe+wiwUqAw/TaMXc+X0ahdnpabwKZBmLXcTpPCKzo4GBMH8wDAYDVR0T\nAQH/BAIwADAaBgNVHREEEzARgg9jdy10ZXN0LmludmFsaWQwEwYDVR0lBAwwCgYI\nKwYBBQUHAwEwHQYDVR0OBBYEFOTt8quPUv2RsU5QjT+lolRcFvz3MB8GA1UdIwQY\nMBaAFFxP2ubLDsop+TqMenKPwxr7cka+MAoGCCqGSM49BAMCA0gAMEUCIQCLI8if\nCBCzsE9gjbVEtabZcrSga9oEwOPkpQNh1MrKegIgblb40CuRCTbeME6ywMi7PMlC\n1URDsub/9f6YM8FfbPw=\n-----END CERTIFICATE-----\n" }
+    }
+  }
+
+  test "rhel_converges" {
+    description = "ca_certificate trusts, rotates and removes a CA certificate on a RHEL 9 rebuild"
+    image = "rockylinux:9"
+    memory = "2GiB"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+rpm -q ca-certificates openssl >/dev/null || dnf -y -q install ca-certificates openssl
+mkdir -p /root/cw-certs
+cd /root/cw-certs
+echo /etc/pki/ca-trust/source/anchors > anchors
+cat > corp.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei
+VGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E
+FgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6
+co/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei
+HyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M
+-----END CERTIFICATE-----
+PEM
+cat > new.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO
+ZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y
+jwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I
+o2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU
+QjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0
+M+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==
+-----END CERTIFICATE-----
+PEM
+cat > old.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU2gAwIBAgIUDa0f3yQ9u7+Cj4Sh+5BUJnROrkswCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgT2xkIENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBP
+bGQgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQj6Wfy6egPkGS07aP2VXnY
+tWHCYlv8qeIeVM93QJjoS443+1DQd5PN05HWfHQFRzMdnNDqpmJSxGhuqgw/tgCR
+o2MwYTAdBgNVHQ4EFgQUHeq7n9C4yWoAoDhgHKUDye8KnZ0wHwYDVR0jBBgwFoAU
+Heq7n9C4yWoAoDhgHKUDye8KnZ0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhAKY7RRVdUt0FsQRhLcvY4n0vqutGEkJ0
+1XuRGSTNVmQaAiEAySJDSmn/1JtLkruhYNvAyz9wcGsQenKMGTObsu5axSk=
+-----END CERTIFICATE-----
+PEM
+cat > gone.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUVUJj1qVW5HuLCK1Zzt7uuMEGYvgwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBHb25lIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IEdvbmUgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASzBYIYTW4zbIEVMN1Sq7+hHOUQmKuebvxZNqL+
+z+Q/XmarfaLd0Vw5q7iSDFGTX9wNplEY+0ML9pyyPxlvGbUXo2MwYTAdBgNVHQ4E
+FgQUaCIYZfpRRcuncSyDB8+MWX8rSa8wHwYDVR0jBBgwFoAUaCIYZfpRRcuncSyD
+B8+MWX8rSa8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDSAAwRQIhAMbvoZR18m1rv/yPzvKGqrsHbvhUW69gRhze+8u7lOfGAiAo
+50DihlJO+IzmBsqqppOyyS0TYTQKSWkr2tFpaNWIYQ==
+-----END CERTIFICATE-----
+PEM
+cp old.pem /etc/pki/ca-trust/source/anchors/cw-rotate.crt
+cp gone.pem /etc/pki/ca-trust/source/anchors/cw-gone.crt
+update-ca-trust
+openssl verify old.pem gone.pem
+if openssl verify corp.pem; then exit 1; fi
+SETUP
+    verify = "tests/ca_certificate_verify.ws"
+
+    step "trust" {
+      description = "Trust a new CA certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-corp" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "rotate" {
+      description = "Replace a trusted certificate under the same name"
+      resource = "ca_certificate"
+      properties { name = "cw-rotate" content = "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw\nN1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO\nZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y\njwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I\no2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU\nQjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0\nM+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "remove" {
+      description = "Remove a trusted certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-gone" ensure = :absent }
+    }
+  }
+
+  test "suse_converges" {
+    description = "ca_certificate trusts, rotates and removes a CA certificate on openSUSE Leap"
+    image = "opensuse/leap:15.6"
+    memory = "2GiB"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# a real host has /dev/fd, this container does not, and update-ca-certificates needs it
+[ -e /dev/fd ] || ln -s /proc/self/fd /dev/fd
+rpm -q ca-certificates >/dev/null && command -v openssl >/dev/null || zypper -n -q install ca-certificates openssl
+mkdir -p /root/cw-certs
+cd /root/cw-certs
+echo /etc/pki/trust/anchors > anchors
+cat > corp.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei
+VGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E
+FgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6
+co/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei
+HyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M
+-----END CERTIFICATE-----
+PEM
+cat > new.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO
+ZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y
+jwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I
+o2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU
+QjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0
+M+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==
+-----END CERTIFICATE-----
+PEM
+cat > old.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU2gAwIBAgIUDa0f3yQ9u7+Cj4Sh+5BUJnROrkswCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgT2xkIENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBP
+bGQgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQj6Wfy6egPkGS07aP2VXnY
+tWHCYlv8qeIeVM93QJjoS443+1DQd5PN05HWfHQFRzMdnNDqpmJSxGhuqgw/tgCR
+o2MwYTAdBgNVHQ4EFgQUHeq7n9C4yWoAoDhgHKUDye8KnZ0wHwYDVR0jBBgwFoAU
+Heq7n9C4yWoAoDhgHKUDye8KnZ0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhAKY7RRVdUt0FsQRhLcvY4n0vqutGEkJ0
+1XuRGSTNVmQaAiEAySJDSmn/1JtLkruhYNvAyz9wcGsQenKMGTObsu5axSk=
+-----END CERTIFICATE-----
+PEM
+cat > gone.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUVUJj1qVW5HuLCK1Zzt7uuMEGYvgwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBHb25lIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IEdvbmUgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASzBYIYTW4zbIEVMN1Sq7+hHOUQmKuebvxZNqL+
+z+Q/XmarfaLd0Vw5q7iSDFGTX9wNplEY+0ML9pyyPxlvGbUXo2MwYTAdBgNVHQ4E
+FgQUaCIYZfpRRcuncSyDB8+MWX8rSa8wHwYDVR0jBBgwFoAUaCIYZfpRRcuncSyD
+B8+MWX8rSa8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDSAAwRQIhAMbvoZR18m1rv/yPzvKGqrsHbvhUW69gRhze+8u7lOfGAiAo
+50DihlJO+IzmBsqqppOyyS0TYTQKSWkr2tFpaNWIYQ==
+-----END CERTIFICATE-----
+PEM
+cp old.pem /etc/pki/trust/anchors/cw-rotate.crt
+cp gone.pem /etc/pki/trust/anchors/cw-gone.crt
+update-ca-certificates
+openssl verify old.pem gone.pem
+if openssl verify corp.pem; then exit 1; fi
+SETUP
+    verify = "tests/ca_certificate_verify.ws"
+
+    step "trust" {
+      description = "Trust a new CA certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-corp" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "rotate" {
+      description = "Replace a trusted certificate under the same name"
+      resource = "ca_certificate"
+      properties { name = "cw-rotate" content = "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw\nN1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO\nZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y\njwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I\no2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU\nQjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0\nM+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "remove" {
+      description = "Remove a trusted certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-gone" ensure = :absent }
+    }
+  }
+
+  test "arch_converges" {
+    description = "ca_certificate trusts, rotates and removes a CA certificate on Arch"
+    image = "archlinux:latest"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+command -v openssl >/dev/null
+mkdir -p /root/cw-certs
+cd /root/cw-certs
+echo /etc/ca-certificates/trust-source/anchors > anchors
+cat > corp.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei
+VGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E
+FgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6
+co/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei
+HyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M
+-----END CERTIFICATE-----
+PEM
+cat > new.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO
+ZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y
+jwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I
+o2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU
+QjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0
+M+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==
+-----END CERTIFICATE-----
+PEM
+cat > old.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU2gAwIBAgIUDa0f3yQ9u7+Cj4Sh+5BUJnROrkswCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgT2xkIENBMCAXDTI2MTIyNjE1NDIw
+N1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBP
+bGQgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQj6Wfy6egPkGS07aP2VXnY
+tWHCYlv8qeIeVM93QJjoS443+1DQd5PN05HWfHQFRzMdnNDqpmJSxGhuqgw/tgCR
+o2MwYTAdBgNVHQ4EFgQUHeq7n9C4yWoAoDhgHKUDye8KnZ0wHwYDVR0jBBgwFoAU
+Heq7n9C4yWoAoDhgHKUDye8KnZ0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E
+BAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhAKY7RRVdUt0FsQRhLcvY4n0vqutGEkJ0
+1XuRGSTNVmQaAiEAySJDSmn/1JtLkruhYNvAyz9wcGsQenKMGTObsu5axSk=
+-----END CERTIFICATE-----
+PEM
+cat > gone.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUVUJj1qVW5HuLCK1Zzt7uuMEGYvgwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQ1cgVGVzdCBHb25lIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx
+MjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IEdvbmUgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAASzBYIYTW4zbIEVMN1Sq7+hHOUQmKuebvxZNqL+
+z+Q/XmarfaLd0Vw5q7iSDFGTX9wNplEY+0ML9pyyPxlvGbUXo2MwYTAdBgNVHQ4E
+FgQUaCIYZfpRRcuncSyDB8+MWX8rSa8wHwYDVR0jBBgwFoAUaCIYZfpRRcuncSyD
+B8+MWX8rSa8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDSAAwRQIhAMbvoZR18m1rv/yPzvKGqrsHbvhUW69gRhze+8u7lOfGAiAo
+50DihlJO+IzmBsqqppOyyS0TYTQKSWkr2tFpaNWIYQ==
+-----END CERTIFICATE-----
+PEM
+cp old.pem /etc/ca-certificates/trust-source/anchors/cw-rotate.crt
+cp gone.pem /etc/ca-certificates/trust-source/anchors/cw-gone.crt
+update-ca-trust
+openssl verify old.pem gone.pem
+if openssl verify corp.pem; then exit 1; fi
+SETUP
+    verify = "tests/ca_certificate_verify.ws"
+
+    step "trust" {
+      description = "Trust a new CA certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-corp" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "rotate" {
+      description = "Replace a trusted certificate under the same name"
+      resource = "ca_certificate"
+      properties { name = "cw-rotate" content = "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUXodOY6aQo531Q5vLnCP33aPz3lkwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVQ1cgVGVzdCBSb3RhdGUgTmV3IENBMCAXDTI2MTIyNjE1NDIw\nN1oYDzIxMjYxMjAyMTU0MjA3WjAgMR4wHAYDVQQDDBVDVyBUZXN0IFJvdGF0ZSBO\nZXcgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBMHnL6PIp/0ovKukCUQ4y\njwmPr8e9wvNJxgL7nHARCc/rtTlSan0FV/b36JENapWRTDwG6BCysHIUGfYci43I\no2MwYTAdBgNVHQ4EFgQUQjZyQznLsHSgeu+mu+Jm3MXE1IowHwYDVR0jBBgwFoAU\nQjZyQznLsHSgeu+mu+Jm3MXE1IowDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhALXDjD9c9ec+FFH/9Jr3S+KB3P3dBKE0\nM+JA89+6dIz0AiAUcZuxjpxjWyGJ7BOFs0ta2I15bwt5+y5HBSfAqkg0gA==\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "remove" {
+      description = "Remove a trusted certificate"
+      resource = "ca_certificate"
+      properties { name = "cw-gone" ensure = :absent }
+    }
+  }
+
+  // Alone in its test: every other step would update the store before it.
+  test "stale_bundle" {
+    description = "A certificate file that is right but that the generated bundle lacks is drift, and apply updates the store"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+command -v update-ca-certificates >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates openssl >/dev/null; }
+cat > /usr/local/share/ca-certificates/cw-stale.crt <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBqDCCAU+gAwIBAgIUP0BnT5d3x22XxMadhOpweHEYrHEwCgYIKoZIzj0EAwIw
+ITEfMB0GA1UEAwwWQ1cgVGVzdCBVbmV4dHJhY3RlZCBDQTAgFw0yNjEyMjYxNTQy
+MDdaGA8yMTI2MTIwMjE1NDIwN1owITEfMB0GA1UEAwwWQ1cgVGVzdCBVbmV4dHJh
+Y3RlZCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGrONAi9mvrw+/unmqmv
+9+mJyPSMFNs2eEks8V7YeEhlCpZJJWKm+1RiGDE+zR+TIrVZ+VHESoWrzEvk7JAN
+J+KjYzBhMB0GA1UdDgQWBBTXxUmtsx2IOLWgAI1OXg9UvLS62jAfBgNVHSMEGDAW
+gBTXxUmtsx2IOLWgAI1OXg9UvLS62jAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB
+/wQEAwIBBjAKBggqhkjOPQQDAgNHADBEAiBt180XXR7jEO5EBsXC5f3zdGFudQiw
+FoU0B5Yt59XE2wIgeVWi1cK4TiZA554sJ0EYDt637XVwIoEoJTb/+r7g4a0=
+-----END CERTIFICATE-----
+PEM
+chmod 0644 /usr/local/share/ca-certificates/cw-stale.crt
+if openssl verify /usr/local/share/ca-certificates/cw-stale.crt; then exit 1; fi
+SETUP
+    verify = "tests/stale_bundle_verify.ws"
+
+    step "stale" {
+      description = "The file is in place, but update-ca-certificates has not run since"
+      resource = "ca_certificate"
+      properties { name = "cw-stale" content = "-----BEGIN CERTIFICATE-----\nMIIBqDCCAU+gAwIBAgIUP0BnT5d3x22XxMadhOpweHEYrHEwCgYIKoZIzj0EAwIw\nITEfMB0GA1UEAwwWQ1cgVGVzdCBVbmV4dHJhY3RlZCBDQTAgFw0yNjEyMjYxNTQy\nMDdaGA8yMTI2MTIwMjE1NDIwN1owITEfMB0GA1UEAwwWQ1cgVGVzdCBVbmV4dHJh\nY3RlZCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGrONAi9mvrw+/unmqmv\n9+mJyPSMFNs2eEks8V7YeEhlCpZJJWKm+1RiGDE+zR+TIrVZ+VHESoWrzEvk7JAN\nJ+KjYzBhMB0GA1UdDgQWBBTXxUmtsx2IOLWgAI1OXg9UvLS62jAfBgNVHSMEGDAW\ngBTXxUmtsx2IOLWgAI1OXg9UvLS62jAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB\n/wQEAwIBBjAKBggqhkjOPQQDAgNHADBEAiBt180XXR7jEO5EBsXC5f3zdGFudQiw\nFoU0B5Yt59XE2wIgeVWi1cK4TiZA554sJ0EYDt637XVwIoEoJTb/+r7g4a0=\n-----END CERTIFICATE-----\n" }
+    }
+  }
+
+  test "missing_store" {
+    description = "Without the ca-certificates package, trusting is an error and removing changes nothing"
+    image = "debian:12"
+    setup = "! command -v update-ca-certificates && test ! -e /usr/local/share/ca-certificates"
+
+    step "present" {
+      description = "There is no store to add a certificate to"
+      resource = "ca_certificate"
+      expect = "error"
+      properties { name = "cw-corp" content = "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUGgAwIBAgIUQo6jn6DjmSBDxx4vm+3Ewep1DBowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPQ1cgVGVzdCBDb3JwIENBMCAXDTI2MTIyNjE1NDIwN1oYDzIx\nMjYxMjAyMTU0MjA3WjAaMRgwFgYDVQQDDA9DVyBUZXN0IENvcnAgQ0EwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQ2AqRHnQbLFTpOTKJHpy9qXaAvnzrGD9FdG0Ei\nVGE7y/BkN9NKxbIG36aBq3BsNoXjA8YmcTJWJeBpLnxxP877o2MwYTAdBgNVHQ4E\nFgQUXE/a5ssOyin5Oox6co/DGvtyRr4wHwYDVR0jBBgwFoAUXE/a5ssOyin5Oox6\nco/DGvtyRr4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI\nzj0EAwIDRwAwRAIga0BoOXeoHWOXBqfe0lKg4zUYfiQek1IY/4iHcHG5YMgCICei\nHyV92+4FhUIenNpPvm5FABYHsrZT/7TI/lOv2u1M\n-----END CERTIFICATE-----\n" }
+    }
+
+    step "absent" {
+      description = "There is no store that could hold the certificate"
+      resource = "ca_certificate"
+      expect = "already_configured"
+      properties { name = "cw-gone" ensure = :absent }
+    }
+  }
+}
