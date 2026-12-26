@@ -6,7 +6,7 @@ package "linux_ssh" {
     script = "resources/authorized_key.ws"
     // read-modify-write on a shared authorized_keys file — parallel steps lose updates
     concurrency = "exclusive"
-    param "user" { description = "Account name; it must exist when :present" type = "string" required = true }
+    param "user" { description = "Account name. One that does not exist yet is reported as not configured, and is an error when the step is applied; for :absent it is fine" type = "string" required = true }
     param "key" { description = "One authorized_keys line: [options] type base64 [comment]. Line breaks are rejected" type = "string" required = true }
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -183,8 +183,6 @@ package "linux_ssh" {
     }
   }
 
-  // No step sets `home` for root: the default must come from root's passwd
-  // entry, since the guest agent runs with HOME=/.
   test "known_host_port_rotation" {
     description = "A bare name rotates the key on the port in the host list"
     image = "debian:12"
@@ -199,6 +197,8 @@ package "linux_ssh" {
     }
   }
 
+  // No step sets `home` for root: the default must come from root's passwd
+  // entry, since the guest agent runs with HOME=/.
   test "known_host_converges" {
     description = "known_host adds, rotates and removes entries, in the right home and with the home owner's ownership"
     image = "debian:12"
