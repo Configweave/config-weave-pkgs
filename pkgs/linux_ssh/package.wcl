@@ -204,8 +204,14 @@ package "linux_ssh" {
       properties { name = "cw-rot.example" key = "cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewRotatedHostKey" }
     }
 
+    step "alternate_port" {
+      description = "The same host and key type on port 2222 coexist with the rotated key on port 22"
+      resource = "known_host"
+      properties { name = "[cw-rot.example]:2222" key = "[cw-rot.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlternatePortKey" }
+    }
+
     step "rm_name" {
-      description = "Removing by name drops every plain entry for the host"
+      description = "Removing by name drops every plain entry for the host on port 22"
       resource = "known_host"
       properties { name = "cw-gone.example" ensure = :absent }
     }

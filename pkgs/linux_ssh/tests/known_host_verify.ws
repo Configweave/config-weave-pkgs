@@ -11,6 +11,7 @@ fn stat(p: string) -> Result[string, string] {
 fn verify(facts: Value) -> Result[bool, string] {
     let root = fs::read("/root/.ssh/known_hosts")?
     let want = "cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewRotatedHostKey\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\ncw-default.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDefaultHomeKey\n"
+    want = want + "[cw-rot.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlternatePortKey\n"
     if root != want { return Err("root known_hosts is\n" + root) }
     if fs::exists("/.ssh/known_hosts") { return Err("an entry was written under HOME=/") }
     if stat("/root/.ssh")? != "700 root root" { return Err("/root/.ssh is " + stat("/root/.ssh")?) }
