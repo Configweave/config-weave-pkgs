@@ -1,12 +1,14 @@
 package "linux_storage" {
-  description = "Bring Linux data disks into use: partitions, file systems and swap files. Needs util-linux (sfdisk, partx, wipefs, blkid; on Debian and Ubuntu sfdisk is in the package fdisk) and the mkfs tool of each file system"
+  description = "Bring Linux data disks into use: partitions, LVM volume groups and logical volumes, file systems and swap files. Needs util-linux (sfdisk, partx, wipefs, blkid; on Debian and Ubuntu sfdisk is in the package fdisk), lvm2 for the LVM resources and the tools of each file system"
 
   // The safety rules are not optional. A disk, partition or file that holds
   // data is refused unless the step says allow_reformat = true, and a disk
   // that also holds other partitions unless it says
   // allow_clear_other_partitions = true as well. A device that is mounted,
   // active swap, or held by LVM, RAID or dm-crypt is refused whatever the
-  // step says. "Holds data" means a signature that wipefs finds: data
+  // step says; each device of a mounted btrfs and of an active volume group
+  // counts. A logical volume gets smaller only with allow_shrink = true.
+  // "Holds data" means a signature that wipefs finds: data
   // without one, such as plain dm-crypt, looks blank.
   //
   // Kernel names such as /dev/sdb can change between boots. The links in
@@ -80,8 +82,47 @@ package "linux_storage" {
     param "allow_reformat" { description = "Allow destroying what the device holds: formatting over another file system or signature, and ensure = :absent" type = "bool" default = false }
   }
 
+  resource "lvm_volume_group" {
+    description = "Ensure an LVM volume group exists and has the listed devices as physical volumes. A listed device that is not in the group is added, also while the group is in use, and a physical volume whose device got larger grows with it. Nothing is ever taken out: a physical volume that is not listed stays in the group. A device that holds something else is an error unless allow_reformat = true, and always while it is in use, is a disk with partitions or belongs to another volume group"
+    script = "resources/lvm_volume_group.ws"
+    concurrency = "exclusive"
+    lock = "linux_storage"
+    param "name" { description = "Name of the volume group: letters, digits, underscores, plus signs, dots and hyphens, not starting with a dot or hyphen" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "The volume group exists with the listed devices" }
+      symbol "absent"  { description = "The volume group does not exist and its devices are blank. An error while it holds logical volumes: remove them with lvm_logical_volume first" }
+    }
+    param "devices" { description = "Paths of the partitions or whole disks, such as [\"/dev/disk/by-partlabel/pv1\"] (required when :present). A device that does not exist yet is reported as not configured, and is an error when the step is applied" type = "list" default = [] }
+    param "allow_reformat" { description = "Allow destroying what a device holds when it is added. A physical volume that belongs to no group holds nothing" type = "bool" default = false }
+  }
+
+  resource "lvm_logical_volume" {
+    description = "Ensure an LVM logical volume exists with a size and is active, as /dev/<volume_group>/<name>. A new volume is linear and blank. A larger size grows the volume and its ext2, ext3, ext4, xfs or btrfs file system, also while it is mounted. A smaller size is an error unless allow_shrink = true. Formatting is the work of filesystem"
+    script = "resources/lvm_logical_volume.ws"
+    concurrency = "exclusive"
+    lock = "linux_storage"
+    param "volume_group" { description = "Name of the volume group. One that does not exist yet is reported as not configured, and is an error when the step is applied; for :absent it is fine" type = "string" required = true }
+    param "name" { description = "Name of the logical volume: letters, digits, underscores, plus signs, dots and hyphens, not starting with a dot or hyphen" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "The logical volume exists as described and is active. A snapshot or a thin pool is an error" }
+      symbol "absent"  { description = "The logical volume does not exist. Removing it needs allow_reformat = true, and is an error while it is in use or has snapshots" }
+    }
+    param "size" { description = "Size as a whole number of MiB, GiB or TiB, such as 20GiB, rounded up to whole extents of the volume group (4 MiB by default). Empty takes all free space of the group for a new volume and accepts any size of an existing one" type = "string" default = "" }
+    param "grow_filesystem" { description = "Grow the file system together with the volume, and also one that is at least 16 MiB smaller than its volume. One that is not mounted is mounted for the moment of the change, where no other process sees it. With false only the volume grows. Anything but ext2, ext3, ext4, xfs and btrfs keeps its size" type = "bool" default = true }
+    param "allow_shrink" { description = "Allow making the volume smaller. Its file system is made smaller first, and when its data does not fit nothing is cut off and the step fails. ext2, ext3 and ext4 must not be mounted, btrfs can be, and a blank volume must not be in use. Anything else, such as xfs or swap, cannot get smaller and is an error" type = "bool" default = false }
+    param "allow_reformat" { description = "Allow destroying the data on the volume, which only ensure = :absent does" type = "bool" default = false }
+  }
+
   resource "swap_file" {
-    description = "Ensure a swap file exists with a size, belongs to root with mode 0600, and is active. A swap file of another size is turned off and made again. Nothing is written to /etc/fstab: for swap that is on after a reboot before config-weave runs, add linux_system.fstab_mount with spec = the path, mountpoint = \"none\" and fstype = \"swap\""
+    description = "Ensure a swap file exists with a size, belongs to root with mode 0600, and is active. A swap file of another size is made again: the new file is written before the old one is turned off, and without room for both the old one is resized, so a write that fails leaves the old swap active. Nothing is written to /etc/fstab: for swap that is on after a reboot before config-weave runs, add linux_system.fstab_mount with spec = the path, mountpoint = \"none\" and fstype = \"swap\""
     script = "resources/swap_file.ws"
     concurrency = "exclusive"
     lock = "linux_storage"
@@ -106,8 +147,20 @@ package "linux_storage" {
     script = "tests/data_disks.ws"
   }
 
+  scenario "volume_groups" {
+    description = "lvm_volume_group makes a volume group on partitions and whole disks of Ubuntu and Fedora, adds devices, grows a physical volume, refuses data, devices in use and devices of another group, and removes a group without logical volumes; partition and filesystem refuse each physical volume of an active group"
+    lab = "tests/disk-lab"
+    script = "tests/volume_groups.ws"
+  }
+
+  scenario "logical_volumes" {
+    description = "lvm_logical_volume makes, activates, grows and removes volumes on Ubuntu and Fedora, grows ext4, xfs and btrfs with them, mounted and not, and makes a volume smaller only when allowed and without losing data"
+    lab = "tests/disk-lab"
+    script = "tests/logical_volumes.ws"
+  }
+
   scenario "swap_files" {
-    description = "swap_file makes, turns on, repairs, resizes and removes swap files on ext4, xfs and btrfs on Ubuntu and Fedora, and refuses a file that is not swap"
+    description = "swap_file makes, turns on, repairs, resizes and removes swap files on ext4, xfs and btrfs on Ubuntu and Fedora, keeps the old one active when a write fails, and refuses a file that is not swap"
     lab = "tests/disk-lab"
     script = "tests/swap_files.ws"
   }

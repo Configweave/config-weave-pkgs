@@ -78,30 +78,62 @@ fn off(w: Want, s: State) -> Result[unit, string] {
     common::run("swapoff " + w.path, "swapoff -- " + common::q(w.path))
 }
 
-// The file is written in full under another name and renamed when it is a
-// complete swap area, so a run that is cut off leaves no half-made file at
-// `path`. It is filled with real blocks, because the kernel refuses a file
-// with holes, and on btrfs also one with copy-on-write.
+// The file is filled with real blocks, because the kernel refuses a file
+// with holes, and on btrfs also one with copy-on-write. The swap that is
+// active now is turned off only when nothing but the swap itself can fail:
+// a write that fails, on a disk that fills up for example, leaves it active.
 fn create(w: Want, s: State) -> Result[unit, string] {
     let dir = path::parent(w.path)
     if !fs::is_dir(dir) { return Err("the directory " + dir + " does not exist") }
     let free = common::output("reading the free space of " + dir, "df -P -k -- " + common::q(dir) + " | tail -n 1 | tr -s ' ' | cut -d ' ' -f 4")?.trim().parse_int().unwrap_or(0) * 1024
     if free + s.size < w.size { return Err("there is no room for " + w.path + ": " + str(w.size / 1048576) + " MiB wanted, " + str((free + s.size) / 1048576) + " MiB free") }
-    off(w, s)?
-    if s.exists { fs::delete(w.path)? }
-    let tmp = path::join(dir, "." + path::filename(w.path) + ".cw-tmp")
+    if free < w.size {
+        if s.swap { return resize(w, s) }
+        // data that the step may destroy, and no room for the new file beside it
+        off(w, s)?
+        fs::delete(w.path)?
+    }
+    replace(w, s)
+}
+
+// Write the file in full under another name and rename it when it is a
+// complete swap area, so a run that is cut off leaves no half-made file at
+// `path`.
+fn replace(w: Want, s: State) -> Result[unit, string] {
+    let tmp = path::join(path::parent(w.path), "." + path::filename(w.path) + ".cw-tmp")
     let t = common::q(tmp)
     log::info("creating swap file " + w.path)
     let made = common::run("creating " + w.path,
         "umask 077; rm -f -- " + t + " && : > " + t + " && " +
         "if [ \"$(stat -f -c %T -- " + t + ")\" = btrfs ]; then chattr +C -- " + t + "; fi && " +
         "dd if=/dev/zero of=" + t + " bs=1048576 count=" + str(w.size / 1048576) + " conv=notrunc,fsync 2>&1 && " +
-        "chown 0:0 -- " + t + " && mkswap -- " + t + " && mv -- " + t + " " + common::q(w.path))
+        "chown 0:0 -- " + t + " && mkswap -- " + t)
+    if made.is_ok() {
+        made = off(w, s)
+        if made.is_ok() { made = fs::move(tmp, w.path) }
+    }
     if let Err(e) = made {
         if fs::lexists(tmp) { fs::delete(tmp).unwrap_or(()) }
         return Err(e)
     }
     Ok(())
+}
+
+// Without room for a second file the swap file itself gets the new size. Its
+// swap area is written last, so when the file cannot grow, cutting it back
+// gives the old swap file again.
+fn resize(w: Want, s: State) -> Result[unit, string] {
+    let f = common::q(w.path)
+    off(w, s)?
+    log::info("resizing swap file " + w.path)
+    let kept = s.size / 1048576
+    let fill = if w.size > s.size { "dd if=/dev/zero of=" + f + " bs=1048576 seek=" + str(kept) + " count=" + str(w.size / 1048576 - kept) + " conv=notrunc,fsync 2>&1" } else { "truncate -s " + str(w.size) + " -- " + f }
+    if let Err(e) = common::run("resizing " + w.path, "chown 0:0 -- " + f + " && chmod 0600 -- " + f + " && " + fill) {
+        let back = "truncate -s " + str(s.size) + " -- " + f + (if s.active { " && swapon -- " + f } else { "" })
+        if let Err(b) = common::run("turning the old swap file on again", back) { return Err(e + "; " + b) }
+        return Err(e)
+    }
+    common::run("mkswap " + w.path, "mkswap -- " + f)
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
