@@ -141,6 +141,27 @@ fn run(lab: Lab) -> Result[bool, string] {
     }))?
     refuses(m, "mssql.instance", Value::Map(#{ "setup_path": setup, "instance": s("ASMD"), "features": s("AS"), "as_server_mode": s("tabular") }), "server mode is fixed by setup")?
 
+    // A restart that fails is done by the next run, although msmdsrv.ini is
+    // right by then.
+    lab.log("changing the ASMD collation while the service cannot be stopped")
+    let as_pid = "(Get-CimInstance Win32_Service -Filter 'Name=''MSOLAP$ASMD''').ProcessId"
+    let before = psh(m, "ASMD process", as_pid)?
+    let other = Value::Map(#{
+        "setup_path": setup, "instance": s("ASMD"), "features": s("AS"),
+        "as_collation": s("Latin1_General_CI_AS")
+    })
+    psh(m, "denying stop on ASMD",
+        "$sd = (& sc.exe sdshow 'MSOLAP$ASMD' | Where-Object {{ $_ }}) -join ''; Set-Content C:\\media\\sd.txt $sd; " +
+        "& sc.exe sdset 'MSOLAP$ASMD' $sd.Replace('D:', 'D:(D;;WP;;;WD)') | Out-Null; if ($LASTEXITCODE -ne 0) {{ throw 'sc.exe sdset failed' }}")?
+    let failed = m.apply_resource("mssql.instance", other)?
+    psh(m, "allowing stop on ASMD", "& sc.exe sdset 'MSOLAP$ASMD' (Get-Content C:\\media\\sd.txt) | Out-Null; if ($LASTEXITCODE -ne 0) {{ throw 'sc.exe sdset failed' }}")?
+    if failed.status != "error" { return Err("ASMD collation with stop denied: expected error, got " + failed.status) }
+    if psh(m, "ASMD process", as_pid)? != before { return Err("ASMD restarted although stop was denied") }
+    let pending = m.check_resource("mssql.instance", other)?
+    if pending.status != "not_configured" { return Err("ASMD after a failed restart: expected not_configured, got " + pending.status + " (" + pending.message + ")") }
+    converge(m, "mssql.instance", other)?
+    if psh(m, "ASMD process", as_pid)? == before { return Err("the run after a failed restart did not restart ASMD") }
+
     // --- #47: an AS server property with a restart ---------------------------
     lab.log("raising ASMD ThreadPool\\Process\\MaxThreads")
     converge(m, "mssql.analysis_services_setting", Value::Map(#{ "instance": s("ASMD"), "setting": s("ThreadPool\\Process\\MaxThreads"), "value": s("512") }))?
