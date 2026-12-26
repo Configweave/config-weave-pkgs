@@ -101,7 +101,7 @@ package "linux_certs" {
     }
     param "csr" { description = "Absolute path of the certificate request (required when present). Only read" type = "string" default = "" }
     param "private_key" { description = "For a self-signed certificate: absolute path of the unencrypted private key of the request. Not together with ca_certificate and ca_private_key. Only read" type = "string" default = "" }
-    param "ca_certificate" { description = "Absolute path of the CA certificate in PEM; the first one in the file signs. It must not be expired: the step is then an error, in check too" type = "string" default = "" }
+    param "ca_certificate" { description = "Absolute path of the CA certificate in PEM; the first one in the file signs. One that has expired is reported as not configured, and is an error when the step is applied" type = "string" default = "" }
     param "ca_private_key" { description = "Absolute path of the unencrypted private key of ca_certificate. Only read" type = "string" default = "" }
     param "valid_days" { description = "Days a new certificate stays valid, 1 to 36500; fewer when the CA certificate ends before that. Must be longer than renew_before. An existing certificate's lifetime is not compared: renew_before decides when it is replaced" type = "int" default = 365 }
     param "renew_before" { description = "Replace the certificate once it expires within this span. Run the playbook more often than that" type = "duration" default = 30d }
