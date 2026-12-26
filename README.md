@@ -495,6 +495,11 @@ Hosts entries and firewall rules. 7 resources:
   firewall only, which a reload resets.
 - `ufw_rule` — a ufw rule for a port spec (`22/tcp`, `6000:6007/tcp`) or an
   application profile (`OpenSSH`, `WWW Full`), optionally from a source.
+  IPv4 prefixes `/1` through `/32` in `from` match the network when adding
+  or removing a rule. For example, `192.0.2.193/25` matches `192.0.2.128/25`
+  and `192.0.2.5/32` matches `192.0.2.5`. IPv4 `/0` is unsupported.
+  Use `any` for all sources. IPv6 sources are matched as written, so
+  specify a single IPv6 host without `/128`.
   `action` is `:allow`, `:deny`, `:reject` or `:limit`. Presence is read
   from `ufw show added`, so it works while ufw is inactive; enabling ufw is
   not managed.
@@ -1003,10 +1008,12 @@ Environment variables, for the machine or for one user:
   (`kind = :auto`) a value with a `%NAME%` reference is stored as
   `REG_EXPAND_SZ` and any other as `REG_SZ`. PATH is refused, because one
   step would replace the entries of everything else.
-- `path_entry`: one directory in PATH, or `ensure = :absent`. A new entry
-  goes to the end, and one that is already there stays in its place. The
-  other entries keep their text and their order. Entries are equal in any
-  case, with `/` or `\`, with or without quotes and trailing backslashes.
+- `path_entry`: one directory in PATH, or `ensure = :absent`. Both modes
+  reject a path made up of slashes or backslashes alone. A new entry goes
+  at the end. If PATH ends in `;`, the new entry goes directly after it,
+  filling the final empty entry. Other entries keep their text and order.
+  Matching ignores case, leading and trailing spaces, quotes and trailing
+  backslashes, and treats `/` and `\` alike.
   `%NAME%` references are compared as written, not expanded.
 
 `scope = :machine` is the default. `scope = :user` is the account

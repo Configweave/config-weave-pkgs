@@ -11,6 +11,9 @@ fn entry(params: Value, present: bool) -> Result[string, string] {
     if p.contains(";") || p.contains("\"") || p.contains("\n") || p.contains("\r") {
         return Err("'path' is one directory, without ';', double quotes or line breaks, got '" + p + "'")
     }
+    if path_list::canonical(p) == "" {
+        return Err("'path' cannot consist only of slashes or backslashes")
+    }
     // A relative entry would find programs in whatever directory is current.
     // Removing one is fine.
     if present && !regex::is_match("^([A-Za-z]:[\\\\/]|\\\\\\\\|%[^%]+%)", p) {

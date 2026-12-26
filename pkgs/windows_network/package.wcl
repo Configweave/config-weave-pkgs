@@ -154,6 +154,62 @@ package "windows_network" {
     param "log_blocked" { description = "Whether dropped packets are logged" type = "bool" }
   }
 
+  test "firewall_rule_all_profiles_2025" {
+    description = "All three profiles match an omitted profile and explicit any on Server 2025"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-all-profiles -DisplayName weave-all-profiles -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6450 -Profile Domain,Private,Public; New-NetFirewallRule -Name weave-one-profile -DisplayName weave-one-profile -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6451 -Profile Private"
+
+    step "profile_omitted" {
+      description = "All three profiles impose no limit"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-all-profiles" protocol = :tcp local_port = "6450" }
+    }
+
+    step "profile_any" {
+      description = "Explicit any needs no rewrite"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-all-profiles" protocol = :tcp local_port = "6450" profile = :any }
+    }
+
+    step "single_profile_refused" {
+      description = "A step cannot omit a single profile limit"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-one-profile" protocol = :tcp local_port = "6451" }
+    }
+  }
+
+  test "firewall_rule_all_profiles_2022" {
+    description = "All three profiles match an omitted profile and explicit any on Server 2022"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-all-profiles -DisplayName weave-all-profiles -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6450 -Profile Domain,Private,Public; New-NetFirewallRule -Name weave-one-profile -DisplayName weave-one-profile -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6451 -Profile Private"
+
+    step "profile_omitted" {
+      description = "All three profiles impose no limit"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-all-profiles" protocol = :tcp local_port = "6450" }
+    }
+
+    step "profile_any" {
+      description = "Explicit any needs no rewrite"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-all-profiles" protocol = :tcp local_port = "6450" profile = :any }
+    }
+
+    step "single_profile_refused" {
+      description = "A step cannot omit a single profile limit"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-one-profile" protocol = :tcp local_port = "6451" }
+    }
+  }
+
   // Firewall rules are safe on the shared instance. Verify reads each rule
   // back field by field.
   test "firewall_rule_converges" {
