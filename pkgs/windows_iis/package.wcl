@@ -4282,4 +4282,18 @@ package "windows_iis" {
       properties { thumbprint = "0000000000000000000000000000000000000000" renew_before = 30d }
     }
   }
+
+  test "tmp_probe" {
+    description = "Temporary measurement of read errors"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    setup = "powershell -NoProfile -Command Install-WindowsFeature Web-Server,Web-Scripting-Tools"
+    verify = "tests/tmp_probe.ws"
+    step "ghost" {
+      description = "Nothing to do"
+      resource = "app_pool"
+      expect = "already_configured"
+      properties { name = "weave-ghost" ensure = :absent }
+    }
+  }
 }
