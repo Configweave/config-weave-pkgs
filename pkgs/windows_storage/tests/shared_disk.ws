@@ -30,8 +30,10 @@ fn settle(m: Machine) -> Result[bool, string] {
 // Data disk `id` as GPT with E: (1 GiB, "Data") and P: ("Keep"), both NTFS
 // with 4K clusters, and a file on P:.
 fn lay_out(m: Machine, id: string) -> Result[string, string] {
-    ps(m, "$d = Get-Disk | Where-Object {{ $_.UniqueId -eq '" + id + "' }}; $n = $d.Number; " +
-        "if ($d.IsBoot -or $d.IsSystem) {{ throw 'not a data disk' }}; " +
+    ps(m, "$m = @(Get-Disk | Where-Object {{ $_.UniqueId -eq '" + id + "' }}); " +
+        "if ($m.Count -ne 1 -or $m[0].IsBoot -or $m[0].IsSystem) {{ " +
+        "throw ('" + id + " is not one data disk: ' + ((Get-Disk | Sort-Object Number | ForEach-Object {{ '' + $_.Number + ' id=' + $_.UniqueId + ' style=' + $_.PartitionStyle + ' boot=' + $_.IsBoot + ' system=' + $_.IsSystem }}) -join '; ')) }}; " +
+        "$d = $m[0]; $n = $d.Number; " +
         "if ($d.IsOffline) {{ Set-Disk -Number $n -IsOffline $false }}; if ($d.IsReadOnly) {{ Set-Disk -Number $n -IsReadOnly $false }}; " +
         "if ([string]$d.PartitionStyle -ne 'RAW') {{ Clear-Disk -Number $n -RemoveData -RemoveOEM -Confirm:$false }}; " +
         "Initialize-Disk -Number $n -PartitionStyle GPT; " +
@@ -61,7 +63,7 @@ fn run(lab: Lab) -> Result[bool, string] {
     for i in 0..4 {
         let name = names.get(i).unwrap_or("")
         let props = steps.get(i).unwrap_or(#{})
-        lay_out(m, id)?
+        if let Err(e) = lay_out(m, id) { return Err(name + ": layout: " + e + " (lost so far: " + lost.join(" | ") + ")") }
         let a = m.apply_resource("windows_storage.volume", Value::Map(props))?
         lab.log(name + ", without allow_reformat: " + a.status + " (" + a.message + ")")
         if a.status != "error" { return Err(name + ": expected an error without allow_reformat, got " + a.status) }
