@@ -41,6 +41,8 @@ fn converged(w: Want, installed: string) -> bool {
 fn check(params: Value) -> Result[CheckResult, string] {
     let w = want(params)?
     let p = common::select(params)?
+    let why = common::missing(p)?
+    if why != "" { return Ok(common::later(why)) }
     let installed = common::installed(p, w.name)?
     if converged(w, installed) { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }
@@ -53,6 +55,8 @@ fn check(params: Value) -> Result[CheckResult, string] {
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let w = want(params)?
     let p = common::select(params)?
+    let why = common::missing(p)?
+    if why != "" { return Err(why) }
     let installed = common::installed(p, w.name)?
     if converged(w, installed) { return Ok(ApplyResult::Success) }
     if w.present {

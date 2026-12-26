@@ -9,8 +9,8 @@ package "linux_python" {
     lock = "pip"
     param "name" { description = "Distribution name only (letters, digits, and '.', '_' or '-' between them), matched against installed metadata after PEP 503 normalization, so CW_Tool and cw-tool are one distribution. A URL, path, version specifier, extra or pip option is rejected" type = "string" required = true }
     param "version" { description = "Exact version to install when present (1.4.2, 2.0rc1, 1.0.post1); empty means any installed version. Compared with the installed version as pip list shows it, except that plain release numbers ignore trailing zeros (1.0 equals 1.0.0). A version below the installed one is a downgrade, which is allowed. A range or specifier (>=1, ~=1.4, 1.*) is rejected. Not needed for :absent" type = "string" default = "" }
-    param "virtualenv" { description = "Absolute path of an existing virtual environment; pip runs as <virtualenv>/bin/python -m pip. A missing directory, or one without bin/python or without pip, is an error. Empty uses executable" type = "string" default = "" }
-    param "executable" { description = "pip to run when virtualenv is empty: a name looked up on PATH or an absolute path. Setting it together with virtualenv is an error. A missing executable is an error" type = "string" default = "pip3" }
+    param "virtualenv" { description = "Absolute path of a virtual environment; pip runs as <virtualenv>/bin/python -m pip. A missing directory is reported as not configured, and is an error when the step is applied. A directory without bin/python or without pip is an error. Empty uses executable" type = "string" default = "" }
+    param "executable" { description = "pip to run when virtualenv is empty: a name looked up on PATH or an absolute path. Setting it together with virtualenv is an error. A missing executable is reported as not configured, and is an error when the step is applied" type = "string" default = "pip3" }
     param "ensure" {
       description = "Desired state: :present or :absent"
       type = "symbol"
