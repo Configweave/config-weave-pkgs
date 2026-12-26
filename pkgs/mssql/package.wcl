@@ -311,6 +311,99 @@ package "mssql" {
   }
 
   // ---------------------------------------------------------------------------
+  // Roles and permissions
+  // ---------------------------------------------------------------------------
+
+  resource "server_role" {
+    description = "Ensure a user-defined server role exists with its owner and members, or is absent (SQL Server 2012 and newer). Give it rights with mssql.permission. A fixed server role can be named to manage its members"
+    script = "resources/server_role.ws"
+    concurrency = "parallel"
+    param "name" { description = "Server role name" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Create the role and converge its owner and members" }
+      symbol "absent"  { description = "Remove every member from the role and drop it (an error for a fixed role, which keeps its members)" }
+    }
+    param "owner"   { description = "Login or server role to own the role (ALTER AUTHORIZATION); empty = leave as is, the connecting login at create" type = "string" default = "" }
+    param "members" { description = "Logins and server roles that must be members, comma separated. Members not listed are left alone" type = "string" default = "" }
+    param "server"                  { description = "Target server/host; empty = (local) on Windows, localhost on Linux" type = "string" default = "" }
+    param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
+    param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
+    param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
+  }
+
+  resource "database_role" {
+    description = "Ensure a user-defined database role exists with its owner and members, or is absent. Give it rights with mssql.permission. A fixed database role can be named to manage its members"
+    script = "resources/database_role.ws"
+    concurrency = "parallel"
+    param "database" { description = "Database the role lives in" type = "string" required = true }
+    param "name"     { description = "Database role name" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Create the role and converge its owner and members" }
+      symbol "absent"  { description = "Remove every member from the role and drop it (an error while it owns a schema and for a fixed role; it keeps its members then)" }
+    }
+    param "owner"   { description = "Database user or role to own the role (ALTER AUTHORIZATION); empty = leave as is, the connecting user at create" type = "string" default = "" }
+    param "members" { description = "Database users and roles that must be members, comma separated. Members not listed are left alone" type = "string" default = "" }
+    param "server"                  { description = "Target server/host; empty = (local) on Windows, localhost on Linux" type = "string" default = "" }
+    param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
+    param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
+    param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
+  }
+
+  resource "permission" {
+    description = "Ensure a login, user or role is granted or denied permissions on the server, a database, a schema or an object, or has no such entry. Compares the entry on that securable itself, not what the principal gets from a role, an owner or a wider scope. Permissions that are not listed are left alone, and those on single columns are not compared, but SQL Server itself drops the column entries of a permission when that permission changes on the whole object"
+    script = "resources/permission.ws"
+    concurrency = "parallel"
+    param "principal"   { description = "Who gets the permissions: a login or user-defined server role with scope = :server, else a user or role of the database" type = "string" required = true }
+    param "permissions" { description = "Permissions as T-SQL names them, comma separated, e.g. SELECT,EXECUTE or VIEW SERVER STATE. A name that this version of SQL Server does not have for the scope is an error, and so is ALL" type = "string" required = true }
+    param "scope" {
+      description = "What the permissions are on. A param that the scope does not use is an error"
+      type = "symbol"
+      required = true
+
+      symbol "server"   { description = "The server, e.g. VIEW SERVER STATE" }
+      symbol "database" { description = "The whole database named by database" }
+      symbol "schema"   { description = "Everything in the schema named by database and schema" }
+      symbol "object"   { description = "One table, view, procedure, function or other object, named by database, schema and object" }
+    }
+    param "database" { description = "Database; required unless scope = :server" type = "string" default = "" }
+    param "schema"   { description = "Schema; required with scope = :schema, empty = dbo with scope = :object. System objects are in sys, e.g. xp_cmdshell in the database master" type = "string" default = "" }
+    param "object"   { description = "Object name without its schema; required with scope = :object" type = "string" default = "" }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "The principal has exactly the entry that state names for each listed permission" }
+      symbol "absent"  { description = "The principal has no entry for the listed permissions: a grant and a deny are both revoked, whoever made them. state is ignored" }
+    }
+    param "state" {
+      description = "Kind of the entry. An entry of another kind is replaced in one transaction"
+      type = "symbol"
+      default = :grant
+
+      symbol "grant"                   { description = "GRANT, without the grant option" }
+      symbol "grant_with_grant_option" { description = "GRANT ... WITH GRANT OPTION: the principal may grant the permission to others" }
+      symbol "deny"                    { description = "DENY, which wins over a grant from a role or a wider scope" }
+    }
+    param "cascade" { description = "Allow taking a grant option away from a principal that used it. SQL Server then also revokes what the principal granted or denied to others; false reports that as an error" type = "bool" default = false }
+    param "server"                  { description = "Target server/host; empty = (local) on Windows, localhost on Linux" type = "string" default = "" }
+    param "instance"                { description = "Named instance to connect to as host\\instance; empty or MSSQLSERVER = the default instance" type = "string" default = "" }
+    param "sql_user"                { description = "SQL login to connect as; empty = integrated (Windows) authentication" type = "string" default = "" }
+    param "sql_password"            { description = "Password for sql_user, required with it. Passed to sqlcmd in the SQLCMDPASSWORD environment variable, never on its command line" type = "string" default = "" }
+    param "trust_server_certificate" { description = "true trusts the server certificate without validating it (sqlcmd -C); false validates it over an encrypted connection (sqlcmd -N). Omitted, it is trusted only when server names this machine: empty, (local), localhost, a loopback address or its own host name" type = "bool" }
+  }
+
+  // ---------------------------------------------------------------------------
   // Change Data Capture
   // ---------------------------------------------------------------------------
 
@@ -1028,6 +1121,272 @@ SETUP
   // Setup leaves a distributor half-configured, as a failed
   // sp_adddistpublisher would: the distributor and its database exist but
   // the server is not registered as a publisher.
+  test "permissions" {
+    description = "Server and database roles and permissions on the server, a database, a schema and an object are created, changed and removed"
+    image = "mcr.microsoft.com/mssql/server:2022-latest"
+    memory = "4GiB"
+    setup = <<'SETUP'
+export ACCEPT_EULA=Y MSSQL_PID=Developer MSSQL_SA_PASSWORD='Str0ng!Passw0rd' SQLCMDPASSWORD='Str0ng!Passw0rd'
+nohup /opt/mssql/bin/sqlservr >/tmp/sqlservr.log 2>&1 &
+sq() { /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"; }
+for i in $(seq 1 120); do sq -l 2 -Q 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
+set -e
+sq <<'SQL'
+CREATE LOGIN cw_login WITH PASSWORD = N'L0gin!Passw0rd', CHECK_POLICY = OFF;
+CREATE LOGIN cw_keep WITH PASSWORD = N'L0gin!Passw0rd', CHECK_POLICY = OFF;
+CREATE SERVER ROLE cw_old_srole AUTHORIZATION cw_keep;
+ALTER SERVER ROLE cw_old_srole ADD MEMBER cw_keep;
+CREATE SERVER ROLE cw_drop_srole;
+ALTER SERVER ROLE cw_drop_srole ADD MEMBER cw_keep;
+ALTER SERVER ROLE cw_drop_srole ADD MEMBER cw_login;
+GRANT ALTER TRACE TO cw_keep WITH GRANT OPTION;
+DENY VIEW ANY DATABASE TO cw_keep;
+CREATE DATABASE cw_perm;
+GO
+USE cw_perm;
+CREATE USER cw_login FOR LOGIN cw_login;
+CREATE USER cw_keep WITHOUT LOGIN;
+CREATE USER cw_boss WITHOUT LOGIN;
+CREATE USER cw_boss2 WITHOUT LOGIN;
+CREATE USER cw_staff WITHOUT LOGIN;
+CREATE USER cw_multi WITHOUT LOGIN;
+CREATE USER cw_column WITHOUT LOGIN;
+CREATE ROLE cw_old_role AUTHORIZATION cw_keep;
+ALTER ROLE cw_old_role ADD MEMBER cw_keep;
+CREATE ROLE cw_drop_role;
+ALTER ROLE cw_drop_role ADD MEMBER cw_keep;
+CREATE ROLE cw_owning_role;
+ALTER ROLE cw_owning_role ADD MEMBER cw_keep;
+GO
+CREATE SCHEMA cw_owned AUTHORIZATION cw_owning_role;
+GO
+CREATE SCHEMA sales;
+GO
+CREATE TABLE sales.orders (id int NOT NULL PRIMARY KEY, secret int NULL);
+CREATE TABLE dbo.t1 (id int NOT NULL PRIMARY KEY, secret int NULL);
+CREATE TABLE dbo.t2 (id int NOT NULL PRIMARY KEY);
+CREATE TABLE dbo.t3 (id int NOT NULL PRIMARY KEY);
+CREATE TABLE dbo.t4 (id int NOT NULL PRIMARY KEY);
+CREATE TABLE dbo.[o'dd]]name] (id int NOT NULL PRIMARY KEY);
+GO
+CREATE PROCEDURE sales.close_day AS SELECT 1;
+GO
+DENY SELECT ON dbo.t1 (secret) TO cw_column;
+DENY UPDATE ON dbo.t1 (secret) TO cw_column;
+GRANT SELECT, UPDATE ON dbo.t1 TO cw_keep;
+DENY INSERT ON dbo.t1 TO cw_keep;
+GRANT DELETE ON dbo.t1 TO cw_keep WITH GRANT OPTION;
+GRANT SELECT ON dbo.t2 TO cw_boss WITH GRANT OPTION;
+GRANT SELECT ON dbo.t3 TO cw_boss WITH GRANT OPTION;
+GRANT SELECT ON dbo.t4 TO cw_boss WITH GRANT OPTION;
+GRANT SELECT ON dbo.t4 TO cw_boss2 WITH GRANT OPTION;
+GO
+EXECUTE AS USER = 'cw_boss';
+GRANT SELECT ON dbo.t2 TO cw_staff;
+GRANT SELECT ON dbo.t3 TO cw_staff;
+GRANT SELECT ON dbo.t4 TO cw_multi;
+REVERT;
+EXECUTE AS USER = 'cw_boss2';
+GRANT SELECT ON dbo.t4 TO cw_multi;
+REVERT;
+SQL
+SETUP
+    verify = "tests/permissions_verify.ws"
+
+    step "server_role" {
+      description = "Create a server role with an owner and a member"
+      resource = "server_role"
+      properties { name = "cw_srole" owner = "sa" members = "cw_login" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "server_role_change" {
+      description = "Change the owner of a server role and add a member beside the one it has"
+      resource = "server_role"
+      properties { name = "cw_old_srole" owner = "sa" members = "cw_login" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "server_role_absent" {
+      description = "Drop a server role that has members"
+      resource = "server_role"
+      properties { name = "cw_drop_srole" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "server_role_ghost" {
+      description = "A server role that never existed is already absent"
+      resource = "server_role"
+      expect = "already_configured"
+      properties { name = "cw_ghost" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "server_grant" {
+      description = "Grant server permissions to the new server role"
+      resource = "permission"
+      requires = ["server_role"]
+      properties { principal = "cw_srole" scope = :server permissions = "VIEW SERVER STATE, view any definition" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "server_deny" {
+      description = "Turn a server grant with grant option into a deny"
+      resource = "permission"
+      properties { principal = "cw_keep" scope = :server permissions = "ALTER TRACE" state = :deny sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "server_absent" {
+      description = "Remove a seeded server deny"
+      resource = "permission"
+      properties { principal = "cw_keep" scope = :server permissions = "VIEW ANY DATABASE" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "role" {
+      description = "Create a database role whose name needs quoting, with a user and a role as members"
+      resource = "database_role"
+      properties { database = "cw_perm" name = "cw o'brien]s role" owner = "dbo" members = "cw_login,cw_old_role" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "role_change" {
+      description = "Change the owner of a database role and add a member beside the one it has"
+      resource = "database_role"
+      properties { database = "cw_perm" name = "cw_old_role" owner = "dbo" members = "cw_staff" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "role_absent" {
+      description = "Drop a database role that has a member"
+      resource = "database_role"
+      properties { database = "cw_perm" name = "cw_drop_role" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "role_owns_schema" {
+      description = "A role that owns a schema cannot be dropped"
+      resource = "database_role"
+      expect = "error"
+      properties { database = "cw_perm" name = "cw_owning_role" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "role_no_database" {
+      description = "A role of a database that does not exist is already absent"
+      resource = "database_role"
+      expect = "already_configured"
+      properties { database = "cw_no_db" name = "cw_ghost" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "database_grant" {
+      description = "Grant database permissions to the new role"
+      resource = "permission"
+      requires = ["role"]
+      properties { database = "cw_perm" principal = "cw o'brien]s role" scope = :database permissions = "CREATE TABLE,VIEW DEFINITION" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "schema_grant" {
+      description = "Grant permissions on a schema"
+      resource = "permission"
+      requires = ["role"]
+      properties { database = "cw_perm" principal = "cw o'brien]s role" scope = :schema schema = "sales" permissions = "SELECT,INSERT" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "object_grant" {
+      description = "Grant a permission on a procedure with the grant option"
+      resource = "permission"
+      requires = ["role"]
+      properties { database = "cw_perm" principal = "cw o'brien]s role" scope = :object schema = "sales" object = "close_day" permissions = "EXECUTE" state = :grant_with_grant_option sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "object_quoted" {
+      description = "Grant a permission on a table of dbo whose name needs quoting"
+      resource = "permission"
+      requires = ["role"]
+      properties { database = "cw_perm" principal = "cw o'brien]s role" scope = :object object = "o'dd]name" permissions = "SELECT" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "object_system" {
+      description = "Deny a permission on a system object"
+      resource = "permission"
+      properties { database = "master" principal = "public" scope = :object schema = "sys" object = "xp_fixeddrives" permissions = "EXECUTE" state = :deny sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "schema_deny" {
+      description = "Deny a user what its role is granted on the schema"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_staff" scope = :schema schema = "sales" permissions = "INSERT" state = :deny sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "grant_to_deny" {
+      description = "Turn a grant into a deny"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_keep" scope = :object object = "t1" permissions = "SELECT" state = :deny sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "deny_to_grant" {
+      description = "Turn a deny into a grant"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_keep" scope = :object object = "t1" permissions = "INSERT" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "drop_grant_option" {
+      description = "Take an unused grant option away and keep the grant"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_keep" scope = :object object = "t1" permissions = "DELETE" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "object_absent" {
+      description = "Revoke a seeded grant"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_keep" scope = :object object = "t1" permissions = "UPDATE" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "column_entries" {
+      description = "Grant a permission on a table where the user has entries on one column"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_column" scope = :object object = "t1" permissions = "SELECT" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "grant_option_used" {
+      description = "A grant option that was used is not taken away without cascade"
+      resource = "permission"
+      expect = "error"
+      properties { database = "cw_perm" principal = "cw_boss" scope = :object object = "t2" permissions = "SELECT" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "grant_option_cascade" {
+      description = "With cascade, it is, and what was granted with it"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_boss" scope = :object object = "t3" permissions = "SELECT" cascade = true sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "two_grantors_absent" {
+      description = "Revoke a permission that two principals granted"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_multi" scope = :object object = "t4" permissions = "SELECT" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "permission_no_database" {
+      description = "Permissions in a database that does not exist are already absent"
+      resource = "permission"
+      expect = "already_configured"
+      properties { database = "cw_no_db" principal = "cw_ghost" scope = :database permissions = "SELECT" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "permission_unknown" {
+      description = "A permission that does not exist for the scope is an error"
+      resource = "permission"
+      expect = "error"
+      properties { database = "cw_perm" principal = "cw_staff" scope = :schema schema = "sales" permissions = "VIEW SERVER STATE" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "permission_no_principal" {
+      description = "A principal that does not exist is an error"
+      resource = "permission"
+      expect = "error"
+      properties { database = "cw_perm" principal = "cw_ghost" scope = :database permissions = "SELECT" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "permission_wrong_scope" {
+      description = "An object with scope = :schema is an error, not a grant on the schema"
+      resource = "permission"
+      expect = "error"
+      properties { database = "cw_perm" principal = "cw_staff" scope = :schema schema = "sales" object = "orders" permissions = "UPDATE" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+  }
+
   test "replication" {
     description = "Finish a half-configured distributor and enable a database for publishing"
     image = "mcr.microsoft.com/mssql/server:2022-latest"
