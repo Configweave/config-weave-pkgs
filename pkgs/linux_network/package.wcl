@@ -333,6 +333,13 @@ package "linux_network" {
     }
   }
 
+  // A test cannot reboot its guest, so this is a scenario.
+  scenario "nftables_reboot" {
+    description = "nftables rules are still there after a reboot, on Ubuntu and Fedora"
+    lab = "tests/nft-lab"
+    script = "tests/nftables_reboot.ws"
+  }
+
   // ufw only needs an iptables backend, and the container kernel has the
   // legacy tables but no nf_tables, so setup switches the alternatives.
   test "ufw_converges" {
