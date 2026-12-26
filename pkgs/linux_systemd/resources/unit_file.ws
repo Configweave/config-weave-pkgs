@@ -31,6 +31,45 @@ fn reloading(params: Value) -> Result[bool, string] {
     Ok(common::has_systemctl()? && common::systemd_running())
 }
 
+// Whether deleting the file leaves no unit of that name. A drop-in or a
+// file without a unit type is no unit, a mask hides one, an alias link only
+// names another one, and slices and devices exist without a file. The same
+// file in another directory of systemd takes over, and so does the template
+// of an instance.
+fn takes_unit_away(name: string, p: string) -> Result[bool, string] {
+    if name.contains("/") || !common::has_unit_type(name) { return Ok(false) }
+    if name.ends_with(".slice") || name.ends_with(".device") { return Ok(false) }
+    if !fs::lexists(p) || common::is_masked(p)? { return Ok(false) }
+    if let Ok(target) = fs::read_link(p) {
+        if path::filename(target) != name { return Ok(false) }
+    }
+    let dirs = ["/run/systemd/system", "/run/systemd/transient", "/run/systemd/generator.early", "/run/systemd/generator", "/run/systemd/generator.late", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"]
+    for dir in dirs {
+        if fs::exists(dir + "/" + name) { return Ok(false) }
+    }
+    let at = name.split("@")
+    if at.len() > 1 {
+        let parts = name.split(".")
+        let template = at.get(0).unwrap_or("") + "@." + parts.get(parts.len() - 1).unwrap_or("")
+        if template != name {
+            dirs.push("/etc/systemd/system")
+            for dir in dirs {
+                if fs::exists(dir + "/" + template) { return Ok(false) }
+            }
+        }
+    }
+    Ok(true)
+}
+
+// Once its file is gone, systemd cannot disable a unit and its links in the
+// .wants directories are dead. `systemctl disable` also works without a
+// running systemd, for example in a chroot.
+fn stop_and_disable(unit: string) -> Result[unit, string] {
+    if !common::has_systemctl()? { return Ok(()) }
+    if common::systemd_running() && !common::stopped(unit)? { common::systemctl("stop", unit)? }
+    common::disable(unit, common::enablement(unit)?)
+}
+
 // `content` is optional only for :absent.
 fn content(params: Value) -> Result[string, string] {
     let c = common::param_str(params, "content", "")
@@ -56,6 +95,8 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     validate(name)?
     let p = unit_path(name)
     if !common::want_present(params)? {
+        if takes_unit_away(name, p)? { stop_and_disable(name)? }
+        // `disable` deletes the link of a linked unit itself.
         if fs::lexists(p) { fs::delete(p)? }
         // An emptied drop-in directory goes too.
         if name.contains("/") {

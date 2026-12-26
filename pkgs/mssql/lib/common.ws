@@ -140,7 +140,8 @@ fn sqlcmd(params: Value, batch: string, scalar: bool) -> Result[string, string] 
     let pw = param_str(params, "sql_password", "")
     let trust = if param_bool(params, "trust_server_certificate", true) { " -C" } else { "" }
     let fmt_args = if scalar { " -h -1 -W" } else { "" }
-    let cmd = q(sqlcmd_bin()) + " -S " + q(sqlcmd_target(params)) + trust + " -l 30 -b -r 1" + fmt_args
+    // Keep $(...) literal in Agent commands and passwords.
+    let cmd = q(sqlcmd_bin()) + " -S " + q(sqlcmd_target(params)) + trust + " -x -l 30 -b -r 1" + fmt_args
     let stdin = Value::String("SET NOCOUNT ON;\n" + batch + "\n")
     let out = if user != "" {
         // sqlcmd prompts for a password it was not given, and would read the

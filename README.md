@@ -97,8 +97,8 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
 - `linux_systemd` / `linux_openrc` / `linux_runit` / `linux_sysvinit`: one
   `service` resource per init system covering the service script/unit, boot
   enablement and running state, with `ensure = :absent` removing the service
-  outright (systemd also has `unit_file` for timers, sockets and other unit
-  types).
+  outright (systemd also has `unit` for timers, sockets, mounts and every
+  other unit type, with masking, and `unit_file` for the file alone).
 - `linux_accounts`: users, groups and per-user sudo rules.
 - `linux_ssh`: authorized keys, known hosts and ssh/sshd config drop-ins.
 - `git`: global and system git config — typed resources per section
@@ -329,8 +329,17 @@ Differences:
   `:stopped` and `:absent` also stop a service that is starting, reloading,
   stopping or waiting for an automatic restart. Writing a masked unit is an
   error, and any other link at the unit's path is replaced by a real file.
-  `unit_file` writes any unit type or drop-in (`foo.service.d/x.conf`),
-  takes `ensure`, and skips `daemon_reload` when systemd is not running.
+  `unit` does the same for every unit type. `name` carries the suffix
+  (`backup.timer`), the body is `content`, and `masked` (`:masked`,
+  `:unmasked`, `:unmanaged`) adds the mask. A mask alone does not stop a
+  running service, and a unit with its file in `/etc/systemd/system` cannot be
+  masked. A changed mount is unmounted and mounted again, a changed socket
+  stops the service it triggers for the restart, and a changed target, slice
+  or device is only reloaded.
+  `unit_file` writes only the file, of any unit type or drop-in
+  (`foo.service.d/x.conf`), takes `ensure`, and skips `daemon_reload` when
+  systemd is not running. Its `:absent` first stops and disables the unit
+  when no unit of that name is left without the file.
 - `linux_openrc` reads `rc-service status` exit codes. A crashed service
   (32) is zapped, then started for `:running` or left stopped for
   `:stopped`. `enabled` manages one `runlevel` (default `default`).
@@ -1537,6 +1546,8 @@ Every T-SQL resource takes `server`, `instance`, `sql_user`, `sql_password` and
 `trust_server_certificate`. Omit `sql_user` to use integrated (Windows)
 authentication. `sql_password` reaches `sqlcmd` through `SQLCMDPASSWORD`, and
 batches go in on stdin, so neither appears on a command line.
+The package disables `sqlcmd` variable substitution with `-x` so SQL Server
+receives literal `$(...)` text in login passwords and Agent job commands.
 `trust_server_certificate` defaults to true for a local engine's self-signed
 certificate; set it false for a remote server with a CA-issued one. Every
 T-SQL resource needs `sqlcmd`, so run `instance` first or install the tools
