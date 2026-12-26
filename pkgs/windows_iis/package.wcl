@@ -4506,86 +4506,6 @@ package "windows_iis" {
       resource = "tmp_a"
       properties { i = 7 }
     }
-    step "s08" {
-      description = "Piece 8"
-      resource = "tmp_a"
-      properties { i = 8 }
-    }
-    step "s09" {
-      description = "Piece 9"
-      resource = "tmp_a"
-      properties { i = 9 }
-    }
-    step "s10" {
-      description = "Piece 10"
-      resource = "tmp_a"
-      properties { i = 10 }
-    }
-    step "s11" {
-      description = "Piece 11"
-      resource = "tmp_a"
-      properties { i = 11 }
-    }
-    step "s12" {
-      description = "Piece 12"
-      resource = "tmp_a"
-      properties { i = 12 }
-    }
-    step "s13" {
-      description = "Piece 13"
-      resource = "tmp_a"
-      properties { i = 13 }
-    }
-    step "s14" {
-      description = "Piece 14"
-      resource = "tmp_a"
-      properties { i = 14 }
-    }
-    step "s15" {
-      description = "Piece 15"
-      resource = "tmp_a"
-      properties { i = 15 }
-    }
-    step "s16" {
-      description = "Piece 16"
-      resource = "tmp_a"
-      properties { i = 16 }
-    }
-    step "s17" {
-      description = "Piece 17"
-      resource = "tmp_a"
-      properties { i = 17 }
-    }
-    step "s18" {
-      description = "Piece 18"
-      resource = "tmp_a"
-      properties { i = 18 }
-    }
-    step "s19" {
-      description = "Piece 19"
-      resource = "tmp_a"
-      properties { i = 19 }
-    }
-    step "s20" {
-      description = "Piece 20"
-      resource = "tmp_a"
-      properties { i = 20 }
-    }
-    step "s21" {
-      description = "Piece 21"
-      resource = "tmp_a"
-      properties { i = 21 }
-    }
-    step "s22" {
-      description = "Piece 22"
-      resource = "tmp_a"
-      properties { i = 22 }
-    }
-    step "s23" {
-      description = "Piece 23"
-      resource = "tmp_a"
-      properties { i = 23 }
-    }
   }
 
   resource "tmp_b" {
@@ -4596,7 +4516,7 @@ package "windows_iis" {
   }
   test "tmp_b" {
     description = "Temporary measurement"
-    template = "x86_64/windows-server-2025"
+    template = "x86_64/windows-server-2022"
     memory = "4GiB"
     setup = "powershell -NoProfile -Command Install-WindowsFeature Web-Server,Web-Scripting-Tools"
     step "s00" {
@@ -4638,86 +4558,6 @@ package "windows_iis" {
       description = "Piece 7"
       resource = "tmp_b"
       properties { i = 7 }
-    }
-    step "s08" {
-      description = "Piece 8"
-      resource = "tmp_b"
-      properties { i = 8 }
-    }
-    step "s09" {
-      description = "Piece 9"
-      resource = "tmp_b"
-      properties { i = 9 }
-    }
-    step "s10" {
-      description = "Piece 10"
-      resource = "tmp_b"
-      properties { i = 10 }
-    }
-    step "s11" {
-      description = "Piece 11"
-      resource = "tmp_b"
-      properties { i = 11 }
-    }
-    step "s12" {
-      description = "Piece 12"
-      resource = "tmp_b"
-      properties { i = 12 }
-    }
-    step "s13" {
-      description = "Piece 13"
-      resource = "tmp_b"
-      properties { i = 13 }
-    }
-    step "s14" {
-      description = "Piece 14"
-      resource = "tmp_b"
-      properties { i = 14 }
-    }
-    step "s15" {
-      description = "Piece 15"
-      resource = "tmp_b"
-      properties { i = 15 }
-    }
-    step "s16" {
-      description = "Piece 16"
-      resource = "tmp_b"
-      properties { i = 16 }
-    }
-    step "s17" {
-      description = "Piece 17"
-      resource = "tmp_b"
-      properties { i = 17 }
-    }
-    step "s18" {
-      description = "Piece 18"
-      resource = "tmp_b"
-      properties { i = 18 }
-    }
-    step "s19" {
-      description = "Piece 19"
-      resource = "tmp_b"
-      properties { i = 19 }
-    }
-    step "s20" {
-      description = "Piece 20"
-      resource = "tmp_b"
-      properties { i = 20 }
-    }
-    step "s21" {
-      description = "Piece 21"
-      resource = "tmp_b"
-      properties { i = 21 }
-    }
-    step "s22" {
-      description = "Piece 22"
-      resource = "tmp_b"
-      properties { i = 22 }
-    }
-    step "s23" {
-      description = "Piece 23"
-      resource = "tmp_b"
-      properties { i = 23 }
     }
   }
 }
