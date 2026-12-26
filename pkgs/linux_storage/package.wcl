@@ -1,0 +1,114 @@
+package "linux_storage" {
+  description = "Bring Linux data disks into use: partitions, file systems and swap files. Needs util-linux (sfdisk, partx, wipefs, blkid; on Debian and Ubuntu sfdisk is in the package fdisk) and the mkfs tool of each file system"
+
+  // The safety rules are not optional. A disk, partition or file that holds
+  // data is refused unless the step says allow_reformat = true, and a disk
+  // that also holds other partitions unless it says
+  // allow_clear_other_partitions = true as well. A device that is mounted,
+  // active swap, or held by LVM, RAID or dm-crypt is refused whatever the
+  // step says. "Holds data" means a signature that wipefs finds: data
+  // without one, such as plain dm-crypt, looks blank.
+  //
+  // Kernel names such as /dev/sdb can change between boots. The links in
+  // /dev/disk/by-id and by-path do not, and name = gives a GPT partition a
+  // stable link in /dev/disk/by-partlabel.
+  resource "partition" {
+    description = "Ensure one partition of a disk, found by its number. A blank disk gets a partition table first. A new partition goes into the first free space that is large enough, on a MiB boundary, and other partitions are not touched, so this also works on a disk that is in use. A type or name that differs is changed in place. Another size, another partition style, a disk that holds something else and ensure = :absent destroy data, so they are errors unless allow_reformat = true, and always while the partition or disk to clear is in use. The content of the partition is the work of filesystem"
+    script = "resources/partition.ws"
+    concurrency = "exclusive"
+    lock = "linux_storage"
+    param "disk" { description = "Path of the whole disk, such as /dev/disk/by-id/... or /dev/sdb. A disk that does not exist is an error" type = "string" required = true }
+    param "number" { description = "Partition number, which finds the partition: 1 to 128, or 1 to 4 on MBR, where only primary partitions are managed" type = "int" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "The partition exists as described" }
+      symbol "absent"  { description = "The partition does not exist. Removing it needs allow_reformat = true and wipes its signatures; the partition table and the other partitions stay" }
+    }
+    param "size" { description = "Size as a whole number of MiB, GiB or TiB, such as 20GiB. A partition that differs by less than 1 MiB matches. Empty takes the largest free space for a new partition and accepts any size of an existing one" type = "string" default = "" }
+    param "type" {
+      description = "Partition type. Without it a new partition gets :linux and an existing one keeps its type"
+      type = "symbol"
+
+      symbol "linux" { description = "Linux file system" }
+      symbol "swap"  { description = "Linux swap" }
+      symbol "lvm"   { description = "Linux LVM" }
+      symbol "raid"  { description = "Linux RAID" }
+      symbol "efi"   { description = "EFI system partition" }
+    }
+    param "name" { description = "GPT partition name, at most 36 letters, digits, spaces, dots, underscores and hyphens, starting with a letter or digit. Empty leaves the name alone. An error on MBR" type = "string" default = "" }
+    param "partition_style" {
+      description = "Partition table of the disk. Ignored by :absent"
+      type = "symbol"
+      default = :gpt
+
+      symbol "gpt" { description = "GUID partition table" }
+      symbol "mbr" { description = "Master boot record (the first 2 TiB of a disk with 512-byte sectors)" }
+    }
+    param "allow_reformat" { description = "Allow destroying data: making the partition again with another size, clearing a disk that holds a file system or another partition table, and ensure = :absent" type = "bool" default = false }
+    param "allow_clear_other_partitions" { description = "Together with allow_reformat = true, allow a new partition table on a disk that holds partitions with other numbers. Without it check and apply fail, name those partitions and change nothing" type = "bool" default = false }
+  }
+
+  resource "filesystem" {
+    description = "Ensure a block device holds a file system. A blank device is formatted, and a label that differs is changed in place, also while the file system is mounted (not vfat). A device that holds something else is an error unless allow_reformat = true, and always while it is in use or is a disk with partitions. Mounting is the work of linux_system.fstab_mount"
+    script = "resources/filesystem.ws"
+    concurrency = "exclusive"
+    lock = "linux_storage"
+    param "device" { description = "Path of the partition, disk or volume, such as /dev/disk/by-partlabel/data. A device that does not exist yet is reported as not configured, and is an error when the step is applied; for :absent it is fine" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "The device holds the file system" }
+      symbol "absent"  { description = "The device is blank: every signature on it is wiped, whatever it is, which needs allow_reformat = true" }
+    }
+    param "file_system" {
+      description = "File system to format with. Ignored by :absent"
+      type = "symbol"
+      default = :ext4
+
+      symbol "ext4"  { description = "ext4 (e2fsprogs); label of at most 16 characters" }
+      symbol "xfs"   { description = "XFS (xfsprogs); label of at most 12 characters" }
+      symbol "btrfs" { description = "Btrfs on this one device (btrfs-progs); label of at most 255 characters" }
+      symbol "vfat"  { description = "FAT, for an EFI system partition (dosfstools); label of at most 11 characters, upper case, without dots" }
+    }
+    param "label" { description = "File system label: letters, digits, spaces, dots, underscores and hyphens, starting with a letter or digit. Empty leaves the label alone" type = "string" default = "" }
+    param "mkfs_options" { description = "More arguments for mkfs, one per item, such as [\"-m\", \"1\"]. Used only when the device is formatted: a change later has no effect" type = "list" default = [] }
+    param "allow_reformat" { description = "Allow destroying what the device holds: formatting over another file system or signature, and ensure = :absent" type = "bool" default = false }
+  }
+
+  resource "swap_file" {
+    description = "Ensure a swap file exists with a size, belongs to root with mode 0600, and is active. A swap file of another size is turned off and made again. Nothing is written to /etc/fstab: for swap that is on after a reboot before config-weave runs, add linux_system.fstab_mount with spec = the path, mountpoint = \"none\" and fstype = \"swap\""
+    script = "resources/swap_file.ws"
+    concurrency = "exclusive"
+    lock = "linux_storage"
+    param "path" { description = "Absolute path of the file. Its directory must exist, on a file system that can hold swap (ext4, xfs, or btrfs on one device)" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "The swap file exists and is active" }
+      symbol "absent"  { description = "The swap file is turned off and deleted" }
+    }
+    param "size" { description = "Size as a whole number of MiB, GiB or TiB, such as 4GiB (required when :present). The file is written in full" type = "string" default = "" }
+    param "allow_reformat" { description = "Allow replacing or, with :absent, deleting a file at path that is not a swap file" type = "bool" default = false }
+  }
+
+  // The lab gives each server two blank data disks. The drivers find them by
+  // size in the guest, so these are scenarios rather than tests.
+  scenario "data_disks" {
+    description = "partition and filesystem bring blank disks into use on Ubuntu and Fedora, also beside a mounted partition, change types, names and labels in place, refuse data, other partitions and devices in use, replace them only when allowed, and remove them with ensure = :absent"
+    lab = "tests/disk-lab"
+    script = "tests/data_disks.ws"
+  }
+
+  scenario "swap_files" {
+    description = "swap_file makes, turns on, repairs, resizes and removes swap files on ext4, xfs and btrfs on Ubuntu and Fedora, and refuses a file that is not swap"
+    lab = "tests/disk-lab"
+    script = "tests/swap_files.ws"
+  }
+}

@@ -115,6 +115,7 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
 - `linux_system`: sysctl, hostname, timezone, locales, cron and fstab.
 - `linux_network`: hosts entries, firewalld/ufw rules and nftables
   tables/chains/rules, saved over a reboot.
+- `linux_storage`: partitions, file systems and swap files on data disks.
 - `linux_kde`: KDE Plasma KConfig entries.
 - `linux_python`: Python distributions installed with pip, in an existing
   virtual environment or through a chosen pip.
@@ -508,6 +509,66 @@ Hosts entries and firewall rules. 7 resources:
   firewalld, ufw or Docker manages rules. The service is not started and the
   running rules are not touched. `ensure = :absent` disables the service and
   leaves the file. Needs systemd.
+
+### `linux_storage`
+
+Brings a data disk into use. Mounts and fstab entries stay with
+`linux_system.fstab_mount`:
+
+```wcl
+step "data-partition" {
+  description = "One partition on the data disk"
+  resource = "linux_storage.partition"
+  properties { disk = "/dev/disk/by-id/scsi-0DATA" number = 1 name = "data" }
+}
+
+step "data-filesystem" {
+  description = "Format it"
+  resource = "linux_storage.filesystem"
+  requires = ["data-partition"]
+  properties { device = "/dev/disk/by-partlabel/data" file_system = :xfs label = "data" }
+}
+
+step "data-mount" {
+  description = "Mount it now and at boot"
+  resource = "linux_system.fstab_mount"
+  requires = ["data-filesystem"]
+  properties { spec = "LABEL=data" mountpoint = "/srv/data" fstype = "xfs" mount = true }
+}
+```
+
+- `partition` — one partition, found by its `number` on `disk`. A blank disk
+  gets a partition table first (`partition_style`, `:gpt` or `:mbr`; on MBR
+  only primary partitions). A new partition takes the first free space that
+  holds `size`, or the largest free space without one, and never touches the
+  others, so it also works beside mounted partitions. `type` and `name` are
+  changed in place. Another `size` means making the partition again: it is
+  not grown or shrunk with its data.
+- `filesystem` — `:ext4`, `:xfs`, `:btrfs` or `:vfat` on `device`. `label` is
+  changed in place, also while mounted (not vfat). `mkfs_options` count only
+  when the device is formatted. `:absent` wipes every signature.
+- `swap_file` — a file of `size` at `path`, owned by root with mode 0600 and
+  active. Another `size` turns it off and makes it again. It writes no fstab
+  entry: add `linux_system.fstab_mount` with `spec` = the path,
+  `mountpoint = "none"` and `fstype = "swap"`.
+
+The safety rules are fixed. A disk, partition or file that holds data is
+refused, by `check` too, unless the step sets `allow_reformat = true`; that
+covers every change above that destroys data, and `ensure = :absent` (a swap
+file is not data). A new partition table on a disk that holds partitions with
+other numbers also needs `allow_clear_other_partitions = true`, and the error
+names them. A device that is mounted, active swap, or held by LVM, RAID or
+dm-crypt is refused whatever the step allows, so the system disk cannot be
+cleared.
+
+"Holds data" means a signature that `wipefs` finds. Data without one, such as
+plain dm-crypt, looks blank. Name disks by `/dev/disk/by-id`, because
+`/dev/sdb` can be another disk after a reboot.
+
+The tools are util-linux (`sfdisk`, `partx`, `wipefs`, `blkid`; on Debian and
+Ubuntu `sfdisk` is in the package `fdisk`) and, per file system, `e2fsprogs`,
+`xfsprogs`, `btrfs-progs` or `dosfstools`. A missing one is an error before
+anything is changed.
 
 ### `linux_kde`
 
