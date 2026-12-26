@@ -19,6 +19,13 @@ use common
 // configured hash and the HTTP.sys binding, and removal deletes the HTTP.sys
 // binding too unless another https binding still uses its endpoint.
 //
+// sslFlags is a bit field: the lowest two bits say how the certificate is
+// found (ssl_flags), each other bit is a TLS setting with a param of its own.
+// A bit the step does not name is left alone. Writing sslFlags does not reach
+// HTTP.sys, which is what enforces the TLS settings: AddSslCertificate copies
+// them to the HTTP.sys binding. So check() reads them in both places here too,
+// and apply() attaches the certificate again when HTTP.sys differs.
+//
 // The binding is selected exactly, by protocol and bindingInformation, from
 // the site's own binding collection. Get-WebBinding cannot do that: it
 // ignores the IP address, treats an empty host header as "any", and takes a
@@ -57,6 +64,69 @@ fn ssl_flags(params: Value) -> Result[int, string] {
     Err("invalid 'ssl_flags' value '" + f + "'")
 }
 
+// [param, sslFlags bit, HTTP.sys flag] for each TLS setting: the bits of
+// Microsoft.Web.Administration.SslFlags and of HTTP.sys's DefaultFlags.
+fn tls_rows() -> List[TlsFlag] {
+    [
+        TlsFlag { name: "disable_http2", bit: 4, http: 16 },
+        TlsFlag { name: "disable_ocsp_stapling", bit: 8, http: 128 },
+        TlsFlag { name: "disable_quic", bit: 16, http: 32 },
+        TlsFlag { name: "disable_tls13", bit: 32, http: 64 },
+        TlsFlag { name: "disable_legacy_tls", bit: 64, http: 1024 },
+        TlsFlag { name: "negotiate_client_certificate", bit: 128, http: 2 },
+    ]
+}
+
+struct TlsFlag {
+    name: string,
+    bit: int,
+    http: int,
+}
+
+fn is_set(flags: int, bit: int) -> bool { (flags / bit) % 2 == 1 }
+
+// The TLS settings only mean something on an https binding, and IIS refuses
+// them together with the central certificate store, where HTTP.sys would not
+// apply them.
+fn validate_tls(params: Value) -> Result[unit, string] {
+    for f in tls_rows() {
+        if !common::has(params, f.name) { continue }
+        if protocol(params)? != "https" { return Err("'" + f.name + "' needs protocol = :https") }
+        if common::param_bool(params, f.name, false) && ssl_flags(params)? >= 2 {
+            return Err("'" + f.name + "' cannot be combined with the central certificate store")
+        }
+    }
+    Ok(())
+}
+
+// The sslFlags value the step asks for, given the live one: its own bits,
+// and every other bit as it is. The TLS bits do not survive a change to the
+// central certificate store, which IIS does not combine with them.
+fn wanted_flags(params: Value, have: int) -> Result[int, string] {
+    let low = ssl_flags(params)?
+    if low >= 2 && have % 4 != low { return Ok(low) }
+    let out = have - have % 4 + low
+    for f in tls_rows() {
+        if !common::has(params, f.name) { continue }
+        let on = common::param_bool(params, f.name, false)
+        if on && !is_set(out, f.bit) { out = out + f.bit }
+        if !on && is_set(out, f.bit) { out = out - f.bit }
+    }
+    Ok(out)
+}
+
+// The first param whose TLS setting HTTP.sys does not have as the step wants
+// it, or "". http_flags is -1 when there is nothing to compare: no HTTP.sys
+// binding, the central certificate store, or a netsh too old for JSON.
+fn http_drift(params: Value, b: Value) -> string {
+    let have = common::param_int(b, "http_flags", -1)
+    if have < 0 { return "" }
+    for f in tls_rows() {
+        if common::has(params, f.name) && is_set(have, f.http) != common::param_bool(params, f.name, false) { return f.name }
+    }
+    ""
+}
+
 // Thumbprints are compared without separators or case: the store hands them
 // back as unbroken uppercase hex, but people paste them out of certmgr with
 // spaces in.
@@ -93,7 +163,9 @@ fn endpoint() -> string {
     "[string]$_.ItemXPath -eq [string]$b.ItemXPath) -and (CwEp $_) -eq $ep }}).Count; "
 }
 
-// 'ABSENT', or { info, ssl_flags, certificate_hash, sslcert, shared }:
+// 'ABSENT', or { info, ssl_flags, certificate_hash, certificate_store,
+// sslcert, http_flags, shared }: http_flags are the flags of the HTTP.sys
+// binding, read as JSON because the text of netsh is translated,
 // sslcert is the thumbprint HTTP.sys holds for the binding's endpoint ("" for
 // none, "ccs" for the central certificate store), shared how many other https
 // bindings use that endpoint.
@@ -105,12 +177,15 @@ fn probe(params: Value) -> Result[string, string] {
         "$h = $b.GetAttributeValue('certificateHash'); $hex = ''; " +
         "if ($h -is [byte[]]) {{ $hex = (($h | ForEach-Object {{ $_.ToString('X2') }}) -join '') }} " +
         "elseif ($null -ne $h) {{ $hex = [string]$h }}; " +
-        "$sc = ''; $shared = 0; if ([string]$b.protocol -eq 'https') {{ " + endpoint() +
+        "$sc = ''; $hf = -1; $shared = 0; if ([string]$b.protocol -eq 'https') {{ " + endpoint() +
         "if ($ccs) {{ $sc = 'ccs' }} else {{ foreach ($x in @(Get-ChildItem IIS:\\SslBindings)) {{ " +
         "if ([string]$x.Port -ne $port) {{ continue }}; " +
         "if ($sni) {{ if ([string]$x.Host -eq $hh) {{ $sc = [string]$x.Thumbprint }} }} " +
-        "elseif ([string]$x.Host -eq '' -and [string]$x.IPAddress -eq $ip) {{ $sc = [string]$x.Thumbprint }} }} }} }}; " +
-        "[pscustomobject]@{{ info = [string]$b.bindingInformation; ssl_flags = [string][int]$b.GetAttributeValue('sslFlags'); " +
+        "elseif ([string]$x.Host -eq '' -and [string]$x.IPAddress -eq $ip) {{ $sc = [string]$x.Thumbprint }} }}; " +
+        "if ($sc -ne '') {{ $a = if ($sni) {{ 'hostnameport=' + $hh + ':' + $port }} else {{ 'ipport=' + $ip + ':' + $port }}; " +
+        "if (((& netsh http show sslcert $a json=enable) -join '') -match '\"DefaultFlags\":\\s*(\\d+)') {{ $hf = [int]$Matches[1] }} }} }} }}; " +
+        "[pscustomobject]@{{ info = [string]$b.bindingInformation; ssl_flags = [int]$b.GetAttributeValue('sslFlags'); http_flags = $hf; " +
+        "certificate_store = [string]$b.GetAttributeValue('certificateStoreName'); " +
         "certificate_hash = $hex; sslcert = $sc; shared = [string]$shared }} | ConvertTo-Json -Compress }}")
 }
 
@@ -153,9 +228,11 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if st == "ABSENT" { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
+    validate_tls(params)?
     if st == "ABSENT" { return Ok(CheckResult::NotConfigured) }
     let b = json::parse(st)?
-    if common::get_str(b, "ssl_flags") != common::itoa(ssl_flags(params)?) { return Ok(CheckResult::NotConfigured) }
+    let flags = common::param_int(b, "ssl_flags", 0)
+    if flags != wanted_flags(params, flags)? || http_drift(params, b) != "" { return Ok(CheckResult::NotConfigured) }
     let want = wanted_thumb(params)?
     // The certificate the step named is not in the store yet, so the binding
     // cannot be right. apply says why.
@@ -187,15 +264,17 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
             "; bindingInformation=" + common::ps_at(live) + "}}")?
         return Ok(ApplyResult::Success)
     }
-    let flags = ssl_flags(params)?
+    validate_tls(params)?
     if st == "ABSENT" {
         log::info("adding " + proto + " binding " + info)
         common::ps_run("Add-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter " +
             filter + " -Name '.' -Value @{{protocol=" + common::ps_q(proto) +
-            "; bindingInformation=" + common::ps_q(info) + "; sslFlags=" + common::itoa(flags) + "}}")?
+            "; bindingInformation=" + common::ps_q(info) + "; sslFlags=" + common::itoa(wanted_flags(params, 0)?) + "}}")?
     } else {
         let b = json::parse(st)?
-        if common::get_str(b, "ssl_flags") != common::itoa(flags) {
+        let have = common::param_int(b, "ssl_flags", 0)
+        let flags = wanted_flags(params, have)?
+        if have != flags {
             log::info("setting sslFlags on " + proto + " binding " + info)
             common::ps_run("Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter " +
                 common::ps_q(site_filter(params)? + "/binding[@protocol='" + common::xp(proto)? +
@@ -205,12 +284,12 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     }
     let want = wanted_thumb(params)?
     if want == "" {
-        if !wants_certificate(params) { return Ok(ApplyResult::Success) }
+        if !wants_certificate(params) { return refresh(params) }
         return Err("no unexpired certificate with subject '" +
             common::param_str(params, "certificate_subject", "") + "' in LocalMachine\\" + store)
     }
     let now = json::parse(probe(params)?)?
-    if cert_ok(now, want) { return Ok(ApplyResult::Success) }
+    if cert_ok(now, want) && http_drift(params, now) == "" { return Ok(ApplyResult::Success) }
     log::info("attaching certificate " + want + " to " + proto + " binding " + info)
     // An HTTP.sys binding already holding another certificate is removed
     // first: AddSslCertificate will not overwrite it.
@@ -218,5 +297,25 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let clear = if sc != "" && sc != "ccs" && norm_thumb(sc) != want { "$b.RemoveSslCertificate(); " } else { "" }
     common::ps_run(find_binding(params)? + clear +
         "$b.AddSslCertificate(" + common::ps_q(want) + ", " + common::ps_q(store) + ")")?
-    Ok(ApplyResult::Success)
+    tls_applied(params)
+}
+
+// For a step that names no certificate: attaches the binding's own one again
+// when HTTP.sys does not have the TLS settings the step names.
+fn refresh(params: Value) -> Result[ApplyResult, string] {
+    let now = json::parse(probe(params)?)?
+    let hash = common::get_str(now, "certificate_hash")
+    if hash == "" || http_drift(params, now) == "" { return Ok(ApplyResult::Success) }
+    log::info("attaching certificate " + hash + " again to apply the TLS settings")
+    common::ps_run(find_binding(params)? + "$b.AddSslCertificate(" + common::ps_q(hash) + ", " +
+        common::ps_q(common::get_str(now, "certificate_store")) + ")")?
+    tls_applied(params)
+}
+
+// A Windows version that does not know a TLS setting stores its bit and
+// leaves HTTP.sys as it was, so the result is read back.
+fn tls_applied(params: Value) -> Result[ApplyResult, string] {
+    let missing = http_drift(params, json::parse(probe(params)?)?)
+    if missing == "" { return Ok(ApplyResult::Success) }
+    Err("HTTP.sys did not take over '" + missing + "'; this version of Windows may not support it")
 }
