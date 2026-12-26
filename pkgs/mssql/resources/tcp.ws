@@ -23,6 +23,11 @@ fn reg_string(key: string, name: string) -> Result[string, string] {
     Ok("")
 }
 
+// True when the step restarts the service and an earlier restart failed.
+fn restart_missing(params: Value, svc: string) -> Result[bool, string] {
+    Ok(common::param_bool(params, "restart", true) && common::restart_pending(svc)?)
+}
+
 fn win_check(params: Value) -> Result[CheckResult, string] {
     let tcp = win_tcp_key(params)?
     let ipall = tcp + "\\IPAll"
@@ -33,18 +38,22 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
     let port_ok = reg_string(ipall, "TcpPort")? == str(common::param_int(params, "port", 1433))
     // A dynamic port in IPAll wins over the static one once the engine restarts.
     let dynamic_ok = reg_string(ipall, "TcpDynamicPorts")? == ""
-    if enabled_ok && port_ok && dynamic_ok { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
+    if !enabled_ok || !port_ok || !dynamic_ok { return Ok(CheckResult::NotConfigured) }
+    if restart_missing(params, common::win_service_name(common::param_str(params, "instance", "MSSQLSERVER")))? { return Ok(CheckResult::NotConfigured) }
+    Ok(CheckResult::AlreadyConfigured)
 }
 
 fn win_apply(params: Value) -> Result[ApplyResult, string] {
     let tcp = win_tcp_key(params)?
     let ipall = tcp + "\\IPAll"
     let want_enabled = if common::param_bool(params, "enabled", true) { 1 } else { 0 }
+    let inst = common::param_str(params, "instance", "MSSQLSERVER")
+    let restart = common::param_bool(params, "restart", true)
+    if restart { common::restart_wanted(common::win_service_name(inst))? }
     registry::write(tcp, "Enabled", Value::Int(want_enabled), "dword")?
     registry::write(ipall, "TcpPort", Value::String(str(common::param_int(params, "port", 1433))), "sz")?
     registry::write(ipall, "TcpDynamicPorts", Value::String(""), "sz")?
-    if common::param_bool(params, "restart", true) {
-        let inst = common::param_str(params, "instance", "MSSQLSERVER")
+    if restart {
         log::info("restarting " + common::win_service_name(inst) + " to apply TCP settings")
         common::win_restart_engine(inst)?
     } else {
@@ -75,7 +84,7 @@ fn linux_check(params: Value) -> Result[CheckResult, string] {
     if !common::param_bool(params, "enabled", true) { return Err("'enabled = false' is not supported on Linux: mssql-conf cannot disable the TCP protocol") }
     let want = str(common::param_int(params, "port", 1433))
     if let Some(p) = linux_port() {
-        if p == want { return Ok(CheckResult::AlreadyConfigured) }
+        if p == want && !restart_missing(params, "mssql-server")? { return Ok(CheckResult::AlreadyConfigured) }
     }
     Ok(CheckResult::NotConfigured)
 }
@@ -83,11 +92,14 @@ fn linux_check(params: Value) -> Result[CheckResult, string] {
 fn linux_apply(params: Value) -> Result[ApplyResult, string] {
     if !common::param_bool(params, "enabled", true) { return Err("'enabled = false' is not supported on Linux: mssql-conf cannot disable the TCP protocol") }
     let port = str(common::param_int(params, "port", 1433))
+    let restart = common::param_bool(params, "restart", true)
+    if restart { common::restart_wanted("mssql-server")? }
     let set = shell::bash("/opt/mssql/bin/mssql-conf set network.tcpport " + common::q(port), Value::Null)?
     if !set.success { return Err(common::cmd_error("mssql-conf set network.tcpport", set)) }
-    if common::param_bool(params, "restart", true) {
+    if restart {
         let r = shell::bash("systemctl restart mssql-server", Value::Null)?
         if !r.success { return Err(common::cmd_error("systemctl restart mssql-server", r)) }
+        common::restart_done("mssql-server")?
     } else {
         log::warn("the new TCP port takes effect when mssql-server restarts")
     }

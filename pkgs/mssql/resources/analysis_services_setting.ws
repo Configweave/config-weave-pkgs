@@ -8,7 +8,7 @@ use xmlfile
 // One msmdsrv.ini setting of an Analysis Services instance, named as SSMS
 // Server Properties shows it (ThreadPool\Process\MaxThreads). The file is
 // edited in place with its formatting kept (lib/xmlfile.ws), and the service
-// restarts only when the value changed.
+// restarts only when the value changed or an earlier restart failed.
 
 struct Want {
     inst: string,
@@ -28,12 +28,18 @@ fn want(params: Value) -> Result[Want, string] {
     Ok(Want { inst: inst, ini: ssas::ini_path(inst)?, xpath: xp, value: v })
 }
 
+fn restart_missing(params: Value, w: Want) -> Result[bool, string] {
+    Ok(common::param_bool(params, "restart", true) && common::restart_pending(ssas::service_name(w.inst))?)
+}
+
 fn check(params: Value) -> Result[CheckResult, string] {
     let w = want(params)?
     let have = xmlfile::read_values(w.ini, [w.xpath])?
     let cur = if let Some(o) = have.get(w.xpath) { o } else { None }
     match cur {
-        Some(v) => if v == w.value { Ok(CheckResult::AlreadyConfigured) } else {
+        Some(v) => if v == w.value {
+            if restart_missing(params, w)? { Ok(CheckResult::NotConfigured) } else { Ok(CheckResult::AlreadyConfigured) }
+        } else {
             log::info(w.xpath + " is '" + v + "', want '" + w.value + "'")
             Ok(CheckResult::NotConfigured)
         },
@@ -43,13 +49,17 @@ fn check(params: Value) -> Result[CheckResult, string] {
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let w = want(params)?
-    let changed = xmlfile::write_values(w.ini, [[w.xpath, w.value]])?
-    if !changed { return Ok(ApplyResult::Success) }
-    log::info("set " + w.xpath + " = " + w.value + " in " + w.ini)
-    if common::param_bool(params, "restart", true) {
-        ssas::restart(w.inst)?
-    } else {
-        log::warn("the new value takes effect when " + ssas::service_name(w.inst) + " restarts")
+    let svc = ssas::service_name(w.inst)
+    if !common::param_bool(params, "restart", true) {
+        if xmlfile::write_values(w.ini, [[w.xpath, w.value]])? {
+            log::info("set " + w.xpath + " = " + w.value + " in " + w.ini)
+            log::warn("the new value takes effect when " + svc + " restarts")
+        }
+        return Ok(ApplyResult::Success)
     }
+    if check(params)? == CheckResult::AlreadyConfigured { return Ok(ApplyResult::Success) }
+    common::restart_wanted(svc)?
+    if xmlfile::write_values(w.ini, [[w.xpath, w.value]])? { log::info("set " + w.xpath + " = " + w.value + " in " + w.ini) }
+    ssas::restart(w.inst)?
     Ok(ApplyResult::Success)
 }

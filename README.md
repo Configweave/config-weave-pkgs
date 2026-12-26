@@ -1362,14 +1362,26 @@ four VMs.
   empty list removes them.
 - `firewall_rule`: direction, action, protocol, profile, program, service,
   interface, local and remote ports and addresses, display name, group and
-  enabled state, all compared the way Windows stores them. A filter the step
-  leaves out means any, so a rule narrowed by hand is widened back.
+  enabled state, all compared the way Windows stores them. When an existing
+  rule has a limit (profile, program, service, interface, port or address)
+  that the step does not name, the step fails, names the limit and its
+  value, and changes nothing. Write the value to keep the limit, or `any` to
+  remove it (`profile = :any`). A step that manages a built-in Windows rule
+  must therefore name its program and service, and each other limit it has.
+  On a new rule a filter left out means any.
 - `firewall_profile`: enabled state, default inbound and outbound action, and
   logging of the Domain, Private and Public profiles. Settings left out are
   not managed.
 
 Names and interface aliases holding wildcard characters (`*?[]`) are
 refused, because the cmdlets would expand them to other rules or adapters.
+
+**Behaviour change:** a `firewall_rule` step used to remove each limit of an
+existing rule that it did not name. That is an error now. This also applies
+when you take a limit out of a step: write `any` in its place, or the step
+fails on the machines that have the limit. A step that moves a rule with a
+port to a protocol without ports needs `local_port = "any"` (or
+`remote_port = "any"`).
 
 ### `windows_defender`
 
@@ -1488,7 +1500,10 @@ resource that creates something takes `ensure = :absent`.
   On Windows each component in `features` is detected under its own
   `Instance Names` key (`SQL` for the engine, `OLAP` for Analysis Services,
   `RS` for the Reporting Services feature of 2016 and older), and a component
-  missing from an existing instance is installed on its own. Analysis
+  missing from an existing instance is installed on its own, as is an engine
+  sub-feature that is added to `features` later (`REPLICATION`, `FULLTEXT`,
+  `DQ`, `POLYBASE`, `ADVANCEDANALYTICS`). An existing engine without `sqlcmd`
+  gets it before anything is compared. Analysis
   Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
   and `as_data_dir`/`as_log_dir`/`as_temp_dir`/`as_backup_dir`; an AS-only
   install gets no engine options. Linux derives the repository from
@@ -1501,7 +1516,8 @@ resource that creates something takes `ensure = :absent`.
 - `analysis_services_setting`: one Analysis Services server property, named
   as SSMS shows it (`ThreadPool\Process\MaxThreads`). It edits that element
   of the instance's `msmdsrv.ini` in place, keeping the rest of the file's
-  bytes, and restarts the AS service only when the value changed.
+  bytes, and restarts the AS service only when the value changed or an
+  earlier restart failed.
 - `reporting_services`: install, upgrade or uninstall SSRS 2017+ or Power BI
   Report Server from its standalone installer, with its edition and version
   compared on an installed server. `version` is a
@@ -1547,6 +1563,8 @@ Every T-SQL resource takes `server`, `instance`, `sql_user`, `sql_password` and
 `trust_server_certificate`. Omit `sql_user` to use integrated (Windows)
 authentication. `sql_password` reaches `sqlcmd` through `SQLCMDPASSWORD`, and
 batches go in on stdin, so neither appears on a command line.
+The package disables `sqlcmd` variable substitution with `-x` so SQL Server
+receives literal `$(...)` text in login passwords and Agent job commands.
 `trust_server_certificate` defaults to true for a local engine's self-signed
 certificate; set it false for a remote server with a CA-issued one. Every
 T-SQL resource needs `sqlcmd`, so run `instance` first or install the tools
@@ -1567,22 +1585,33 @@ ignored:
 - an availability group's cluster type;
 - the distribution database of a configured publisher.
 
-Engine sub-features (`REPLICATION`, `FULLTEXT`, …) and shared features
-(`IS`, `MDS`, …) in `features` apply only when their component is installed;
-a whole missing component (engine, AS or RS) is added to an existing
-instance. Database Mail cannot read back an
+A restart that fails in `instance`, `tcp` or `analysis_services_setting` is
+done again by the next run, although the setting is right by then: a mark
+(under `HKLM\SOFTWARE\config-weave\mssql\restart`, or
+`/var/lib/config-weave/mssql/restart` on Linux) names the service until it has
+restarted. A restart by hand counts too, and `restart = false` leaves no mark.
+
+Shared features (`IS`, `MDS`, …) in `features`, the parts of the code `SQL`
+and engine codes not named above are installed only with their component, and
+are not compared on an existing instance. With `config_file` no engine
+sub-feature is compared. Database Mail cannot read back an
 SMTP password, so bump `password_revision` to push a new one.
 
 Tests: five container tests (`config_converges`, `reconcile`, `replication`,
 `replication_absent`, `availability_group`) run against the official 2022
-image. Two Ubuntu 24.04 VM tests cover the Linux install and removal, and the
+image, and two (`linux_restart_fails`, `linux_restart_retried`) with a
+stand-in `mssql-conf` and `systemctl`. Three Ubuntu 24.04 VM tests cover the
+Linux install, a missing `sqlcmd` and removal. `win_tools_added` covers a
+missing `sqlcmd` on Windows, and the
 `analysis_services_setting` Windows VM test edits two seeded `msmdsrv.ini`
 files and compares them byte for byte. The `win_install` vmlab scenario
 covers the Windows install, instance reconcile, TCP restart and availability
 group; `win_bi` covers Analysis Services, Reporting Services and Master Data
 Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
-`win_download_checks` covers what `instance` runs from a URL, without SQL
-Server media.
+`win_reconcile` covers failed restarts, added features and a missing
+`sqlcmd` on an existing engine. Two scenarios need no SQL Server media:
+`win_restart_retry` covers failed restarts with stand-in services, and
+`win_download_checks` what `instance` runs from a URL.
 
 ## Development
 
