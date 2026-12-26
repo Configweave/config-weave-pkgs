@@ -6,7 +6,7 @@ use shell
 // `expect = "error"` accepts any error. Bash is a child of `config-weave
 // __verify <playbook>/pkgs/...`, which gives both the binary and the playbook.
 fn rerun() -> Result[string, string] {
-    let cmd = "/proc/$PPID/exe apply \"$(tr '\\0' '\\n' < /proc/$PPID/cmdline | sed -n '3s,/pkgs/.*,,p')\" --json --continue-on-error"
+    let cmd = "/proc/$PPID/exe apply \"$(tr '\\0' '\\n' < /proc/$PPID/cmdline | sed -n '3s,/pkgs/.*,,p')\" test --json --continue-on-error"
     let out = shell::bash(cmd, Value::Null)?
     Ok(out.stdout + out.stderr)
 }
@@ -20,7 +20,7 @@ fn problems() -> Result[List[string], string] {
     let v = "/usr/lib/systemd/system/"
     let out = rerun()?
     for name in ["cw-masked.timer", "cw-relmask.timer", "cw-part.service.d/x.conf"] {
-        if !out.contains(d + name + " is masked") { errs.push("no masked error for " + name + ": " + out) }
+        if !out.contains(d + name + " is masked") { errs.push("no masked error for " + name) }
         if !is_link(d + name) { errs.push(name + " is no longer masked") }
     }
     for name in ["cw-alias.timer", "cw-dangling.timer"] {
