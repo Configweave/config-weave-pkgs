@@ -188,12 +188,15 @@ fn validate_version(value: string) -> Result[unit, string] {
 // ---------------------------------------------------------------------
 
 // A `duration` param arrives as base nanoseconds.
+fn max_age_secs(params: Value) -> int { param_int(params, "max_age", 24 * 3600 * 1000000000) / 1000000000 }
+
+// A stamp file in a per-user tree (Scoop's). Machine-wide stamps are in the
+// registry, through lib/stamp.ws.
 fn stamp_fresh(stamp: string, params: Value) -> Result[bool, string] {
     if !fs::is_file(stamp) { return Ok(false) }
-    let max_age = param_int(params, "max_age", 24 * 3600 * 1000000000) / 1000000000
     let modified = 0
     if let Some(m) = fs::metadata(stamp)?.get("modified") { modified = m.as_int().unwrap_or(0) }
-    Ok(time::now_millis() / 1000 - modified <= max_age)
+    Ok(time::now_millis() / 1000 - modified <= max_age_secs(params))
 }
 
 // Rewriting the stamp truncates it and so refreshes its mtime, which is what

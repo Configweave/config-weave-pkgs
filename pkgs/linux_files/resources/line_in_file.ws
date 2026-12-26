@@ -83,7 +83,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let w = want(params)?
-    // No mode/owner/group params: install keeps the old file's owner,
+    // No mode/owner/group params: write_edited keeps the old file's owner,
     // group and mode (of the target when path is a symlink), and writes
     // through a symlink at path.
     if !fs::is_file(w.path) {
@@ -91,17 +91,13 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         if !w.create { return Err("'" + w.path + "' does not exist and create is false") }
         log::info("creating " + w.path)
         fs::mkdir(path::parent(w.path))?
-        let tmp = common::tmp_sibling(w.path)
-        fs::write(tmp, w.line + "\n")?
-        common::install_edited(tmp, w.path, params)?
+        common::write_edited(w.path, w.line + "\n")?
         return Ok(ApplyResult::Success)
     }
     let lines = common::split_lines(common::read_text(w.path, "line_in_file")?)
     let n = count_matches(lines, w.line)
     if (w.present && n == 1) || (!w.present && n == 0) { return Ok(ApplyResult::Success) }
     log::info("editing " + w.path)
-    let tmp = common::tmp_sibling(w.path)
-    fs::write(tmp, common::join_lines(edited(lines, w.line, w.present)))?
-    common::install_edited(tmp, w.path, params)?
+    common::write_edited(w.path, common::join_lines(edited(lines, w.line, w.present)))?
     Ok(ApplyResult::Success)
 }

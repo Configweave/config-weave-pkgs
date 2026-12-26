@@ -156,17 +156,9 @@ fn content_is(p: string, want: string) -> bool {
     if let Ok(text) = fs::read(p) { text == want } else { false }
 }
 
-// Give `to` the owner, group and mode of `from`.
-fn copy_owner_mode(from: string, to: string) -> Result[unit, string] {
-    let md = fs::metadata(from)?
-    let uid = md.get("uid").unwrap_or(Value::Null)
-    let gid = md.get("gid").unwrap_or(Value::Null)
-    fs::chown(to, uid, gid)?
-    fs::chmod(to, md.get("mode").unwrap_or(Value::Int(0)))
-}
-
-// A temp file beside `p`: same filesystem, so a rename onto `p` is atomic
-// (fs::temp_file lives in /tmp, which is often another filesystem).
+// The temp name beside `p`: same filesystem, so a rename onto `p` is atomic
+// (fs::temp_file lives in /tmp, which is often another filesystem). It holds
+// a file for text and a private directory for a download.
 fn tmp_sibling(p: string) -> string {
     path::join(path::parent(p), "." + path::filename(p) + ".cw-tmp")
 }
@@ -178,32 +170,144 @@ fn unix_mode(p: string) -> int {
     0
 }
 
-// Put a finished temp file in place at `p`. A plain path is replaced by an
-// atomic rename, after the temp file takes the old file's owner, group and
-// mode (a rename would otherwise reset whatever the playbook does not
-// manage). A symlink at `p` is written through, like every other write in
-// this package, so the link itself survives. Carrying the old owner and
-// mode over is skipped when there is nothing to carry: when the playbook
-// sets all three of mode, owner and group, or on a host without Unix
-// permissions (fs::metadata reports mode 0), where fs::chown is an error.
-fn install_tmp(tmp: string, p: string, a: Attrs) -> Result[unit, string] {
-    if fs::read_link(p).is_ok() {
-        let r = fs::copy(tmp, p)
-        fs::delete(tmp).unwrap_or(())
-        return r
+// Remove whatever is at the temp name: an interrupted run's file or
+// directory, or a link, which is removed and never followed.
+fn clear_tmp(tmp: string) -> Result[unit, string] {
+    if !fs::lexists(tmp) { return Ok(()) }
+    if fs::read_link(tmp).is_err() && fs::is_dir(tmp) { return fs::delete_dir(tmp) }
+    fs::delete(tmp)
+}
+
+fn write_no_follow(p: string, text: string) -> Result[unit, string] {
+    fs::write_with(p, text, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))
+}
+
+// Write `text` to a new file that only the current user can read, from the
+// moment the file exists. The host API cannot create a file with a mode, so
+// the shell does: umask 077 gives mode 0600, and set -C makes the open fail
+// when anything is at `tmp`. The text goes in on stdin, never on the command
+// line. shell::bash is an Err only when the host has no shell to start; the
+// mode is then set on the empty file, before the text goes in.
+fn write_private(tmp: string, text: string) -> Result[unit, string] {
+    let opts = Value::Map(#{ "stdin": Value::String(text) })
+    if let Ok(out) = shell::bash("umask 077 && set -C && cat > " + q(tmp), opts) {
+        if !out.success { return Err(cmd_err("write " + tmp, out)) }
+        return Ok(())
     }
-    let managed = a.mode != "" && a.owner != "" && a.group != ""
-    if fs::is_file(p) && !managed && unix_mode(p) != 0 {
-        if let Err(e) = copy_owner_mode(p, tmp) {
-            fs::delete(tmp).unwrap_or(())
-            return Err(e)
-        }
+    write_no_follow(tmp, "")?
+    fs::chmod(tmp, Value::String("0600"))?
+    write_no_follow(tmp, text)
+}
+
+// Make the empty directory `dir`, which only the current user can enter.
+// mkdir(1) fails when anything is at `dir`. Without a shell: as above.
+fn private_dir(dir: string) -> Result[unit, string] {
+    clear_tmp(dir)?
+    if let Ok(out) = shell::bash("umask 077 && mkdir -- " + q(dir), Value::Null) {
+        if !out.success { return Err(cmd_err("mkdir " + dir, out)) }
+        return Ok(())
     }
-    if let Err(e) = fs::move(tmp, p) {
-        fs::delete(tmp).unwrap_or(())
-        return Err(e)
+    fs::mkdir(dir)?
+    fs::chmod(dir, Value::String("0700"))
+}
+
+// Whether `p` is a file whose owner, group and mode a new file at `p` takes
+// over. A host without Unix permissions reports mode 0.
+fn carries_attrs(p: string) -> bool { fs::is_file(p) && unix_mode(p) != 0 }
+
+// Give the temp file its final owner, group and mode: what the playbook
+// manages from `a`, the rest from the old file at `p`. The mode comes last,
+// because chown clears setuid/setgid bits. Nothing here follows a link at
+// `tmp`.
+fn set_tmp_attrs(tmp: string, p: string, a: Attrs) -> Result[unit, string] {
+    let keep = carries_attrs(p)
+    let chowned = a.owner != "" || a.group != ""
+    if keep && (a.owner == "" || a.group == "") {
+        let md = fs::metadata(p)?
+        let uid = if a.owner == "" { md.get("uid").unwrap_or(Value::Null) } else { Value::Null }
+        let gid = if a.group == "" { md.get("gid").unwrap_or(Value::Null) } else { Value::Null }
+        fs::chown(tmp, uid, gid)?
+    }
+    if chowned { run("chown " + p, "chown -h -- " + q(chown_spec(a.owner, a.group)) + " " + q(tmp))? }
+    if a.mode != "" { return fs::chmod(tmp, Value::Int(parse_mode(a.mode)?)) }
+    if keep {
+        // An old setuid or setgid bit does not go to a new owner or group.
+        let m = unix_mode(p)
+        return fs::chmod(tmp, Value::Int(if chowned { m % 1024 } else { m }))
     }
     Ok(())
+}
+
+// The path that a chain of symlinks at `p` ends at, which may not exist.
+fn link_target(p: string) -> string {
+    let cur = p
+    let hops = 0
+    while hops < 40 {
+        if let Ok(t) = fs::read_link(cur) {
+            cur = if t.starts_with("/") { t } else { path::join(path::parent(cur), t) }
+        } else {
+            return cur
+        }
+        hops = hops + 1
+    }
+    cur
+}
+
+// Before new content goes through a symlink at `p`: the target gets its
+// owner first, so a bad owner changes nothing, and is closed to other users
+// (mode 0600) when the playbook sets a mode. apply_attrs sets that mode
+// after the write.
+fn prepare_target(p: string, a: Attrs) -> Result[unit, string] {
+    // >> creates a missing target and leaves an existing one as it is.
+    if a.mode != "" { run("create " + p, "umask 077 && : >> " + q(p))? }
+    if fs::is_file(p) && (a.owner != "" || a.group != "") {
+        run("chown " + p, "chown -- " + q(chown_spec(a.owner, a.group)) + " " + q(p))?
+    }
+    if a.mode != "" { run("chmod " + p, "chmod -- 0600 " + q(p))? }
+    Ok(())
+}
+
+// Put a finished temp file in place at `p` with its owner, group and mode.
+// A plain path is replaced by an atomic rename, after the temp file has
+// all its attributes. A symlink at `p` is written through, like every other
+// write in this package, so the link itself survives and its target keeps
+// the attributes the playbook does not manage.
+fn install_tmp(tmp: string, p: string, a: Attrs) -> Result[unit, string] {
+    if fs::read_link(p).is_ok() {
+        prepare_target(p, a)?
+        // fs::copy gives the target the temp file's mode.
+        let target = link_target(p)
+        if carries_attrs(target) { fs::chmod(tmp, Value::Int(unix_mode(target)))? }
+        fs::copy(tmp, p)?
+        return apply_attrs(p, a)
+    }
+    set_tmp_attrs(tmp, p, a)?
+    fs::move(tmp, p)
+}
+
+// Make `text` the content of `p`, with the owner, group and mode in `a`.
+// What `a` leaves empty stays as it is on an existing file (the target, when
+// `p` is a symlink). When this fails, a plain path is left as it was.
+fn write_file(p: string, text: string, a: Attrs) -> Result[unit, string] {
+    if fs::read_link(p).is_ok() {
+        prepare_target(p, a)?
+        fs::write(p, text)?
+        return apply_attrs(p, a)
+    }
+    let tmp = tmp_sibling(p)
+    clear_tmp(tmp)?
+    // With no mode to set or keep, the file gets the default mode anyway.
+    let private = a.mode != "" || carries_attrs(p)
+    let written = if private { write_private(tmp, text) } else { write_no_follow(tmp, text) }
+    let done = if written.is_ok() { install_tmp(tmp, p, a) } else { written }
+    if done.is_err() { clear_tmp(tmp).unwrap_or(()) }
+    done
+}
+
+// write_file for a text-edit resource, which has no mode, owner or group
+// params.
+fn write_edited(p: string, text: string) -> Result[unit, string] {
+    write_file(p, text, Attrs { mode: "", owner: "", group: "" })
 }
 
 // The file's lines without the terminator after the last one: "" gives no
@@ -234,27 +338,4 @@ fn join_lines(lines: List[string]) -> string {
 fn read_text(p: string, who: string) -> Result[string, string] {
     if let Ok(text) = fs::read(p) { return Ok(text) }
     Err("cannot read '" + p + "' as UTF-8 text; " + who + " edits text files only")
-}
-
-// Put the edited temp file `tmp` in place at `p` for a text-edit resource.
-// A symlink at path is written through by install_tmp, and that copy gives
-// the target the temp file's mode. So for a symlink to an existing file,
-// read the target's owner, group and mode first (stat -L, numeric ids) and
-// set them back after the write. chown and chmod follow the link, so the
-// link itself is kept.
-fn install_edited(tmp: string, p: string, params: Value) -> Result[unit, string] {
-    let none = attrs(params)?
-    if fs::read_link(p).is_err() || !fs::is_file(p) { return install_tmp(tmp, p, none) }
-    let out = shell::bash("stat -L -c '%a %u %g' -- " + q(p), Value::Null)?
-    if !out.success {
-        fs::delete(tmp).unwrap_or(())
-        return Err(cmd_err("stat " + p, out))
-    }
-    let f = out.stdout.trim().split(" ")
-    let mode = f.get(0).unwrap_or("")
-    let ids = f.get(1).unwrap_or("") + ":" + f.get(2).unwrap_or("")
-    install_tmp(tmp, p, none)?
-    // chown first: it clears setuid/setgid bits, which the chmod puts back.
-    run("chown " + p, "chown -- " + q(ids) + " " + q(p))?
-    run("chmod " + p, "chmod -- " + q(mode) + " " + q(p))
 }
