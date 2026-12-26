@@ -1,0 +1,347 @@
+package "windows_task" {
+  description = "Manage Windows scheduled tasks and the folders that hold them"
+
+  // Both resources use the scripting objects of Task Scheduler
+  // (Schedule.Service) in Windows PowerShell. Values reach the script through
+  // the environment, never on a command line.
+
+  resource "task" {
+    description = "Ensure a scheduled task exists with the given triggers, actions, account, conditions and settings, or is absent. A param that is left out keeps what an existing task has, and gives a new task the default of Windows, so a step can also change one setting of a task that Windows or an installer made. Needs an elevated run"
+    script = "resources/task.ws"
+    concurrency = "exclusive"
+    param "name" { description = "Task name without its folder, which Windows matches in any case" type = "string" required = true }
+    param "folder" { description = "Folder of the task, for example \\Contoso\\Backup. Created with its parents when it is missing. ensure = :absent leaves the folder: remove it with windows_task.folder" type = "string" default = "\\" }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Create the task, or correct what the step names" }
+      symbol "absent"  { description = "Stop the running instances of the task, then delete it" }
+    }
+    param "description" { description = "Description of the task; empty leaves it alone" type = "string" default = "" }
+
+    param "actions" { description = "The programs the task runs, one after the other, as 1 to 32 maps: { path: \"C:\\\\app\\\\job.exe\", arguments: \"-q\", working_directory: \"C:\\\\app\" }. path is the program alone, without quotes; arguments and working_directory are optional. The list replaces every action of the task. Required to create a task. Every administrator can read the arguments, so put no password in them" type = "list" }
+    param "triggers" { description = "When the task starts, as a list of maps. The list replaces every trigger of the task, in any order; [] removes them all, and the task then starts only on demand. Every map has a type and the keys of that type. once: at (2030-01-31T03:00). daily: at, every_days (1). weekly: at, weekdays ([\"monday\", \"friday\"]), every_weeks (1). monthly: at, months ([1, 7]; every month when left out), and either days ([1, 15, \"last\"]) or weekdays with weeks ([1, \"last\"]). startup: no key of its own. logon: user (any user when left out). event: log (\"System\") and query, an XPath such as \"*[System[(EventID=1074)]]\" (every event when left out). For daily, weekly and monthly, at is a time (03:00) or a date and time; a time alone counts every_days and every_weeks from 2000-01-01, a Saturday. Times are local, or UTC with a Z at the end. Every type also takes enabled (true), until (a date and time), repeat_every (\"15min\", at least 1min), repeat_for (\"8h\"; without an end when left out), and random_delay for the types with at, or delay for the others. These four durations are strings with the units s, min, h or d" type = "list" }
+
+    param "user" { description = "Account the task runs as: SYSTEM, NT AUTHORITY\\LOCAL SERVICE, NT AUTHORITY\\NETWORK SERVICE, .\\<local user>, DOMAIN\\<user>, DOMAIN\\<gMSA>$ or a SID string. Compared by SID. With logon_type :password or :s4u the account is granted the right to log on as a batch job (SeBatchLogonRight), which the task needs to start. Empty leaves the account alone, and a new task runs as SYSTEM" type = "string" default = "" }
+    param "password" { description = "Password for user; use secret(\"...\"). Leave it empty for a built-in account and a gMSA. Windows checks it when the task is registered, and cannot give it back later. So it is pushed when the task is created, when password_revision changes, and with every other change of the task except enabled alone" type = "string" default = "" }
+    param "password_revision" { description = "Any string naming the current password (\"1\", \"2024-06\"). Change it whenever password changes, and the next run pushes the new password. The last pushed revision is recorded in HKLM\\SOFTWARE\\ConfigWeave\\windows_task. Empty means that a new password alone is not seen as a change" type = "string" default = "" }
+    param "logon_type" {
+      description = "How the task gets the session of user"
+      type = "symbol"
+      default = :auto
+
+      symbol "auto"        { description = "A built-in account needs nothing; a gMSA, or an account with password, is :password. Any other account is an error" }
+      symbol "password"    { description = "Run whether or not the user is signed in, with the password that Windows stores" }
+      symbol "s4u"         { description = "Run whether or not the user is signed in, without a stored password. Windows still wants password to register or change the task, unless user is the account config-weave runs as. The task has no access to the network or to encrypted files as that user" }
+      symbol "interactive" { description = "Run only while the user is signed in, on their desktop" }
+    }
+    param "run_level" {
+      description = "The privileges of an administrator account under User Account Control"
+      type = "symbol"
+      default = :unmanaged
+
+      symbol "limited"   { description = "Run with the limited token" }
+      symbol "highest"   { description = "Run elevated" }
+      symbol "unmanaged" { description = "Leave it alone; a new task is :limited" }
+    }
+
+    param "run_only_if_idle" { description = "Condition: start only when the computer is idle" type = "bool" }
+    param "stop_on_idle_end" { description = "Condition: stop when the computer is no longer idle; only matters with run_only_if_idle" type = "bool" }
+    param "restart_on_idle" { description = "Condition: start again when the computer is idle again; only matters with stop_on_idle_end" type = "bool" }
+    param "start_on_batteries" { description = "Condition: also start on battery power. Windows defaults to false" type = "bool" }
+    param "stop_on_batteries" { description = "Condition: stop when the computer changes to battery power. Windows defaults to true" type = "bool" }
+    param "wake_to_run" { description = "Condition: wake the computer to run the task" type = "bool" }
+    param "run_only_if_network_available" { description = "Condition: start only when a network is available" type = "bool" }
+
+    param "enabled" { description = "Whether the task can start, by a trigger or on demand" type = "bool" }
+    param "hidden" { description = "Whether Task Scheduler hides the task by default" type = "bool" }
+    param "allow_demand_start" { description = "Whether the task can be started by hand" type = "bool" }
+    param "start_when_available" { description = "Start as soon as possible after a missed start" type = "bool" }
+    param "time_limit" { description = "Stop the task when it runs longer than this, in whole seconds; 0s = no limit. Windows defaults to 3 days" type = "duration" }
+    param "restart_count" { description = "How often to start the task again when it fails, 0 to 999; above 0 needs restart_interval, and 0 turns it off" type = "int" }
+    param "restart_interval" { description = "Time between these attempts, 1min to 31 days; needs restart_count" type = "duration" }
+    param "priority" { description = "Priority of the task's process: 0 is the highest, 10 the lowest. Windows defaults to 7, below normal" type = "int" }
+    param "multiple_instances" {
+      description = "What a start does while the task already runs"
+      type = "symbol"
+      default = :unmanaged
+
+      symbol "ignore_new"    { description = "Do not start a second instance" }
+      symbol "parallel"      { description = "Start a second instance beside the first" }
+      symbol "queue"         { description = "Start the second instance when the first ends" }
+      symbol "stop_existing" { description = "Stop the first instance and start the second" }
+      symbol "unmanaged"     { description = "Leave it alone; a new task is :ignore_new" }
+    }
+  }
+
+  resource "folder" {
+    description = "Ensure a folder for scheduled tasks exists, with its parents, or is absent. windows_task.task creates the folder it needs, so this resource is for an empty folder and for removal. Needs an elevated run"
+    script = "resources/folder.ws"
+    concurrency = "exclusive"
+    param "path" { description = "Path of the folder, for example \\Contoso\\Backup" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Create the folder and its missing parents" }
+      symbol "absent"  { description = "Delete the folder. Fails, naming them, while it holds tasks or folders: remove those first" }
+    }
+  }
+
+  // Both tests run tests/setup/setup.ps1, which says what it seeds. It is
+  // carried on the setup line gzip+base64'd, because cmd /C would mangle it.
+  // After editing it, regenerate the line with
+  //   python3 pkgs/vsix/tests/setup/mksetup.py pkgs/windows_task/tests/setup/setup.ps1
+  test "task_converges" {
+    description = "Triggers, actions, accounts, conditions and settings of a task converge, and a task is removed"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    verify = "tests/task_verify.ws"
+
+    step "minimal" {
+      description = "Create a task in the root folder, as SYSTEM and without a trigger"
+      resource = "task"
+      properties { name = "cw minimal's é" actions = [{ path: "C:\\cw task\\who.cmd", arguments: "minimal" }] }
+    }
+
+    step "triggers" {
+      description = "Create a task with a trigger of every type, in a new folder"
+      resource = "task"
+      properties {
+        name = "triggers"
+        folder = "\\cwnew\\deep"
+        description = "every \"trigger\" & type"
+        start_when_available = true
+        actions = [{ path: "C:\\cw task\\who.cmd", arguments: "triggers" }]
+        triggers = [
+          { type: "once", at: "2040-01-31T03:00", random_delay: "30min" },
+          { type: "daily", at: "03:00", every_days: 2, repeat_every: "15min", repeat_for: "8h" },
+          { type: "weekly", at: "2030-01-01T04:30:15", weekdays: ["friday", "monday"], every_weeks: 3, until: "2041-01-01T00:00" },
+          { type: "monthly", at: "05:00", days: [1, 31, "last"], months: [1, 12] },
+          { type: "monthly", at: "06:00Z", weekdays: ["sunday"], weeks: [2, "last"], enabled: false },
+          { type: "startup", delay: "90s" },
+          { type: "logon" },
+          { type: "logon", user: ".\\cwtask", repeat_every: "1h" },
+          { type: "event", log: "System", query: "*[System[Provider[@Name='User32'] and (EventID=1074) and (Level>0)]]" }
+        ]
+      }
+    }
+
+    step "settings" {
+      description = "Create a task with every condition and setting"
+      resource = "task"
+      properties {
+        name = "settings"
+        folder = "\\cwnew"
+        user = "NT AUTHORITY\\NETWORK SERVICE"
+        run_level = :highest
+        actions = [
+          { path: "%SystemRoot%\\System32\\cmd.exe", arguments: "/c \"echo one\"", working_directory: "C:\\cw task" },
+          { path: "cmd.exe" }
+        ]
+        run_only_if_idle = true
+        stop_on_idle_end = false
+        restart_on_idle = true
+        start_on_batteries = true
+        stop_on_batteries = false
+        wake_to_run = true
+        run_only_if_network_available = true
+        enabled = false
+        hidden = true
+        allow_demand_start = false
+        start_when_available = true
+        time_limit = 0s
+        restart_count = 3
+        restart_interval = 10min
+        priority = 5
+        multiple_instances = :queue
+      }
+    }
+
+    step "password_account" {
+      description = "Run as a local user with a stored password; the user lacks the batch logon right"
+      resource = "task"
+      properties {
+        name = "password"
+        folder = "\\cwnew"
+        user = ".\\cwtask"
+        password = "Wv-Pa55w0rd1"
+        password_revision = "1"
+        actions = [{ path: "C:\\cw task\\who.cmd", arguments: "password" }]
+      }
+    }
+
+    step "s4u_account" {
+      description = "Run as a local user without a stored password"
+      resource = "task"
+      properties {
+        name = "s4u"
+        folder = "\\cwnew"
+        user = "cwtask"
+        password = "Wv-Pa55w0rd1"
+        logon_type = :s4u
+        actions = [{ path: "C:\\cw task\\who.cmd", arguments: "s4u" }]
+      }
+    }
+
+    step "s4u_without_password_refused" {
+      description = "Windows does not register an :s4u task for another account without its password"
+      resource = "task"
+      expect = "error"
+      properties { name = "wrong" user = "cwtask" logon_type = :s4u actions = [{ path: "cmd.exe" }] }
+    }
+
+    step "interactive_account" {
+      description = "Run as a local user while they are signed in"
+      resource = "task"
+      properties {
+        name = "interactive"
+        folder = "\\cwnew"
+        user = "cwtask"
+        logon_type = :interactive
+        run_level = :limited
+        actions = [{ path: "cmd.exe" }]
+      }
+    }
+
+    step "rotate_password" {
+      description = "A new password_revision pushes the new password"
+      resource = "task"
+      properties { name = "rotate" folder = "\\cwseed" user = "cwrotate" password = "Wv-New-Pa55w2" password_revision = "2" }
+    }
+
+    step "drift" {
+      description = "Correct what the step names in a seeded task, and keep the rest"
+      resource = "task"
+      properties {
+        name = "DRIFT"
+        folder = "\\cwseed\\"
+        description = "new"
+        user = "SYSTEM"
+        enabled = true
+        time_limit = 1h
+        actions = [{ path: "C:\\cw task\\who.cmd", arguments: "drift" }]
+        triggers = []
+      }
+    }
+
+    step "same" {
+      description = "A seeded task that says the same in another spelling is already configured"
+      resource = "task"
+      expect = "already_configured"
+      properties {
+        name = "same"
+        folder = "\\cwseed"
+        user = "LocalSystem"
+        time_limit = 2h
+        actions = [{ path: "c:\\windows\\system32\\CMD.exe", arguments: "/c rem" }]
+        triggers = [{ type: "daily", at: "03:00" }, { type: "startup", delay: "5min" }]
+      }
+    }
+
+    step "toggle" {
+      description = "Disable a seeded task that has a stored password, without the password"
+      resource = "task"
+      properties { name = "toggle" folder = "\\cwseed" enabled = false }
+    }
+
+    step "group" {
+      description = "Change a seeded task that runs for a group, and keep the group"
+      resource = "task"
+      properties { name = "group" folder = "\\cwseed" description = "changed" }
+    }
+
+    step "gone" {
+      description = "Remove a seeded task while it runs"
+      resource = "task"
+      properties { name = "gone" folder = "\\cwseed" ensure = :absent }
+    }
+
+    step "never_there" {
+      description = "A task in a folder that never existed is already absent"
+      resource = "task"
+      expect = "already_configured"
+      properties { name = "ghost" folder = "\\cwghost" ensure = :absent }
+    }
+
+    step "wrong_password_refused" {
+      description = "Windows refuses a wrong password"
+      resource = "task"
+      expect = "error"
+      properties { name = "wrong" user = "cwtask" password = "Wv-Wrong-1" actions = [{ path: "cmd.exe" }] }
+    }
+
+    step "account_without_password_refused" {
+      description = "An ordinary account needs a password or a logon type"
+      resource = "task"
+      expect = "error"
+      properties { name = "wrong" user = "cwtask" actions = [{ path: "cmd.exe" }] }
+    }
+
+    step "no_actions_refused" {
+      description = "A new task needs actions"
+      resource = "task"
+      expect = "error"
+      properties { name = "wrong" enabled = true }
+    }
+
+    step "trigger_key_refused" {
+      description = "A key that the trigger type does not have is refused"
+      resource = "task"
+      expect = "error"
+      properties { name = "wrong" actions = [{ path: "cmd.exe" }] triggers = [{ type: "daily", at: "03:00", weekdays: ["monday"] }] }
+    }
+  }
+
+  test "folder_converges" {
+    description = "Task folders are created with their parents and removed, and a folder in use is kept"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    verify = "tests/folder_verify.ws"
+
+    step "create" {
+      description = "Create a folder and its parent"
+      resource = "folder"
+      properties { path = "\\cwtree\\Sub folder" }
+    }
+
+    step "there" {
+      description = "A folder that exists, in another case, is already configured"
+      resource = "folder"
+      expect = "already_configured"
+      properties { path = "\\CWFULL\\" }
+    }
+
+    step "remove" {
+      description = "Remove a seeded empty folder"
+      resource = "folder"
+      properties { path = "\\cwempty" ensure = :absent }
+    }
+
+    step "never_there" {
+      description = "A folder that never existed is already absent"
+      resource = "folder"
+      expect = "already_configured"
+      properties { path = "\\cwghost\\sub" ensure = :absent }
+    }
+
+    step "in_use_refused" {
+      description = "A folder that holds a hidden task is not removed"
+      resource = "folder"
+      expect = "error"
+      properties { path = "\\cwfull" ensure = :absent }
+    }
+
+    step "root_refused" {
+      description = "The root folder is refused"
+      resource = "folder"
+      expect = "error"
+      properties { path = "\\" ensure = :absent }
+    }
+  }
+}
