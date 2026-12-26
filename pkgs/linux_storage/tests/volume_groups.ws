@@ -133,6 +133,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
 
     // --- each device of an active group is in use, also one with no volume on it --
     sh(m, "lvcreate -q -y -l 10 -n cwlv cwvg " + p1)?
+    expect(m, "the kernel lists no holder of the device without a volume", "ls /sys/class/block/" + d2.replace("/dev/", "") + "/holders", "")?
     let format = Value::Map(#{ "device": s(d2), "allow_reformat": yes() })
     let table = Value::Map(#{ "disk": s(d2), "number": Value::Int(1), "allow_reformat": yes() })
     refused(m, "linux_storage.filesystem", "format a device of an active group", format, "active volume group cwvg")?
