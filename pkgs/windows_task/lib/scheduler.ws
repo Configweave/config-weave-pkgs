@@ -103,8 +103,9 @@ fn lsa_type() -> string {
 // Set-CwWanted writes what the step names into a task definition and leaves
 // the rest as it is. CwTriggers and CwActions describe a definition as text.
 // The wanted side goes through a scratch definition and the same two
-// functions, so the defaults of Windows are equal on both sides. Triggers are
-// a set, and actions run in their order.
+// functions, so the defaults of Windows are equal on both sides. A time in UTC
+// reads back as local time with an offset, so CwText compares the instant.
+// Triggers are a set, and actions run in their order.
 fn definition() -> string {
     "$drift = New-Object System.Collections.Generic.List[string]\n" +
     "$unknown = New-Object System.Collections.Generic.List[string]\n" +
@@ -139,6 +140,7 @@ fn definition() -> string {
     "}}\n" +
     "function CwText($v) {{\n" +
     "  if ($v -is [string] -and $v -match '^P[0-9T]') {{ return 'sec ' + [Xml.XmlConvert]::ToTimeSpan($v).TotalSeconds }}\n" +
+    "  if ($v -is [string] -and $v -match '^\\d{{4}}-\\d\\d-\\d\\dT.*(Z|[+-]\\d\\d:\\d\\d)$') {{ return [DateTimeOffset]::Parse($v, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime.ToString('s') + 'Z' }}\n" +
     "  return [string]$v\n" +
     "}}\n" +
     "function CwTriggers($d) {{\n" +
@@ -247,6 +249,9 @@ fn register() -> string {
     "}}\n" +
     "if ($spec.run_level -ge 0) {{ $def.Principal.RunLevel = $spec.run_level }}\n" +
     "$secret = $null\n" +
-    "if ($logon -eq 1 -and $env:CW_PASSWORD) {{ $secret = $env:CW_PASSWORD }}\n" +
-    "[void]$folder.RegisterTaskDefinition($spec.name, $def, 6, $user, $secret, $logon, $null)\n"
+    "if (($logon -eq 1 -or $logon -eq 2) -and $env:CW_PASSWORD) {{ $secret = $env:CW_PASSWORD }}\n" +
+    "try {{ [void]$folder.RegisterTaskDefinition($spec.name, $def, 6, $user, $secret, $logon, $null) }} catch {{\n" +
+    "  if ($logon -eq 2 -and $null -eq $secret -and $_.Exception.GetBaseException().HResult -eq -2147024891) {{ throw 'Windows refused to register the :s4u task without a password: give user and password, which it checks and does not store' }}\n" +
+    "  throw\n" +
+    "}}\n"
 }

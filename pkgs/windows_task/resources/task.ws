@@ -50,8 +50,9 @@ fn wanted(params: Value) -> Result[Value, string] {
     if user == "" && (password != "" || revision != "" || logon != "auto") {
         return Err("'password', 'password_revision' and 'logon_type' need 'user', the account they belong to")
     }
-    if (password != "" || revision != "") && (logon == "s4u" || logon == "interactive") {
-        return Err("logon_type = :" + logon + " takes no 'password' and no 'password_revision'")
+    if password != "" && logon == "interactive" { return Err("logon_type = :interactive takes no 'password'") }
+    if revision != "" && (logon == "s4u" || logon == "interactive") {
+        return Err("logon_type = :" + logon + " takes no 'password_revision', since Windows stores no password for it")
     }
     if password == "" && logon == "password" && !user.ends_with("$") { return Err("logon_type = :password needs 'password'") }
     Ok(Value::Map(#{

@@ -1182,7 +1182,8 @@ step "backup" {
 - The password reaches PowerShell through the environment, never a command
   line or a log. Windows cannot report it back, so bump `password_revision`
   whenever it changes. Windows also needs the password for every other change
-  of the task except `enabled`, so keep it in the step.
+  of the task except `enabled`, so keep it in the step. That holds for `:s4u`
+  too, although Windows does not store the password then.
 - The arguments of an action are readable to administrators and stored as
   text. Put no password in them.
 

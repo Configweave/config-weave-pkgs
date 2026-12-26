@@ -47,7 +47,7 @@ fn verify(facts: Value) -> Result[bool, string] {
         "Same 'monthly' ((@($c.ScheduleByMonth.DaysOfMonth.Day) -join ',') + ' ' + $months) '1,31,Last January,December'\n" +
         "$c = @($t.CalendarTrigger | Where-Object {{ $_.ScheduleByMonthDayOfWeek }})[0]\n" +
         "$s = $c.ScheduleByMonthDayOfWeek\n" +
-        "Same 'monthly by weekday' ($c.StartBoundary + ' ' + $c.Enabled + ' ' + (@($s.Weeks.Week) -join ',') + ' ' + $s.DaysOfWeek.FirstChild.LocalName + ' ' + @($s.Months.SelectNodes('*')).Count) '2000-01-01T06:00:00Z false 2,Last Sunday 12'\n" +
+        "Same 'monthly by weekday' ([DateTimeOffset]::Parse($c.StartBoundary).UtcDateTime.ToString('s') + ' ' + $c.Enabled + ' ' + (@($s.Weeks.Week) -join ',') + ' ' + $s.DaysOfWeek.FirstChild.LocalName + ' ' + @($s.Months.SelectNodes('*')).Count) '2000-01-01T06:00:00 false 2,Last Sunday 12'\n" +
         "Same 'startup delay' $t.BootTrigger.Delay 'PT1M30S'\n" +
         "$l = @($t.LogonTrigger)\n" +
         "Same 'logon count' $l.Count 2\n" +
