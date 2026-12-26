@@ -47,7 +47,11 @@ fn check(params: Value) -> Result[CheckResult, string] {
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
-    common::run("apt-get update", common::apt_get("update"))?
+    let out = common::output("apt-get update", "LC_ALL=C " + common::apt_get("-o APT::Update::Error-Mode=any update"))?
+    // Older apt ignores Error-Mode and reports a failed download only on stderr.
+    for line in out.stderr.split("\n") {
+        if line.starts_with("W: Failed to fetch ") { return Err("apt-get update: " + line) }
+    }
     let stamp = stamp_path()
     fs::mkdir(path::parent(stamp))?
     // Rewriting the stamp truncates it and so refreshes its mtime, which is

@@ -1599,16 +1599,23 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
 - `cache_updated` refreshes when its own stamp is older than `max_age`, or
   when the manager's sources changed since (`/etc/apt/sources.list*`,
   `keyrings` and `trusted.gpg.d`; `/etc/yum.repos.d`; `/etc/zypp/repos.d`).
-  dnf forces the refresh past `metadata_expire`; zypper treats a repository
-  that fails to refresh as an error.
+  apt treats a failed fetch as an error and leaves the stamp unchanged
+  even when apt-get exits successfully. dnf forces the refresh past
+  `metadata_expire`. zypper treats a repository that fails to refresh as an error.
 - `repository` — apt writes `<name>.list` or, with `format = :deb822`,
   `<name>.sources`; dnf writes a `.repo` file; zypper manages a repository
-  by alias with `url`, `name`, `enabled`, `autorefresh` and `gpgcheck`.
+  by alias with `url`, `name`, `enabled`, `autorefresh` and `gpgcheck`. A
+  login goes into zypper's `username` and `password`, which are kept in
+  `/etc/zypp/credentials.d/config-weave-<alias>` (mode 0600); a password in
+  `url` is refused.
 - apt `signing_key` writes an armored `.asc` for `signed-by`; `dearmor =
   true` (default false, needs gpg) also keeps a binary `.gpg` current.
   dnf and zypper `gpg_key` import a key into the rpm database and check it
   there as well as its `/etc/pki/rpm-gpg/<name>.asc` copy; zypper's can
-  fetch the key once from a `url`. No gpg is needed.
+  fetch the key once from a `url`. No gpg is needed. When `content` changes,
+  the keys of the old file are removed from the rpm database, so a rotated
+  key is no longer trusted. To remove a key that no file holds any more, use
+  `ensure = :absent` with that key as `content`.
 - apt `hold` (`apt-mark`), dnf `hold` (versionlock: needs dnf5-plugins,
   python3-dnf-plugin-versionlock or yum-plugin-versionlock) and zypper
   `lock` (`addlock`) match names exactly.
