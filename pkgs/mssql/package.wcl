@@ -1713,7 +1713,7 @@ SETUP
 
   // Stand-in services, sqlcmd and setup, so it needs no SQL Server media.
   scenario "win_restart_retry" {
-    description = "A service restart that failed after tcp or analysis_services_setting wrote its value is done by the next run, SQL Server Agent that did not start after a restart is started by it (tcp, instance, availability_group), and a feature that setup did not record is an error"
+    description = "A service restart that failed after tcp or analysis_services_setting wrote its value is done by the next run, SQL Server Agent that did not start after a restart is started by it (tcp, instance, availability_group), and a feature that setup did not record, or not as completely installed, is an error, as is POLYBASE for SYSTEM"
     lab = "tests/win-restart-lab"
     script = "tests/win_restart_retry.ws"
   }
@@ -1725,10 +1725,11 @@ SETUP
     script = "tests/win_reconcile.ws"
   }
 
-  scenario "win_polybase_probe" {
-    description = "Temporary: what setup needs for POLYBASE"
+  // The same engine and lab, with setup runs as an account other than SYSTEM.
+  scenario "win_polybase" {
+    description = "Add POLYBASE to an existing SQL Server 2022 engine, refuse it for SYSTEM before setup starts, and get an instance with a feature or an engine that is not completely installed back in order with the command from the error"
     lab = "tests/win-reconcile-lab"
-    script = "tests/win_polybase_probe.ws"
+    script = "tests/win_polybase.ws"
   }
 
   // Analysis Services, Reporting Services and Master Data Services on a real
