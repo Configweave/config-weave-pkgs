@@ -18,7 +18,7 @@ package "linux_accounts" {
   }
 
   resource "user" {
-    description = "Ensure a local user exists with the given uid, primary group, home and shell, or is absent. Only /etc/passwd is consulted, so a directory (LDAP/SSSD) user of the same name is not managed. An existing user is reconciled with a single usermod. A new home is moved there with usermod -m, unless the target directory already exists: then it is adopted as it is and the old home is left in place. Changing uid re-owns the files in the home directory only"
+    description = "Ensure a local user exists with the given uid, groups, home, shell, comment, expiry date, password hash and lock, or is absent. Only /etc/passwd is consulted, so a directory (LDAP/SSSD) user of the same name is not managed. An existing user is reconciled with usermod, and the password hash with chpasswd. A new home is moved there with usermod -m, unless the target directory already exists: then it is adopted as it is and the old home is left in place. Changing uid re-owns the files in the home directory only. Needs useradd, usermod, userdel and chpasswd -e of shadow-utils. Alpine does not have the first three: there a step that has to change something fails with exit 127 (not found) until the apk package shadow is installed, for example with linux_apk.package"
     script = "resources/user.ws"
     concurrency = "exclusive"
     param "name" { description = "User name: letters, digits, '_', '.' and '-', not starting with '-' or '.', optionally ending in '$'" type = "string" required = true }
@@ -27,15 +27,29 @@ package "linux_accounts" {
       type = "symbol"
       default = :present
 
-      symbol "present" { description = "Create the user, or reconcile uid, group, home and shell" }
+      symbol "present" { description = "Create the user, or reconcile every parameter that is set" }
       symbol "absent"  { description = "Delete the user" }
     }
     param "uid" { description = "Numeric user id; 0 leaves it to useradd and does not compare it" type = "int" default = 0 }
     param "group" { description = "Primary group, by name or numeric gid; empty is not compared. The group must exist" type = "string" default = "" }
     param "home" { description = "Absolute home directory; empty is not compared" type = "string" default = "" }
     param "shell" { description = "Absolute login shell; empty is not compared" type = "string" default = "" }
+    param "comment" { description = "Comment (GECOS) field, usually the full name, without ':' and line breaks; empty is not compared" type = "string" default = "" }
+    param "groups" { description = "Supplementary groups, by name or numeric gid. Each must exist in /etc/group: memberships in LDAP or SSSD groups are neither seen nor changed. Omit to leave them unmanaged" type = "list" }
+    param "groups_mode" {
+      description = "How `groups` relates to the supplementary groups the user is already in"
+      type = "symbol"
+      default = :additive
+
+      symbol "additive" { description = "The user is added to each listed group; other memberships are left alone" }
+      symbol "exact"    { description = "The user is in the listed groups and in no other: it is removed from the rest, and an empty list removes it from all. The primary group is not affected. Needs groups" }
+    }
+    param "password_hash" { description = "Password as a crypt(3) hash such as $6$salt$hash or $y$params$salt$hash (from mkpasswd or openssl passwd -6), or '*' for an account that no password opens. Use secret(\"...\"). Anything else is an error, so a plain password is not stored by mistake. It goes to chpasswd -e on stdin, never on a command line or in an error. A locked password stays locked when only the hash changes, unless locked = false. Empty leaves it unmanaged, and a new account then has no password" type = "string" default = "" }
+    param "locked" { description = "Whether the password is locked (usermod -L, a '!' in front of the hash in /etc/shadow). This stops password logins only: an SSH key can still work, so use expires with a past date to close the account. false unlocks, and is an error for an account that has no password when password_hash is not set. Omit to leave the lock unmanaged" type = "bool" }
+    param "expires" { description = "Date from which the account is disabled, as YYYY-MM-DD from 1970-01-02 on (a past date disables it now), or never. Empty is not compared" type = "string" default = "" }
+    param "create_home" { description = "Create the home directory of a new user. With false no directory is created, and a changed home on an existing user changes the passwd entry only and moves nothing. It never removes a directory, and true does not create one for an existing user" type = "bool" default = true }
     param "system" { description = "Create a system account (uid below UID_MIN from /etc/login.defs). Cannot change after creation: when uid is not set, an existing user on the other side of UID_MIN is an error in both check and apply. When uid is set, uid decides and this only affects creation. root passes either way" type = "bool" default = false }
-    param "remove_home" { description = "When ensure = :absent: also remove the home directory and mail spool (userdel -r)" type = "bool" default = false }
+    param "remove_home" { description = "When ensure = :absent: also remove the home directory and mail spool (userdel -r). userdel deletes the account first and keeps a home directory that it cannot remove, for example one that another user owns: the step then ends with an error that names the directory, which has to be removed by hand, because the next run finds no account and changes nothing" type = "bool" default = false }
   }
 
   resource "sudoers_user" {
@@ -206,6 +220,476 @@ package "linux_accounts" {
       description = "An account with / as its home has no home directory to remove"
       resource = "user"
       properties { name = "cwslash" ensure = :absent remove_home = true }
+    }
+  }
+
+  // The three images have different versions of shadow-utils: 4.13 in Debian
+  // 12, the newest in Arch, and Alpine where it is an extra package.
+  test "accounts_login" {
+    description = "Groups, comment, expiry, password hash, lock and no home directory converge on new and existing users"
+    image = "debian:12"
+    setup = <<'SH'
+set -e
+old='$6$cwoldsalt$6WuoAckJ/yW4meizOjdW.7nS4YDyL.Bilyc9CgqKoKPAZuncMU2.JRq.xLFfUtFF0ojeSiL7eFj6izqcro3iD0'
+groupadd -g 2301 cwg1
+groupadd -g 2302 cwg2
+groupadd -g 2303 cwg3
+for u in cwkeep cwadd cwexact cwnone cwdrift cwnever cwheld cwlock cwunlock cwstar cwentry cwquiet cwnopass; do useradd -m -s /bin/sh $u; done
+usermod -G cwg3 cwkeep
+usermod -G cwg1,cwg3 cwadd
+usermod -G cwg1,cwg3 cwexact
+usermod -G cwg1,cwg3 cwnone
+usermod -c 'Old name' -e 2030-12-31 cwdrift
+usermod -e 2030-12-31 cwnever
+usermod -c Quiet -e 2030-12-31 -G cwg1,cwg3 cwquiet
+printf 'cwdrift:%s\ncwheld:%s\ncwlock:%s\ncwunlock:%s\ncwquiet:%s\n' "$old" "$old" "$old" "$old" "$old" | chpasswd -e
+usermod -L cwheld
+usermod -L cwquiet
+usermod -L cwunlock
+sed -i 's/^cwunlock:!/cwunlock:!!/' /etc/shadow
+# Lock and unlock must not change the date of the last password change.
+for u in cwlock cwunlock; do sed -i "s/^\($u:[^:]*\):[0-9]*:/\1:12345:/" /etc/shadow; done
+# Record every command line, to show that no hash is on one.
+for t in useradd usermod chpasswd; do
+  bin=$(command -v $t)
+  mv $bin $bin.real
+  printf '#!/bin/sh\necho "%s $*" >> /var/tmp/cw-commands\nexec %s.real "$@"\n' $t $bin > $bin
+  chmod 755 $bin
+done
+SH
+    verify = "tests/accounts_login_verify.ws"
+
+    step "new" {
+      description = "Create a user with every login parameter"
+      resource = "user"
+      properties { name = "cwnew" groups = ["cwg1", "2302"] comment = "Config Weave, test" expires = "2031-03-01" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" locked = true home = "/home/cwnew" create_home = false }
+    }
+
+    step "new_open" {
+      description = "A new user with a hash is not locked"
+      resource = "user"
+      properties { name = "cwopen" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "new_never" {
+      description = "A new user without a hash is already locked"
+      resource = "user"
+      properties { name = "cwnokey" locked = true expires = "never" }
+    }
+
+    step "late_group" {
+      description = "Create a group"
+      resource = "group"
+      properties { name = "cwlate" }
+    }
+
+    step "late_member" {
+      description = "Add a user to a group that an earlier step creates"
+      resource = "user"
+      requires = ["late_group"]
+      properties { name = "cwkeep" groups = ["cwlate"] }
+    }
+
+    step "groups_add" {
+      description = "Add to a group and keep the others"
+      resource = "user"
+      properties { name = "cwadd" groups = ["cwg1", "cwg2"] }
+    }
+
+    step "groups_exact" {
+      description = "Leave every group that is not listed"
+      resource = "user"
+      properties { name = "cwexact" groups = ["cwg1", "cwg2"] groups_mode = :exact }
+    }
+
+    step "groups_none" {
+      description = "An empty list leaves every group"
+      resource = "user"
+      properties { name = "cwnone" groups = [] groups_mode = :exact }
+    }
+
+    step "comment" {
+      description = "Change the comment, the expiry date and the hash of an existing user"
+      resource = "user"
+      properties { name = "cwdrift" comment = "New name" expires = "2032-02-29" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "never" {
+      description = "Remove the expiry date"
+      resource = "user"
+      properties { name = "cwnever" expires = "never" }
+    }
+
+    step "hash_locked" {
+      description = "A new hash keeps the lock"
+      resource = "user"
+      properties { name = "cwheld" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "lock" {
+      description = "Lock the password"
+      resource = "user"
+      properties { name = "cwlock" locked = true }
+    }
+
+    step "unlock" {
+      description = "Unlock a password that is locked twice"
+      resource = "user"
+      properties { name = "cwunlock" locked = false }
+    }
+
+    step "no_password" {
+      description = "An account that no password opens, and that is not locked"
+      resource = "user"
+      properties { name = "cwstar" password_hash = "*" locked = false }
+    }
+
+    step "home_entry" {
+      description = "Change the home of the passwd entry only"
+      resource = "user"
+      properties { name = "cwentry" home = "/srv/cwentry" create_home = false }
+    }
+
+    step "unmanaged" {
+      description = "What is not set is not compared"
+      resource = "user"
+      expect = "already_configured"
+      properties { name = "cwquiet" }
+    }
+
+    step "satisfied" {
+      description = "Every parameter has the wanted value already"
+      resource = "user"
+      expect = "already_configured"
+      properties { name = "cwquiet" groups = ["cwg1"] comment = "Quiet" expires = "2030-12-31" password_hash = "$6$cwoldsalt$6WuoAckJ/yW4meizOjdW.7nS4YDyL.Bilyc9CgqKoKPAZuncMU2.JRq.xLFfUtFF0ojeSiL7eFj6izqcro3iD0" locked = true }
+    }
+
+    step "unknown_group" {
+      description = "A group that does not exist is refused before the user is created"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwbad" groups = ["cwg1", "cwnogroup"] }
+    }
+
+    step "exact_without_groups" {
+      description = ":exact needs a list"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwquiet" groups_mode = :exact }
+    }
+
+    step "plain_password" {
+      description = "A plain password is not stored"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwquiet" password_hash = "correct horse battery" }
+    }
+
+    step "hash_line_break" {
+      description = "A hash with a line break would set a second user's password"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwquiet" password_hash = "$6$a$b\nroot:$6$a$b" }
+    }
+
+    step "unlock_nothing" {
+      description = "An account without a password cannot be unlocked"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwnopass" locked = false }
+    }
+
+    step "unlock_new" {
+      description = "Nor can a new one"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwbad" locked = false }
+    }
+
+    step "bad_date" {
+      description = "A day that does not exist"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwquiet" expires = "2031-02-29" }
+    }
+
+    step "bad_comment" {
+      description = "A comment that would add a passwd field"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwquiet" comment = "a:/root:/bin/sh" }
+    }
+  }
+
+  test "accounts_login_arch" {
+    description = "The same with the newest shadow-utils"
+    image = "archlinux:latest"
+    setup = <<'SH'
+set -e
+old='$6$cwoldsalt$6WuoAckJ/yW4meizOjdW.7nS4YDyL.Bilyc9CgqKoKPAZuncMU2.JRq.xLFfUtFF0ojeSiL7eFj6izqcro3iD0'
+groupadd -g 2301 cwg1
+groupadd -g 2302 cwg2
+groupadd -g 2303 cwg3
+for u in cwkeep cwadd cwexact cwnone cwdrift cwnever cwheld cwlock cwunlock cwstar cwentry cwquiet cwnopass; do useradd -m -s /bin/sh $u; done
+usermod -G cwg3 cwkeep
+usermod -G cwg1,cwg3 cwadd
+usermod -G cwg1,cwg3 cwexact
+usermod -G cwg1,cwg3 cwnone
+usermod -c 'Old name' -e 2030-12-31 cwdrift
+usermod -e 2030-12-31 cwnever
+usermod -c Quiet -e 2030-12-31 -G cwg1,cwg3 cwquiet
+printf 'cwdrift:%s\ncwheld:%s\ncwlock:%s\ncwunlock:%s\ncwquiet:%s\n' "$old" "$old" "$old" "$old" "$old" | chpasswd -e
+usermod -L cwheld
+usermod -L cwquiet
+usermod -L cwunlock
+sed -i 's/^cwunlock:!/cwunlock:!!/' /etc/shadow
+# Lock and unlock must not change the date of the last password change.
+for u in cwlock cwunlock; do sed -i "s/^\($u:[^:]*\):[0-9]*:/\1:12345:/" /etc/shadow; done
+# Record every command line, to show that no hash is on one.
+for t in useradd usermod chpasswd; do
+  bin=$(command -v $t)
+  mv $bin $bin.real
+  printf '#!/bin/sh\necho "%s $*" >> /var/tmp/cw-commands\nexec %s.real "$@"\n' $t $bin > $bin
+  chmod 755 $bin
+done
+SH
+    verify = "tests/accounts_login_verify.ws"
+
+    step "new" {
+      description = "Create a user with every login parameter"
+      resource = "user"
+      properties { name = "cwnew" groups = ["cwg1", "2302"] comment = "Config Weave, test" expires = "2031-03-01" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" locked = true home = "/home/cwnew" create_home = false }
+    }
+
+    step "new_open" {
+      description = "A new user with a hash is not locked"
+      resource = "user"
+      properties { name = "cwopen" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "new_never" {
+      description = "A new user without a hash is already locked"
+      resource = "user"
+      properties { name = "cwnokey" locked = true expires = "never" }
+    }
+
+    step "late_group" {
+      description = "Create a group"
+      resource = "group"
+      properties { name = "cwlate" }
+    }
+
+    step "late_member" {
+      description = "Add a user to a group that an earlier step creates"
+      resource = "user"
+      requires = ["late_group"]
+      properties { name = "cwkeep" groups = ["cwlate"] }
+    }
+
+    step "groups_add" {
+      description = "Add to a group and keep the others"
+      resource = "user"
+      properties { name = "cwadd" groups = ["cwg1", "cwg2"] }
+    }
+
+    step "groups_exact" {
+      description = "Leave every group that is not listed"
+      resource = "user"
+      properties { name = "cwexact" groups = ["cwg1", "cwg2"] groups_mode = :exact }
+    }
+
+    step "groups_none" {
+      description = "An empty list leaves every group"
+      resource = "user"
+      properties { name = "cwnone" groups = [] groups_mode = :exact }
+    }
+
+    step "comment" {
+      description = "Change the comment, the expiry date and the hash of an existing user"
+      resource = "user"
+      properties { name = "cwdrift" comment = "New name" expires = "2032-02-29" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "never" {
+      description = "Remove the expiry date"
+      resource = "user"
+      properties { name = "cwnever" expires = "never" }
+    }
+
+    step "hash_locked" {
+      description = "A new hash keeps the lock"
+      resource = "user"
+      properties { name = "cwheld" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "lock" {
+      description = "Lock the password"
+      resource = "user"
+      properties { name = "cwlock" locked = true }
+    }
+
+    step "unlock" {
+      description = "Unlock a password that is locked twice"
+      resource = "user"
+      properties { name = "cwunlock" locked = false }
+    }
+
+    step "no_password" {
+      description = "An account that no password opens, and that is not locked"
+      resource = "user"
+      properties { name = "cwstar" password_hash = "*" locked = false }
+    }
+
+    step "home_entry" {
+      description = "Change the home of the passwd entry only"
+      resource = "user"
+      properties { name = "cwentry" home = "/srv/cwentry" create_home = false }
+    }
+  }
+
+  test "accounts_login_alpine" {
+    description = "The same on Alpine with the shadow package"
+    image = "alpine:3.23"
+    setup = <<'SH'
+set -e
+apk add --no-cache shadow >/dev/null
+old='$6$cwoldsalt$6WuoAckJ/yW4meizOjdW.7nS4YDyL.Bilyc9CgqKoKPAZuncMU2.JRq.xLFfUtFF0ojeSiL7eFj6izqcro3iD0'
+groupadd -g 2301 cwg1
+groupadd -g 2302 cwg2
+groupadd -g 2303 cwg3
+for u in cwkeep cwadd cwexact cwnone cwdrift cwnever cwheld cwlock cwunlock cwstar cwentry cwquiet cwnopass; do useradd -m -s /bin/sh $u; done
+usermod -G cwg3 cwkeep
+usermod -G cwg1,cwg3 cwadd
+usermod -G cwg1,cwg3 cwexact
+usermod -G cwg1,cwg3 cwnone
+usermod -c 'Old name' -e 2030-12-31 cwdrift
+usermod -e 2030-12-31 cwnever
+usermod -c Quiet -e 2030-12-31 -G cwg1,cwg3 cwquiet
+printf 'cwdrift:%s\ncwheld:%s\ncwlock:%s\ncwunlock:%s\ncwquiet:%s\n' "$old" "$old" "$old" "$old" "$old" | chpasswd -e
+usermod -L cwheld
+usermod -L cwquiet
+usermod -L cwunlock
+sed -i 's/^cwunlock:!/cwunlock:!!/' /etc/shadow
+# Lock and unlock must not change the date of the last password change.
+for u in cwlock cwunlock; do sed -i "s/^\($u:[^:]*\):[0-9]*:/\1:12345:/" /etc/shadow; done
+# Record every command line, to show that no hash is on one.
+for t in useradd usermod chpasswd; do
+  bin=$(command -v $t)
+  mv $bin $bin.real
+  printf '#!/bin/sh\necho "%s $*" >> /var/tmp/cw-commands\nexec %s.real "$@"\n' $t $bin > $bin
+  chmod 755 $bin
+done
+SH
+    verify = "tests/accounts_login_verify.ws"
+
+    step "new" {
+      description = "Create a user with every login parameter"
+      resource = "user"
+      properties { name = "cwnew" groups = ["cwg1", "2302"] comment = "Config Weave, test" expires = "2031-03-01" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" locked = true home = "/home/cwnew" create_home = false }
+    }
+
+    step "new_open" {
+      description = "A new user with a hash is not locked"
+      resource = "user"
+      properties { name = "cwopen" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "new_never" {
+      description = "A new user without a hash is already locked"
+      resource = "user"
+      properties { name = "cwnokey" locked = true expires = "never" }
+    }
+
+    step "late_group" {
+      description = "Create a group"
+      resource = "group"
+      properties { name = "cwlate" }
+    }
+
+    step "late_member" {
+      description = "Add a user to a group that an earlier step creates"
+      resource = "user"
+      requires = ["late_group"]
+      properties { name = "cwkeep" groups = ["cwlate"] }
+    }
+
+    step "groups_add" {
+      description = "Add to a group and keep the others"
+      resource = "user"
+      properties { name = "cwadd" groups = ["cwg1", "cwg2"] }
+    }
+
+    step "groups_exact" {
+      description = "Leave every group that is not listed"
+      resource = "user"
+      properties { name = "cwexact" groups = ["cwg1", "cwg2"] groups_mode = :exact }
+    }
+
+    step "groups_none" {
+      description = "An empty list leaves every group"
+      resource = "user"
+      properties { name = "cwnone" groups = [] groups_mode = :exact }
+    }
+
+    step "comment" {
+      description = "Change the comment, the expiry date and the hash of an existing user"
+      resource = "user"
+      properties { name = "cwdrift" comment = "New name" expires = "2032-02-29" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "never" {
+      description = "Remove the expiry date"
+      resource = "user"
+      properties { name = "cwnever" expires = "never" }
+    }
+
+    step "hash_locked" {
+      description = "A new hash keeps the lock"
+      resource = "user"
+      properties { name = "cwheld" password_hash = "$6$cwnewsalt$rGg55zykwXj11TPD1fIAf7B0hYSzYsN43OR35q8s5kO44/fH8WMxDOLDp08N0Rj5huQmEY8gP7Y41WOIvPasq/" }
+    }
+
+    step "lock" {
+      description = "Lock the password"
+      resource = "user"
+      properties { name = "cwlock" locked = true }
+    }
+
+    step "unlock" {
+      description = "Unlock a password that is locked twice"
+      resource = "user"
+      properties { name = "cwunlock" locked = false }
+    }
+
+    step "no_password" {
+      description = "An account that no password opens, and that is not locked"
+      resource = "user"
+      properties { name = "cwstar" password_hash = "*" locked = false }
+    }
+
+    step "home_entry" {
+      description = "Change the home of the passwd entry only"
+      resource = "user"
+      properties { name = "cwentry" home = "/srv/cwentry" create_home = false }
+    }
+  }
+
+  test "accounts_alpine_without_shadow" {
+    description = "Without the shadow package Alpine has no useradd, and the step fails"
+    image = "alpine:3.23"
+
+    step "user" {
+      description = "Create a user without useradd"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwtest" }
+    }
+
+    step "absent" {
+      description = "A user that does not exist needs no tool"
+      resource = "user"
+      expect = "already_configured"
+      properties { name = "cwtest" ensure = :absent }
     }
   }
 
