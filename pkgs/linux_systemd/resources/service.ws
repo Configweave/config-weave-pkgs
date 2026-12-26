@@ -57,6 +57,17 @@ fn active(unit: string) -> Result[bool, string] {
     Ok(shell::bash("systemctl is-active --quiet " + common::q(unit), Value::Null)?.success)
 }
 
+// Not the opposite of `active`: a service that is starting, waiting for its
+// next automatic restart, or stopping is neither running nor stopped.
+fn stopped(unit: string) -> Result[bool, string] {
+    let out = shell::bash("systemctl show -p ActiveState --value " + common::q(unit), Value::Null)?
+    let state = out.stdout.trim()
+    for s in ["active", "activating", "reloading", "refreshing", "deactivating"] {
+        if state == s { return Ok(false) }
+    }
+    Ok(true)
+}
+
 // The service entered its active state before its unit file last changed,
 // or systemd has not reloaded the file: either way it runs the old unit.
 fn stale(unit: string, p: string) -> Result[bool, string] {
@@ -82,7 +93,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     let p = unit_path(name)
     if !common::want_present(params)? {
         if fs::lexists(p) { return Ok(CheckResult::NotConfigured) }
-        if active(unit)? { return Ok(CheckResult::NotConfigured) }
+        if !stopped(unit)? { return Ok(CheckResult::NotConfigured) }
         if is_on(enablement(unit)?) { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
@@ -96,10 +107,10 @@ fn check(params: Value) -> Result[CheckResult, string] {
         return Ok(CheckResult::NotConfigured)
     }
     let st = common::desired_state(params)?
-    if st != "unmanaged" {
-        let up = active(unit)?
-        if up != (st == "running") { return Ok(CheckResult::NotConfigured) }
-        if up && body != "" && stale(unit, p)? { return Ok(CheckResult::NotConfigured) }
+    if st == "stopped" && !stopped(unit)? { return Ok(CheckResult::NotConfigured) }
+    if st == "running" {
+        if !active(unit)? { return Ok(CheckResult::NotConfigured) }
+        if body != "" && stale(unit, p)? { return Ok(CheckResult::NotConfigured) }
     }
     Ok(CheckResult::AlreadyConfigured)
 }
@@ -111,7 +122,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     if !common::want_present(params)? {
         // Stop and disable while the unit file is still there — systemd
         // cannot resolve a unit it can no longer read.
-        if active(unit)? { systemctl("stop", unit)? }
+        if !stopped(unit)? { systemctl("stop", unit)? }
         let state = enablement(unit)?
         if state == "enabled-runtime" { systemctl("disable --runtime", unit)? } else if state == "enabled" { systemctl("disable", unit)? }
         if fs::lexists(p) {
@@ -124,7 +135,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let changed = false
     if body != "" {
         if !common::has_content(p, body) {
-            fs::write(p, body)?
+            common::write_unit(p, body)?
             changed = true
         }
         // The unit must be re-read before enable/start act on the new file.
@@ -144,15 +155,13 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         }
     }
     let st = common::desired_state(params)?
-    if st != "unmanaged" {
-        let up = active(unit)?
-        if st == "running" && !up {
+    if st == "stopped" && !stopped(unit)? { systemctl("stop", unit)? }
+    if st == "running" {
+        if !active(unit)? {
             systemctl("start", unit)?
-        } else if st == "running" && body != "" && (changed || stale(unit, p)?) {
+        } else if body != "" && (changed || stale(unit, p)?) {
             // Running from the unit as it was before the write.
             systemctl("try-restart", unit)?
-        } else if st == "stopped" && up {
-            systemctl("stop", unit)?
         }
     }
     Ok(ApplyResult::Success)

@@ -20,14 +20,14 @@ package "linux_systemd" {
       symbol "present" { description = "The service exists" }
       symbol "absent"  { description = "Stop the service, disable it if it is enabled, then delete its unit file under /etc/systemd/system and daemon-reload. `state` and `enabled` are ignored. A vendor unit under /lib or /usr/lib is stopped and disabled but not deleted: it belongs to its package" }
     }
-    param "unit" { description = "Unit file body written to /etc/systemd/system/<name>.service; empty manages an existing unit without rewriting it" type = "string" default = "" }
+    param "unit" { description = "Unit file body written to /etc/systemd/system/<name>.service. A masked unit is an error in apply; any other link there (an alias, a linked unit) is replaced by a real file and its target is left alone. Empty manages an existing unit without rewriting it" type = "string" default = "" }
     param "state" {
       description = "Runtime state to enforce"
       type = "symbol"
       default = :unmanaged
 
       symbol "running"   { description = "Start the service, or try-restart it when it runs from an older unit" }
-      symbol "stopped"   { description = "Stop the service" }
+      symbol "stopped"   { description = "Stop the service, also while it is starting, reloading, stopping or waiting for an automatic restart" }
       symbol "unmanaged" { description = "Leave the runtime state alone" }
     }
     param "enabled" {
@@ -54,7 +54,7 @@ package "linux_systemd" {
       type = "symbol"
       default = :present
 
-      symbol "present" { description = "The file exists with exactly `content`" }
+      symbol "present" { description = "The file exists with exactly `content`. A masked unit (a link to /dev/null) is an error in apply; any other link is replaced by a real file and its target is left alone. A link whose target already has `content` stays" }
       symbol "absent"  { description = "Delete the file, and its drop-in directory once that is empty" }
     }
     param "content" { description = "Unit file content (required when :present)" type = "string" default = "" }
