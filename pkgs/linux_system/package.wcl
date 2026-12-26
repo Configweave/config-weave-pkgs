@@ -49,7 +49,7 @@ package "linux_system" {
   }
 
   resource "cron_job" {
-    description = "Manage one named job. Without cron or crond, check reports a valid :present job as not_configured and apply fails if cron is still missing. Removal still deletes a stale /etc/cron.d/<name> file. Standalone cron uses /etc/cron.d/<name>. With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. This resource does not start the daemon"
+    description = "Manage one named job in /etc/cron.d/<name> with Debian cron, Cronie (crond) or systemd-cron (systemd-crontab-generator). With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. Without cron, crond or systemd-cron, check reports a valid :present job as not_configured and apply fails if still missing. Removal still deletes a stale /etc/cron.d/<name> file. The resource does not start the scheduler"
     script = "resources/cron_job.ws"
     concurrency = "exclusive"
     lock = "crontab"
