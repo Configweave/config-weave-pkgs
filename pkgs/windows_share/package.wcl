@@ -122,15 +122,33 @@ package "windows_share" {
     }
   }
 
-  test "tmp_probe" {
-    description = "Temporary measurement of read errors"
+  // On its own machine: the Server service stays disabled during the steps.
+  // Only a disabled one does not answer, since a query starts a stopped one.
+  test "disabled_server_service" {
+    description = "With the Server service disabled, a stored share is not reported as absent, and a share that is not stored is"
     template = "x86_64/windows-server-2025"
-    verify = "tests/tmp_probe.ws"
-    step "ghost" {
-      description = "Nothing to do"
+    setup = "mkdir C:\\weave-share-hidden & powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; New-SmbShare -Name weave-hidden -Path C:\\weave-share-hidden; Set-Service LanmanServer -StartupType Disabled; Stop-Service LanmanServer -Force"
+    verify = "tests/share_service_verify.ws"
+
+    step "hidden_share_absent" {
+      description = "The share comes back with the service, so its removal must not report success"
+      resource = "share"
+      expect = "error"
+      properties { name = "weave-hidden" ensure = :absent }
+    }
+
+    step "admin_share_absent" {
+      description = "Windows creates administrative shares when the service starts and does not store them"
+      resource = "share"
+      expect = "error"
+      properties { name = "ADMIN$" ensure = :absent }
+    }
+
+    step "ghost_share_absent" {
+      description = "A share that is not stored does not come back"
       resource = "share"
       expect = "already_configured"
-      properties { name = "weave-ghost" ensure = :absent }
+      properties { name = "weave-ghost-share" ensure = :absent }
     }
   }
 }

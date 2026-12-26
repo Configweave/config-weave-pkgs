@@ -3707,15 +3707,33 @@ package "windows_powershell" {
     }
   }
 
-  test "tmp_probe" {
-    description = "Temporary measurement of read errors"
+  // On its own machine: WinRM stays disabled during the steps.
+  test "psremoting_winrm_stopped" {
+    description = "With WinRM stopped and disabled, enabled endpoints are found and disabled in the registry"
     template = "x86_64/windows-server-2025"
-    verify = "tests/tmp_probe.ws"
-    step "ghost" {
-      description = "Nothing to do"
-      resource = "session_configuration"
+    memory = "4GiB"
+    // No double quotes in a Windows setup: they reach PowerShell escaped.
+    setup = "powershell -NoProfile -NonInteractive -Command $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\\cw-pwsh.msi', '/quiet', '/norestart', 'ENABLE_PSREMOTING=1' -Wait; Set-Service WinRM -StartupType Disabled; Stop-Service WinRM -Force"
+    verify = "tests/psremoting_stopped_verify.ws"
+
+    step "windows_powershell_absent" {
+      description = "Disable the microsoft.powershell endpoint"
+      resource = "psremoting"
+      properties { ensure = :absent edition = :windows_powershell }
+    }
+
+    // PowerShell 7 manages its own endpoints only, whatever the pattern.
+    step "pwsh_absent" {
+      description = "Disable every endpoint of PowerShell 7"
+      resource = "psremoting"
+      properties { ensure = :absent edition = :pwsh configuration_name = "*" }
+    }
+
+    step "ghost_endpoint_absent" {
+      description = "An endpoint that is not registered is already disabled"
+      resource = "psremoting"
       expect = "already_configured"
-      properties { name = "cwtest.never" ensure = :absent edition = :windows_powershell }
+      properties { ensure = :absent edition = :windows_powershell configuration_name = "cwtest.never" }
     }
   }
 }
