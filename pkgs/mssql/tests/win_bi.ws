@@ -17,7 +17,7 @@ fn i(v: int) -> Value { Value::Int(v) }
 fn iso_url() -> string { "https://download.microsoft.com/download/7/c/1/7c14e92e-bdcb-4f89-b7cf-93543e7112d1/SQLServer2019-x64-ENU-Dev.iso" }
 fn iso_sha256() -> string { "575d5f32bce655cf6fa3c3a0f5a525adfcab3a5469107ef8f05bf92c43741218" }
 fn ssrs_url() -> string { "https://download.microsoft.com/download/1/a/a/1aaa9177-3578-4931-b8f3-373b24f63342/SQLServerReportingServices.exe" }
-fn ssrs_sha256() -> string { "178ccba5a39fd574b30178c48e3cac7c88e5ececb7d5b8d74e0abf49f6c18680" }
+fn ssrs_sha256() -> string { "62f283f44490d6e23c8d48986d2acea914db9a51af41bc62428d31c7f395182b" }
 
 // A download is checked against `sha` by http::download itself; a local
 // copy named by `var` is hashed here.

@@ -1399,6 +1399,9 @@ resource that creates something takes `ensure = :absent`.
   (`install_tools`: go-sqlcmd on Windows, mssql-tools18 on Linux). Windows
   setup reads a generated `ConfigurationFile.ini` that only SYSTEM and
   Administrators can read, so `sa_password` never reaches a command line.
+  A `setup_path` or `tools_msi_url` download, and the default go-sqlcmd MSI,
+  must match `setup_sha256` or `tools_sha256`; without one it must carry a
+  valid Microsoft signature. Nothing runs before that check.
   On Windows each component in `features` is detected under its own
   `Instance Names` key (`SQL` for the engine, `OLAP` for Analysis Services,
   `RS` for the Reporting Services feature of 2016 and older), and a component
@@ -1494,7 +1497,9 @@ image. Two Ubuntu 24.04 VM tests cover the Linux install and removal, and the
 files and compares them byte for byte. The `win_install` vmlab scenario
 covers the Windows install, instance reconcile, TCP restart and availability
 group; `win_bi` covers Analysis Services, Reporting Services and Master Data
-Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media).
+Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
+`win_download_checks` covers what `instance` runs from a URL, without SQL
+Server media.
 
 ## Development
 
