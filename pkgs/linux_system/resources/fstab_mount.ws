@@ -80,17 +80,38 @@ fn is_entry(line: string) -> bool {
     t != "" && !t.starts_with("#")
 }
 
-// The mount point is field 2, and is what identifies an entry: a path can be
-// mounted only once, so it is the key both for replacing an entry whose
-// options changed and for removing one.
-fn entry_mountpoint(line: string) -> string {
-    norm_mp(decode(fields(line).get(1).unwrap_or("")))
+// What identifies an entry: the key both for replacing an entry whose
+// options changed and for removing one. For a mount it is the mount point
+// (field 2), since a path can be mounted only once, and spec is "". Swap
+// entries all have none or swap there, so spec (field 1) identifies them.
+struct Key {
+    mp: string,
+    spec: string,
 }
 
-fn entries_for(text: string, mp: string) -> List[List[string]] {
+fn is_swap(mp: string) -> bool { mp == "none" || mp == "swap" }
+
+// Removing none or swap without a spec leaves spec "": every entry with that
+// word as its mount point.
+fn key(params: Value) -> Key {
+    let mp = norm_mp(common::param_str(params, "mountpoint", ""))
+    Key { mp: mp, spec: if is_swap(mp) { common::param_str(params, "spec", "") } else { "" } }
+}
+
+fn label(k: Key) -> string { if k.spec == "" { k.mp } else { "swap on " + k.spec } }
+
+fn matches(line: string, k: Key) -> bool {
+    if !is_entry(line) { return false }
+    let f = fields(line)
+    let mp = norm_mp(decode(f.get(1).unwrap_or("")))
+    if k.spec == "" { return mp == k.mp }
+    is_swap(mp) && decode(f.get(0).unwrap_or("")) == k.spec
+}
+
+fn entries_for(text: string, k: Key) -> List[List[string]] {
     let out = []
     for l in text.split("\n") {
-        if is_entry(l) && entry_mountpoint(l) == mp { out.push(fields(l)) }
+        if matches(l, k) { out.push(fields(l)) }
     }
     out
 }
@@ -103,22 +124,23 @@ fn fstab_text() -> Result[string, string] {
 // /proc/mounts uses the same field layout and escapes as fstab.
 fn mounted(mp: string) -> Result[bool, string] {
     if !fs::is_file("/proc/mounts") { return Ok(false) }
-    Ok(!entries_for(fs::read("/proc/mounts")?, mp).is_empty())
+    Ok(!entries_for(fs::read("/proc/mounts")?, Key { mp: mp, spec: "" }).is_empty())
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let present = common::want_present(params)?
     validate(params, present)?
-    let mp = norm_mp(common::param_str(params, "mountpoint", ""))
+    let k = key(params)
+    let mp = k.mp
     let manage_mount = common::param_bool(params, "mount", false)
-    let found = entries_for(fstab_text()?, mp)
+    let found = entries_for(fstab_text()?, k)
     if !present {
         if !found.is_empty() { return Ok(CheckResult::NotConfigured) }
         if manage_mount && mounted(mp)? { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
-    // Exactly one entry, field for field: a second entry for the same mount
-    // point is drift too, since mount would act on whichever comes last.
+    // Exactly one entry, field for field: a second entry with the same key
+    // is drift too, since mount would act on whichever comes last.
     if found.len() != 1 || found[0] != desired(params) { return Ok(CheckResult::NotConfigured) }
     if manage_mount && !mounted(mp)? { return Ok(CheckResult::NotConfigured) }
     Ok(CheckResult::AlreadyConfigured)
@@ -127,7 +149,8 @@ fn check(params: Value) -> Result[CheckResult, string] {
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let present = common::want_present(params)?
     validate(params, present)?
-    let mp = norm_mp(common::param_str(params, "mountpoint", ""))
+    let k = key(params)
+    let mp = k.mp
     let manage_mount = common::param_bool(params, "mount", false)
     // Unmount before the entry goes, so the running system and fstab agree.
     if !present && manage_mount && mounted(mp)? {
@@ -135,23 +158,23 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         common::run("umount " + mp, "umount -- " + common::q(mp))?
     }
     let text = fstab_text()?
-    let before = entries_for(text, mp)
+    let before = entries_for(text, k)
     let want = desired(params)
     let unchanged = present && before.len() == 1 && before[0] == want
     if !unchanged && !(!present && before.is_empty()) {
-        // Drop every entry for this mount point, keeping comments and every
-        // other entry exactly where they were, then append the one wanted.
+        // Drop every entry with this key, keeping comments and every other
+        // entry exactly where they were, then append the one wanted.
         let kept = []
         for l in text.split("\n") {
-            if !(is_entry(l) && entry_mountpoint(l) == mp) { kept.push(l) }
+            if !matches(l, k) { kept.push(l) }
         }
         let rebuilt = kept.join("\n")
         if present {
             let sep = if rebuilt == "" || rebuilt.ends_with("\n") { "" } else { "\n" }
-            log::info("writing fstab entry for " + mp)
+            log::info("writing fstab entry for " + label(k))
             common::write_atomic("/etc/fstab", rebuilt + sep + want.join(" ") + "\n")?
         } else {
-            log::info("removing fstab entry for " + mp)
+            log::info("removing fstab entry for " + label(k))
             common::write_atomic("/etc/fstab", rebuilt)?
         }
     }
