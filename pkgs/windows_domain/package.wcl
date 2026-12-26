@@ -89,9 +89,9 @@ package "windows_domain" {
       symbol "present" { description = "Join the domain (and rename and move the computer account as asked)" }
       symbol "absent"  { description = "Leave the domain for the workgroup WORKGROUP; use workgroup_member to land in another one" }
     }
-    param "credential_user"     { description = "Account with join rights (UPN or DOMAIN\\user); required to join, rename or move, optional to leave. Set together with credential_password" type = "string" default = "" }
+    param "credential_user"     { description = "Account with join rights (UPN or DOMAIN\\user); required to join, rename or move, and for ou_path when config-weave runs as a local administrator; optional to leave. Set together with credential_password" type = "string" default = "" }
     param "credential_password" { description = "Password for credential_user; use secret(\"...\")" type = "string" default = "" }
-    param "ou_path"             { description = "Distinguished name of the OU the computer account belongs in; a joined computer elsewhere is moved there with the credential (which then needs rights on both OUs). Empty = the default Computers container, and placement is unmanaged" type = "string" default = "" }
+    param "ou_path"             { description = "Distinguished name of the OU the computer account belongs in; a joined computer elsewhere is moved there with the credential (which then needs rights on both OUs). Its place is read as SYSTEM or the domain account of the run, and with the credential when that account cannot read the directory; a local administrator therefore needs the credential on every run. Empty = the default Computers container, and placement is unmanaged" type = "string" default = "" }
     param "new_name"            { description = "Computer name to have once joined: used for the join, and a joined computer under another name is renamed (Rename-Computer, then a reboot). Empty = keep the current name" type = "string" default = "" }
   }
 
@@ -202,7 +202,7 @@ package "windows_domain" {
   // its resource across the reboot it requires. Needs vmlab + the
   // windows-server-2025 template.
   scenario "ad_matrix" {
-    description = "Forest, additional DC, member join, rename and OU move, demotions and leaving the domain converge over real reboots"
+    description = "Forest, additional DC, member join, rename and OU move (as SYSTEM and as a local administrator), demotions and leaving the domain converge over real reboots"
     lab = "tests/ad-lab"
     script = "tests/ad_matrix.ws"
   }

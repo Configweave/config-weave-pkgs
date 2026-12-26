@@ -101,6 +101,7 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
   other unit type, with masking, and `unit_file` for the file alone).
 - `linux_accounts`: users, groups and per-user sudo rules.
 - `linux_ssh`: authorized keys, known hosts and ssh/sshd config drop-ins.
+- `linux_certs`: trusted CA certificates in the system trust store.
 - `git`: global and system git config — typed resources per section
   (`user`, `core`, `commit`, `push`, `pull`, `fetch`, `merge`, `diff`,
   `rebase`, `init`, `status`, `log`, `color`), plus `alias`,
@@ -122,7 +123,7 @@ Windows packages (`windows_installers`, `windows_packages`, `windows_features`,
 `windows_registry`, `windows_updates`, `windows_domain`, `windows_sysprep`,
 `windows_account`,
 `windows_service`, `windows_network`, `windows_share`, `windows_files`,
-`windows_storage`,
+`windows_storage`, `windows_environment`,
 `windows_defender`, `windows_iis`, `windows_powershell`) and the
 cross-platform `mssql` package round out the library.
 `visual_studio` installs Visual Studio itself and `vsix` installs
@@ -416,8 +417,10 @@ Keys, known hosts and ssh/sshd configuration. 4 resources:
   600, both owned by the user. A symlink at `authorized_keys` is an error,
   never read through or replaced, and so is one at `.ssh` when `:present`.
 - `known_host` — one `known_hosts` entry, with `ensure`. `name` makes the
-  step own a host: a new key of the same type replaces the old one, and
-  `:absent` with only `name` removes every plain entry for that host. The
+  step rotate keys of the same type and marker for one host and port.
+  A bare `name` takes its port from the first matching host in `key`.
+  With `:absent` and no `key`, a bare name removes only port 22 entries.
+  Use `[host]:2222` to select port 2222 explicitly. The
   default file is in the passwd home of the user config-weave runs as, not
   `$HOME`. In a home, `.ssh` and the file belong to the home's owner. A
   symlink at the file is an error, never read through or replaced, and so is
@@ -443,6 +446,28 @@ first value they read. Files left by older versions under the
 drop-in resources need the distribution's `Include …/*.d/*.conf` line in
 the main config, which Debian, Ubuntu and Fedora ship. Option keys are
 letters and digits only, and line breaks in any value are rejected.
+
+### `linux_certs`
+
+The system trust store of Debian, Ubuntu, RHEL, Fedora, SUSE, Arch and
+Alpine. 1 resource:
+
+- `ca_certificate` — one CA certificate, given as PEM in `content`, that the
+  system trusts, with `ensure`. It writes `<name>.crt` to the distribution's
+  directory for local certificates and runs the distribution's own tool
+  (`update-ca-certificates` or `update-ca-trust`). check also looks for the
+  certificate in the generated bundle. A new `content` under the same `name`
+  replaces the old certificate, which is then no longer trusted. `:absent`
+  removes `<name>.crt`; a copy that the distribution ships stays trusted.
+  `content` holds exactly one certificate, and a damaged one is an error.
+  When the tool fails or leaves the certificate out, the old file is put back
+  and the step fails.
+
+The `ca-certificates` package must be installed, for example by a package
+step that the `ca_certificate` step `requires`. Debian and Alpine do not
+check that the certificate is a CA certificate; the other distributions
+leave out one that is not, which is an error. A program that is already
+running keeps the trust store it loaded until it is restarted.
 
 ### `linux_network`
 
@@ -895,6 +920,32 @@ Values and keys go through the host `registry` module. Only a key's owner
 and permissions go through .NET's `RegistryKey` in Windows PowerShell,
 because the host has no ACL API.
 
+### `windows_environment`
+
+Environment variables, for the machine or for one user:
+
+- `variable`: a variable with its `value`, or `ensure = :absent`. By default
+  (`kind = :auto`) a value with a `%NAME%` reference is stored as
+  `REG_EXPAND_SZ` and any other as `REG_SZ`. PATH is refused, because one
+  step would replace the entries of everything else.
+- `path_entry`: one directory in PATH, or `ensure = :absent`. A new entry
+  goes to the end, and one that is already there stays in its place. The
+  other entries keep their text and their order. Entries are equal in any
+  case, with `/` or `\`, with or without quotes and trailing backslashes.
+  `%NAME%` references are compared as written, not expanded.
+
+`scope = :machine` is the default. `scope = :user` is the account
+config-weave runs as, or the one in `user` (a name or a SID). That account's
+registry hive must be loaded, so the user must be signed in or run a service.
+Otherwise the step fails.
+
+After a change, both resources send `WM_SETTINGCHANGE`, so Explorer and other
+programs that listen for it start new programs with the new variables. The
+message stays inside the session config-weave runs in. When config-weave runs
+as a SYSTEM service, signed-in users see the change after they sign in again.
+Services can need a reboot. config-weave keeps its own environment too, so
+name a new program by its full path in a later step of the same run.
+
 ### `windows_files`
 
 Files, directories, links and NTFS permissions, the Windows counterpart of
@@ -1346,7 +1397,9 @@ Domain controllers and domain membership:
   same name. `ensure = :absent` only demotes a DC of `domain_name`.
 - `domain_member`: joins (FQDN or NetBIOS name), renames to `new_name`,
   moves the computer account into `ou_path`, and leaves with
-  `ensure = :absent`.
+  `ensure = :absent`. SYSTEM and domain accounts read the computer's OU as
+  themselves. A local administrator cannot read the directory, so with
+  `ou_path` it needs `credential_user` on every run, not only to join.
 - `workgroup_member`: puts the machine in a workgroup, leaving its domain if
   it has one.
 - `membership` gatherer: domain or workgroup, role, NetBIOS name, and the
