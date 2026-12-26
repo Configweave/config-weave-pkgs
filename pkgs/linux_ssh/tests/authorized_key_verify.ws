@@ -28,5 +28,13 @@ fn verify(facts: Value) -> Result[bool, string] {
     if fs::read("/root/cw-secret-keys")? != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey root\n" { return Err("the symlink target was changed") }
     if fs::lexists("/root/cw-nowhere-keys") { return Err("a file was created at the dangling symlink's target") }
     if fs::lexists("/home/cwlink/.ssh/.authorized_keys.cw-tmp") { return Err("temp file left behind for cwlink") }
+
+    // a linked .ssh: another account's directory is untouched, the user's own is edited
+    if fs::read_link("/home/cwdir/.ssh")? != "/root/cw-protected" { return Err("cwdir .ssh is no longer the planted symlink") }
+    if fs::list_dir("/root/cw-protected")? != ["authorized_keys"] { return Err("files were left in the directory cwdir .ssh leads to") }
+    if fs::read("/root/cw-protected/authorized_keys")? != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey root\n" { return Err("authorized_keys was changed through the linked .ssh") }
+    if stat("/root/cw-protected")? != "700 root root" { return Err("/root/cw-protected is now " + stat("/root/cw-protected")?) }
+    if fs::read_link("/home/cwown/.ssh")? != "dotssh" { return Err("cwown .ssh is no longer a symlink") }
+    if fs::read("/home/cwown/dotssh/authorized_keys")? != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays b\n" { return Err("cwown authorized_keys is\n" + fs::read("/home/cwown/dotssh/authorized_keys")?) }
     Ok(true)
 }
