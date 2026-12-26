@@ -126,19 +126,17 @@ fn tools_added(m: Machine) -> Result[bool, string] {
     status_is("second run", m.apply_resource("mssql.instance", instance(#{}))?, "already_configured")
 }
 
-fn feature_state(m: Machine) -> Result[string, string] {
-    psh(m, "reading the installed features",
-        "$k = 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER'\n" +
-        "'FeatureList: ' + (Get-ItemProperty \"$k\\Setup\").FeatureList\n" +
-        "'ConfigurationState: ' + (((Get-ItemProperty \"$k\\ConfigurationState\").PSObject.Properties | Where-Object Name -notlike 'PS*' | ForEach-Object {{ $_.Name + '=' + $_.Value }}) -join ' ')")
-}
-
-fn features_added(m: Machine, lab: Lab) -> Result[bool, string] {
-    let want = instance(#{ "features": s("SQLENGINE,FULLTEXT") })
+fn features_added(m: Machine) -> Result[bool, string] {
     expect("full-text search before", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "0")?
-    status_is("features, check with FULLTEXT added", m.check_resource("mssql.instance", want)?, "not_configured")?
-    converge(m, "features with FULLTEXT added", want)?
-    expect("full-text search after", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "1")
+    // Everything else is as wanted, so only the features differ.
+    converge(m, "the engine alone", instance(#{}))?
+    let want = instance(#{ "features": s("SQLENGINE,FULLTEXT,REPLICATION,DQ,ADVANCEDANALYTICS") })
+    status_is("check with features added", m.check_resource("mssql.instance", want)?, "not_configured")?
+    converge(m, "features added", want)?
+    expect("full-text search after", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "1")?
+    expect("replication after", sql(m, "DECLARE @i int; EXEC @i = sys.sp_MS_replication_installed; SELECT @i")?, "1")?
+    // Fewer features than the instance has are not a difference.
+    status_is("check with the engine alone", m.check_resource("mssql.instance", instance(#{}))?, "already_configured")
 }
 
 fn run(lab: Lab) -> Result[bool, string] {
@@ -152,23 +150,16 @@ fn run(lab: Lab) -> Result[bool, string] {
         "Dismount-DiskImage -ImagePath C:\\media\\sql.iso | Out-Null")?
     lab.log("installing the engine alone")
     converge(m, "install", instance(#{}))?
-    lab.log(feature_state(m)?)
 
     // Every part is tried, so one failure does not hide the others.
     let bad = []
     lab.log("a restart that failed is done by the next run")
     if let Err(e) = failed_restart(m) { bad.push(e) }
     lab.log("features added later are installed")
-    if let Err(e) = features_added(m, lab) { bad.push(e) }
+    if let Err(e) = features_added(m) { bad.push(e) }
 
     lab.log("a missing sqlcmd is installed")
     if let Err(e) = tools_added(m) { bad.push(e) }
-
-    // How setup records its other engine features.
-    lab.log("installing the other engine features with setup")
-    let raw = m.powershell("(Start-Process C:\\sqlsetup\\SETUP.EXE -ArgumentList '/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /UPDATEENABLED=False /INSTANCENAME=MSSQLSERVER /FEATURES=SQL,POLYBASE,ADVANCEDANALYTICS' -Wait -PassThru).ExitCode")?
-    lab.log("setup exit " + raw.stdout.trim() + " " + raw.stderr.trim())
-    lab.log(feature_state(m)?)
     if !bad.is_empty() { return Err(bad.join("; ")) }
     Ok(true)
 }

@@ -157,6 +157,41 @@ fn win_split_components(params: Value) -> Result[List[List[string]], string] {
     Ok([have, missing])
 }
 
+// The name setup records an engine sub-feature under, in the instance's
+// ConfigurationState key. "" for one that is not compared: SQLENGINE, which
+// is the component itself; SQL, whose parts depend on the version and the
+// edition; and codes whose recorded name is not known.
+fn recorded_name(feature: string) -> string {
+    let names = #{
+        "REPLICATION": "SQL_Replication_Core_Inst", "FULLTEXT": "SQL_FullText_Adv", "DQ": "SQL_DQ_Full",
+        "POLYBASE": "SQL_Polybase_Core_Inst", "ADVANCEDANALYTICS": "AdvancedAnalytics"
+    }
+    names.get(feature).unwrap_or("")
+}
+
+// The engine sub-features that an installed engine lacks. Empty with a
+// config_file, which decides the features in place of the param, and when
+// the instance has no such record.
+fn win_missing_features(params: Value) -> Result[List[string], string] {
+    let id = common::win_instance_id(instance_name(params)?)?
+    if id == "" || common::param_str(params, "config_file", "") != "" { return Ok([]) }
+    let key = "HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + id + "\\ConfigurationState"
+    if registry::read(key, "SQL_Engine_Core_Inst")?.is_none() { return Ok([]) }
+    let out = []
+    for f in feature_list(params)? {
+        let name = recorded_name(f)
+        if name == "" { continue }
+        match registry::read(key, name)? {
+            None => out.push(f),
+            // Setup does not add a feature again that it has recorded.
+            Some(v) => if v.as_int().unwrap_or(1) != 1 {
+                log::warn("SQL Server setup recorded " + f + " as not completely installed (" + key + "\\" + name + "); repair the instance with setup")
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn win_server_key(inst: string) -> Result[string, string] {
     Ok("HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + common::win_instance_id(inst)? + "\\MSSQLServer")
 }
@@ -310,6 +345,7 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
     if have.is_empty() { return Ok(CheckResult::NotConfigured) }
     if want_sql_auth(params)? && common::param_str(params, "sa_password", "") == "" { return Err("security_mode = :sql requires an 'sa_password'") }
     let drift = split[1].map(|c| "features:" + c)
+    for f in win_missing_features(params)? { drift.push("features:" + f) }
     if have.contains("SQL") {
         if common::param_bool(params, "install_tools", true) && !tools_installed() { drift.push("install_tools") }
         for r in win_reg_drift(params)? { drift.push(r[0]) }
@@ -350,13 +386,13 @@ fn ini_value(key: string, v: string) -> Result[string, string] {
 // removed after setup runs.
 //
 // `features` is what to install: the whole list for a new instance, or only
-// the features of the components still missing from an existing one. The
-// engine options go in only when the engine is being installed, the
+// the features still missing from an existing one. The engine options go in
+// only when the engine is being installed (not for a sub-feature alone), the
 // Analysis Services ones only with AS (an AS-only setup rejects nothing, but
 // has no use for SQLSYSADMINACCOUNTS).
 fn win_config_ini(params: Value, features: List[string]) -> Result[string, string] {
     let inst = instance_name(params)?
-    let engine = features.any(|f| component_of(f) == "SQL")
+    let engine = features.any(|f| component_of(f) == "SQL") && !win_has(inst, "SQL")?
     let olap = features.any(|f| component_of(f) == "OLAP")
     let lines = [
         "[OPTIONS]",
@@ -492,12 +528,13 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
     let split = win_split_components(params)?
     let wanted = components(params)?
     let engine = wanted.contains("SQL")
-    if !split[1].is_empty() {
+    let added = win_missing_features(params)?
+    if !split[1].is_empty() || !added.is_empty() {
         // A new instance gets every feature; an existing one only the
-        // features of its missing components (shared features were
-        // installed with it).
+        // features of its missing components and the engine sub-features it
+        // lacks (shared features were installed with it).
         let all = feature_list(params)?
-        let features = if split[0].is_empty() { all } else { all.filter(|f| split[1].contains(component_of(f))) }
+        let features = if split[0].is_empty() { all } else { all.filter(|f| split[1].contains(component_of(f)) || added.contains(f)) }
         if !split[0].is_empty() && common::param_str(params, "config_file", "") != "" {
             return Err("instance " + inst + " lacks " + split[1].map(|c| component_label(c)).join(" and ") +
                 ", but config_file replaces the generated setup options, so config-weave cannot add only those features; add them to the instance yourself")
