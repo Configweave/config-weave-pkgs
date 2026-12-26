@@ -201,6 +201,10 @@ fn run_exec(params: Value, batch: string) -> Result[unit, string] {
     Ok(())
 }
 
+fn db_exists(params: Value, db: string) -> Result[bool, string] {
+    Ok(run_scalar(params, "SELECT CASE WHEN DB_ID(" + tsql_lit(db) + ") IS NULL THEN '0' ELSE '1' END;")? == "1")
+}
+
 // Compares an object's properties server-side. `from_where` selects at most
 // one row; each check is [name, condition]. Returns None when there is no row,
 // otherwise the names of the checks whose condition is not true (a NULL

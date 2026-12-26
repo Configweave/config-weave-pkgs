@@ -1739,6 +1739,17 @@ resource that creates something takes `ensure = :absent`.
   and compatibility level.
 - `database_user`: login mapping (repairs orphaned users), default schema and
   roles.
+- `server_role`, `database_role`: a user-defined role with its owner and
+  members. Members that are not listed stay. `ensure = :absent` takes the
+  members out and drops the role.
+- `permission`: `GRANT`, `GRANT ... WITH GRANT OPTION` or `DENY` for a login,
+  user or role on the server, a database, a schema or an object, chosen with
+  `scope`. It compares the entry on that securable itself, not rights from a
+  role or a wider scope. `ensure = :absent` revokes a grant and a deny alike,
+  whoever made them. A grant option that the principal used is taken away only
+  with `cascade = true`, because SQL Server revokes what it granted too.
+  Permissions on single columns are not compared, but SQL Server drops them
+  when the same permission is granted on the whole table.
 - `database_cdc`, `cdc_table`: Change Data Capture at the database and table
   level.
 - `tcp`: the TCP/IP protocol and static port (registry on Windows,
@@ -1812,8 +1823,8 @@ are not compared on an existing instance. With `config_file` no engine
 sub-feature is compared. Database Mail cannot read back an
 SMTP password, so bump `password_revision` to push a new one.
 
-Tests: seven container tests (`config_converges`, `reconcile`, `replication`,
-`replication_absent`, `availability_group`, `server_certificate`,
+Tests: eight container tests (`config_converges`, `reconcile`, `permissions`,
+`replication`, `replication_absent`, `availability_group`, `server_certificate`,
 `server_certificate_go_sqlcmd`) run against the official 2022 image, and two
 (`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
 and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing
