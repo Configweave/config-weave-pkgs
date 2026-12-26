@@ -1345,7 +1345,9 @@ Domain controllers and domain membership:
   same name. `ensure = :absent` only demotes a DC of `domain_name`.
 - `domain_member`: joins (FQDN or NetBIOS name), renames to `new_name`,
   moves the computer account into `ou_path`, and leaves with
-  `ensure = :absent`.
+  `ensure = :absent`. SYSTEM and domain accounts read the computer's OU as
+  themselves. A local administrator cannot read the directory, so with
+  `ou_path` it needs `credential_user` on every run, not only to join.
 - `workgroup_member`: puts the machine in a workgroup, leaving its domain if
   it has one.
 - `membership` gatherer: domain or workgroup, role, NetBIOS name, and the
