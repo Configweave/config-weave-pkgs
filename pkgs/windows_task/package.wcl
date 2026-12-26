@@ -99,7 +99,7 @@ package "windows_task" {
     description = "Triggers, actions, accounts, conditions and settings of a task converge, and a task is removed"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
     verify = "tests/task_verify.ws"
 
     step "minimal" {
@@ -243,6 +243,38 @@ package "windows_task" {
       }
     }
 
+    step "last_day" {
+      description = "Remove the first day and keep only the last day of each month"
+      resource = "task"
+      properties {
+        name = "lastday"
+        folder = "\\cwseed"
+        triggers = [{ type: "monthly", at: "03:00", days: ["last"] }]
+      }
+    }
+
+    step "last_week" {
+      description = "Remove the first Monday and keep only the last Monday of each month"
+      resource = "task"
+      properties {
+        name = "lastweek"
+        folder = "\\cwseed"
+        triggers = [{ type: "monthly", at: "03:00", weekdays: ["monday"], weeks: ["last"] }]
+      }
+    }
+
+    step "disable_restart" {
+      description = "Clear the retry interval when turning off restarts"
+      resource = "task"
+      properties { name = "restart" folder = "\\cwseed" user = "SYSTEM" restart_count = 0 }
+    }
+
+    step "keep_system" {
+      description = "Change the description without specifying the SYSTEM account"
+      resource = "task"
+      properties { name = "keepsystem" folder = "\\cwseed" description = "changed" }
+    }
+
     step "toggle" {
       description = "Disable a seeded task that has a stored password, without the password"
       resource = "task"
@@ -282,6 +314,13 @@ package "windows_task" {
       properties { name = "wrong" user = "cwtask" actions = [{ path: "cmd.exe" }] }
     }
 
+    step "sid_without_password_refused" {
+      description = "A SID lacks the trailing dollar sign required for passwordless gMSA registration"
+      resource = "task"
+      expect = "error"
+      properties { name = "wrong" user = "S-1-5-21-1-2-3-1001" logon_type = :password actions = [{ path: "cmd.exe" }] }
+    }
+
     step "no_actions_refused" {
       description = "A new task needs actions"
       resource = "task"
@@ -301,7 +340,7 @@ package "windows_task" {
     description = "Task folders are created with their parents and removed, and a folder in use is kept"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('H4sIAAAAAAAC/7VXe3PbNhL/n59ix1VL6WqylGz5GqXpVPWj1dSOPKZaT6bqNAgJSWgoQAeCVjRX32e/XQCkpMa6pNep43hIYrGP374/gZTzvASz4GB4aUpQM1gLmat1+ath5dsY7iqJX2XGYaY0cJYtLGUctC61VnqYGaHkreYzrjlRvYAwNWoVBq1caHo7H0yzNRCzMPj5QYn8l/ZLvo5Ghi/B/p1sVhwuhOaZUXoD0ZXSyIeud4JPYEKq4WVgWaYqiSqutTCcVEb+qjKrysAChQefgchYVpQxf+euwxdzzaSB8B9p1I360Ukv6p/2B+3xqNM+H3VuQvgdxpWJXlZFEaCo9ULF2TKHryRb8q+dHIeNl43PzIAmRAS+KE8Zm3cm+Hk0jq9EwX8ZDO7p4rAoJvydaR+RJlPP+ugYjr7BZ7YU8DW8PtpiM/30P13i8/rotX4tjzpBMKukxRaGTni7RcKOobViZblWOu/AvwPAn1bJs0oT8udKPnBtJipK7afUaCHn2xsQDcvbgglJmnmgLQsxg/Z33ETXKmPFjyXXEL1EYWBFQrTjaUjRRmmKDcoyQlYctcAgOnj1thZda/loBfKi5HhxJx4+8n4HGTwGHhIIs7UNLAjvH5C0318nOu+Gu+daGWa4oxgXuaNCkgAZ6gdhI5bkj9/8hgEI0bla+sc0W/C8KnicOsLmRoy2S6Rod4KWVsogh+YIUbxSRc51O5yGnQBzxqZMuzUDIUmfEhMuPKYnvlyZjXucYQSGhKTBBKhhsbzjc2RguOfZmqH/JRIjDJAxg5wb6vc1OJq2ZkdE+Uiq8/yQnl6p3ZijsoDSLMUxNJGnFWbUEp+YnldLjIMSn7MFk3M6rkpLXEcbPhZqrmQTp3sKIOYTdF076bhDRod57KKs9GZvT+NbZhZE4nWoPw9rReis0aoJaq8cQftZrSkp4qLQI+fMjO/4XJSGa1Lrgs+EFKRKk3Zoz9lhI2u/YHBiJcm1mJkBMKmwemhocMN8nM/pfl1QmMyhEEthYlvoUPwKcoVVB28CCUZmAo1baaGwqmyO7RurzAKLMV22r1nGyxL5lOYYSkUVawPLqjTIj23igJwJLgJCq1loqzJaTaUSX/Ap9E5aMVS03co97rlHRTPCYiRnKh464VjZbdQcpLvgZabFyobTCyejpsV6gbVjXsa33iwkOH3v8PIdZjxdn4glvyaQiM/tpH/zPqNLyd4ULsJnDGuLIzAupiYO9Saoet44E6eGafMteiJnmpQIe0nSjZJelJxMktNB0h8kZ2HwCOH1+Hx4Denl3U+j88vQ+Rr6Lq0ol2woe3A7pJYtwGhZjYLCRLsY3LaHz59f4f/n3w47zXP6yj3f0fO2U511sDhgAmAIlBgJA+xPzNh2ZMMEJZbUk4+psNSRVq54USAiez6n287l96OXF+P7dJpukMXypDfFnuRj4IsMNF8eDIMPeqXbS2q/HID9ywb2C16wjbt2kiRp+Be8lUTksO4kORkkCf5ab6Wv0snlzdZNiKBR83mBGDI3TKwFVhOGQGJ9zqHpj7a/K1lsQLq5SMEbDrkobXTtgeoYInDvQ+jEHuhN0CV1LqkpLLGFLlCW1WjBaMzigJ1ZM1AZho8bqN7wUuR23kHu/6pw9kLxBStJUb6f3PQ1Z5snlXrSrwcgP/2TkHviG7KnHM9ecUb14TR51m88zjZ4YAnwpFt/xuFyLK9RazzfHreMrvhTfvyjrWvO3/5lY/t/k7H3qBwe9Oqv9P4/MSCCjwBhDwWN4YBKfzwIO5l85+6OJPa8B1b4NE6eqK6e8ty2rBdw8iHfvOV8VdoSE8L+/Lt/5hPliXSda1WtBm7Upr2DuS/HtufNOTU9X/HybZvZ08HSP43LFhOyEnuQzMSKFfF3dGWU2xVmZ2EIn++TXVO/t0sLuh2nK6e2+3tKyruRE7X3AwWq4+vNfqHZ3SykgkLhcKKpEOy7uB5gd5YFD2e4PW1qzoF5F+Ot9ZbbqP7+h+ubwTQdX03uh3eXUxxmZ2J+z9kDn+6ufmFAA1REg0h7ggEQ2QmMmHQ6+6O7W+X82kbnOF794fhWqxVuJs12t2Xmx/16Cp3W+kc/saLC712cSw+M88TcmtcLbcxgPbQhI2npWS9wUdl2S/S8euC0t+1HCd5BZiu84aMkknByliTQ7f0zTvDfs2cH4/T/ttFJ3bWwmeF3xwlL1qEC0fbDJaVCuyXQiwkGpYCoMHCWQERZ4TxFWxwqYgdCsuoDyxtx+fxzu8NRhkdpgekJ0Y3AKQIXLiWxCfYRjcedYPiTIuxas9BqjT2z3uXJMmyruR1zfQWzgzMNwW4cB7cVwQLfXGdciDzn0jJofPjUMuOXqVBIapwfUwKaQve9E+GrLzxR5v4LGSM4KjIRAAA='))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
     verify = "tests/folder_verify.ws"
 
     step "create" {

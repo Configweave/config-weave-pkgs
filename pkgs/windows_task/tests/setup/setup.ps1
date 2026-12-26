@@ -58,6 +58,32 @@ Seed $seed 'same' 'C:\WINDOWS\System32\cmd.exe' '/c rem' {
 # toggle: a task with a stored password that only needs to be disabled
 Seed $seed 'toggle' 'cmd.exe' '/c rem' $null 'cwtask' 'Wv-Pa55w0rd1' 1
 
+# Each monthly task has one extra occurrence beside the requested last one.
+Seed $seed 'lastday' 'cmd.exe' '/c rem' {
+    param($d)
+    $t = $d.Triggers.Create(4)
+    $t.StartBoundary = '2000-01-01T03:00:00'
+    $t.MonthsOfYear = 4095
+    $t.DaysOfMonth = 1
+    $t.RunOnLastDayOfMonth = $true
+} 'SYSTEM' $null 5
+Seed $seed 'lastweek' 'cmd.exe' '/c rem' {
+    param($d)
+    $t = $d.Triggers.Create(5)
+    $t.StartBoundary = '2000-01-01T03:00:00'
+    $t.MonthsOfYear = 4095
+    $t.DaysOfWeek = 2
+    $t.WeeksOfMonth = 1
+    $t.RunOnLastWeekOfMonth = $true
+} 'SYSTEM' $null 5
+
+Seed $seed 'restart' 'cmd.exe' '/c rem' {
+    param($d)
+    $d.Settings.RestartInterval = 'PT10M'
+    $d.Settings.RestartCount = 3
+} 'SYSTEM' $null 5
+Seed $seed 'keepsystem' "$dir\who.cmd" 'keepsystem' $null 'SYSTEM' $null 5
+
 # group: runs for a group, and gets another description
 Seed $seed 'group' 'cmd.exe' '/c rem' { param($d) $d.Principal.GroupId = 'S-1-5-32-545'; $d.Principal.LogonType = 4 } $null $null 4
 
