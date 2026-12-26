@@ -72,6 +72,9 @@ fn assertions() -> Result[unit, string] {
     expect("cw_staff schema permissions", db_entries("cw_staff", "p.class = 3")?, "INSERT=D")?
 
     expect("cw_keep on t1", object_entries("cw_keep", "dbo.t1")?, "DELETE=G,INSERT=G,SELECT=D")?
+    // SQL Server drops the column entries of the permission that is granted on
+    // the whole table, and keeps those of other permissions.
+    expect("cw_column on t1", object_entries("cw_column", "dbo.t1")?, "SELECT=G,UPDATE=D")?
     expect("cw_boss keeps the used grant option on t2", object_entries("cw_boss", "dbo.t2")?, "SELECT=W")?
     expect("cw_staff keeps its grant on t2", object_entries("cw_staff", "dbo.t2")?, "SELECT=G")?
     expect("cw_boss on t3", object_entries("cw_boss", "dbo.t3")?, "SELECT=G")?

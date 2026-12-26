@@ -1150,6 +1150,7 @@ CREATE USER cw_boss WITHOUT LOGIN;
 CREATE USER cw_boss2 WITHOUT LOGIN;
 CREATE USER cw_staff WITHOUT LOGIN;
 CREATE USER cw_multi WITHOUT LOGIN;
+CREATE USER cw_column WITHOUT LOGIN;
 CREATE ROLE cw_old_role AUTHORIZATION cw_keep;
 ALTER ROLE cw_old_role ADD MEMBER cw_keep;
 CREATE ROLE cw_drop_role;
@@ -1170,6 +1171,8 @@ CREATE TABLE dbo.[o'dd]]name] (id int NOT NULL PRIMARY KEY);
 GO
 CREATE PROCEDURE sales.close_day AS SELECT 1;
 GO
+DENY SELECT ON dbo.t1 (secret) TO cw_column;
+DENY UPDATE ON dbo.t1 (secret) TO cw_column;
 GRANT SELECT, UPDATE ON dbo.t1 TO cw_keep;
 DENY INSERT ON dbo.t1 TO cw_keep;
 GRANT DELETE ON dbo.t1 TO cw_keep WITH GRANT OPTION;
@@ -1328,6 +1331,12 @@ SETUP
       description = "Revoke a seeded grant"
       resource = "permission"
       properties { database = "cw_perm" principal = "cw_keep" scope = :object object = "t1" permissions = "UPDATE" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "column_entries" {
+      description = "Grant a permission on a table where the user has entries on one column"
+      resource = "permission"
+      properties { database = "cw_perm" principal = "cw_column" scope = :object object = "t1" permissions = "SELECT" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
     }
 
     step "grant_option_used" {
