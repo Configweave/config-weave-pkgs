@@ -188,7 +188,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     refused(m, key(), "no space for one more", volume("cwmore", ""), "no room")?
 
     // --- absent -------------------------------------------------------------------------------
-    refused(m, key(), "remove, not allowed", gone("cwbtr", false), "allow_reformat")?
+    refused(m, key(), "remove, not allowed", gone("cwxfs", false), "allow_reformat")?
     refused(m, key(), "remove a mounted volume", gone("cwbtr", true), "mounted at /mnt/cw3")?
     sh(m, "umount /mnt/cw3")?
     for n in ["cwbtr", "cwxfs", "cwrest", "my-data"] { converge(m, key(), "remove " + n, gone(n, true))? }

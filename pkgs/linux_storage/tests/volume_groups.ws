@@ -120,6 +120,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     expect_devices(m, "cwvg", [p1])?
     sh(m, "ln -s " + p1 + " /dev/cw-link")?
     already(m, key(), "the same device by two names", group("cwvg", ["/dev/cw-link", p1], false))?
+    sh(m, "rm /dev/cw-link")?
     converge(m, key(), "add two devices", group("cwvg", [p1, p2, d2], false))?
     expect_devices(m, "cwvg", [p1, p2, d2])?
     already(m, key(), "a device that is not listed stays", group("cwvg", [p1], false))?
