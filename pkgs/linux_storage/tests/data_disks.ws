@@ -175,6 +175,8 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     converge(m, fsys(), "xfs label", Value::Map(#{ "device": s(p1), "file_system": s("xfs"), "label": s("cwxfs2") }))?
     sh(m, "mount " + p1 + " /mnt/cw1 && echo keep > /mnt/cw1/file")?
     converge(m, fsys(), "xfs label, mounted", Value::Map(#{ "device": s(p1), "file_system": s("xfs"), "label": s("cwxfs3") }))?
+    let r = m.apply_resource(fsys(), Value::Map(#{ "device": s(p1), "file_system": s("xfs"), "label": s("cw xfs") }))?
+    if r.status != "error" || !r.message.contains("with a space") { return Err(vm + ", xfs label with a space, mounted: expected an error, got " + r.status + " (" + r.message + ")") }
     expect(m, "xfs", fs_of(p1), "xfs\ncwxfs3")?
     converge(m, part(), "another size", Value::Map(#{ "disk": s(d1), "number": Value::Int(2), "size": s("256MiB"), "allow_reformat": yes() }))?
     expect_part(m, p2, "gpt 1025 256 " + linux)?

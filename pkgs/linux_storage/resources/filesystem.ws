@@ -125,7 +125,9 @@ fn set_label(w: Want, p: Plan) -> Result[unit, string] {
     } else if at == "" {
         "xfs_admin -L " + label + " " + dev
     } else {
-        "xfs_io -c " + common::q("label -s \"" + w.label + "\"") + " " + common::q(at)
+        // xfs_io splits its command at every space and knows no quotes.
+        if w.label.contains(" ") { return Err("a label with a space cannot be set on a mounted xfs file system; " + w.device + " is mounted at " + at) }
+        "xfs_io -c " + common::q("label -s " + w.label) + " " + common::q(at)
     }
     common::run("setting the label of " + w.device, cmd)
 }

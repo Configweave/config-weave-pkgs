@@ -52,7 +52,7 @@ package "linux_storage" {
   }
 
   resource "filesystem" {
-    description = "Ensure a block device holds a file system. A blank device is formatted, and a label that differs is changed in place, also while the file system is mounted (not vfat). A device that holds something else is an error unless allow_reformat = true, and always while it is in use or is a disk with partitions. Mounting is the work of linux_system.fstab_mount"
+    description = "Ensure a block device holds a file system. A blank device is formatted, and a label that differs is changed in place, also while the file system is mounted (not on vfat, and on xfs not to a label with a space). A device that holds something else is an error unless allow_reformat = true, and always while it is in use or is a disk with partitions. Mounting is the work of linux_system.fstab_mount"
     script = "resources/filesystem.ws"
     concurrency = "exclusive"
     lock = "linux_storage"

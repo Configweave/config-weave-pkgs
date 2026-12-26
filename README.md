@@ -545,8 +545,9 @@ step "data-mount" {
   changed in place. Another `size` means making the partition again: it is
   not grown or shrunk with its data.
 - `filesystem` — `:ext4`, `:xfs`, `:btrfs` or `:vfat` on `device`. `label` is
-  changed in place, also while mounted (not vfat). `mkfs_options` count only
-  when the device is formatted. `:absent` wipes every signature.
+  changed in place, also while mounted (not on vfat, and on xfs not to a
+  label with a space). `mkfs_options` count only when the device is
+  formatted. `:absent` wipes every signature.
 - `swap_file` — a file of `size` at `path`, owned by root with mode 0600 and
   active. Another `size` turns it off and makes it again. It writes no fstab
   entry: add `linux_system.fstab_mount` with `spec` = the path,
