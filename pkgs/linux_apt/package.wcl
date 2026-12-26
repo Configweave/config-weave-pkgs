@@ -254,6 +254,130 @@ SETUP
     }
   }
 
+  // Provided names against a local file repository. A container of its own,
+  // with that repository as the only source, so no index offers awk and
+  // nothing is downloaded.
+  test "provided_names" {
+    description = "package accepts a name that an installed package provides, and still prefers a real package of that name"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+d=/srv/cw-provides
+rm -rf "$d" && mkdir -p "$d"
+mk() {
+  b=$(mktemp -d) && mkdir -p "$b/DEBIAN"
+  { printf 'Package: %s\nVersion: 1.0\nArchitecture: all\nMaintainer: cw <cw@config-weave.invalid>\n' "$1"; [ -z "$2" ] || echo "Provides: $2"; echo 'Description: config-weave test package'; } > "$b/DEBIAN/control"
+  dpkg-deb -Zgzip --build "$b" "$d/$1.deb" >/dev/null && rm -rf "$b"
+}
+mk cw-solo-impl 'cw-other, cw-solo (= 3.0)'
+mk cw-real ''; mk cw-alt cw-real
+mk cw-mta-a cw-mta; mk cw-mta-b cw-mta
+cd "$d" && for f in *.deb; do dpkg-deb -f "$f"; printf 'Filename: ./%s\nSize: %s\nSHA256: %s\n\n' "$f" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"; done > Packages
+rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*
+echo "deb [trusted=yes] file:$d ./" > /etc/apt/sources.list.d/cw-provides.list
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cw-alt cw-mta-a >/dev/null
+SETUP
+    verify = "tests/apt_provides_verify.ws"
+
+    step "awk" {
+      description = "awk is only a provided name, and Debian's mawk provides it"
+      resource = "package"
+      expect = "already_configured"
+      properties { name = "awk" }
+    }
+
+    step "one_of_two" {
+      description = "One installed provider is enough where apt could not choose between two"
+      resource = "package"
+      expect = "already_configured"
+      properties { name = "cw-mta" }
+    }
+
+    step "single_provider" {
+      description = "apt installs the only provider of a name, and the versioned Provides entry then counts"
+      resource = "package"
+      properties { name = "cw-solo" }
+    }
+
+    step "real_package" {
+      description = "A name that is also a real package in the index is installed, although cw-alt provides it"
+      resource = "package"
+      properties { name = "cw-real" }
+    }
+
+    step "absent_exact" {
+      description = "absent means the package of that name: a provider is left alone"
+      resource = "package"
+      expect = "already_configured"
+      properties { name = "cw-mta" ensure = :absent }
+    }
+
+    step "version_of_provided" {
+      description = "A version pins a real package, never a provided name"
+      resource = "package"
+      expect = "error"
+      properties { name = "cw-mta" version = "1.0" }
+    }
+  }
+
+  // apt prints the name of a native package without its architecture, and
+  // dpkg records an architecture-independent package as "all". The host is
+  // amd64.
+  test "architecture_names" {
+    description = "package and hold converge on names that carry the native architecture"
+    image = "debian:12"
+    setup = "apt-mark hold gzip sed >/dev/null"
+    verify = "tests/apt_architecture_verify.ws"
+
+    step "hold" {
+      description = "Hold bash:amd64, which apt-mark lists as bash"
+      resource = "hold"
+      properties { name = "bash:amd64" }
+    }
+
+    step "unhold" {
+      description = "Release the hold on gzip:amd64, which apt-mark lists as gzip"
+      resource = "hold"
+      properties { name = "gzip:amd64" ensure = :absent }
+    }
+
+    step "foreign" {
+      description = "The hold on the native sed is not a hold on sed:i386"
+      resource = "hold"
+      expect = "already_configured"
+      properties { name = "sed:i386" ensure = :absent }
+    }
+
+    step "native" {
+      description = "bash:amd64 is installed"
+      resource = "package"
+      expect = "already_configured"
+      properties { name = "bash:amd64" }
+    }
+
+    step "independent" {
+      description = "adduser is Architecture: all, which apt installs as adduser:amd64 too"
+      resource = "package"
+      expect = "already_configured"
+      properties { name = "adduser:amd64" }
+    }
+
+    step "remove" {
+      description = "Remove tzdata, also Architecture: all, by its native name"
+      resource = "package"
+      properties { name = "tzdata:amd64" ensure = :absent }
+    }
+
+    step "foreign_absent" {
+      description = "bash:i386 is not installed, whatever the native bash is"
+      resource = "package"
+      expect = "already_configured"
+      properties { name = "bash:i386" ensure = :absent }
+    }
+  }
+
   // The absent and switch steps converge on files seeded during setup (run 1
   // checks every step before any apply).
   test "repositories_converge" {
