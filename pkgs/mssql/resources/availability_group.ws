@@ -25,6 +25,7 @@ fn enable_hadr(params: Value) -> Result[unit, string] {
         // What Enable-SqlAlwaysOn sets, without needing the SqlServer module.
         let id = common::win_instance_id(inst)?
         if id == "" { return Err("SQL Server instance '" + inst + "' is not installed") }
+        common::restart_wanted(common::win_service_name(inst))?
         registry::write("HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + id + "\\MSSQLServer\\HADR", "HADR_Enabled", Value::Int(1), "dword")?
         common::win_restart_engine(inst)?
     } else {
@@ -34,6 +35,13 @@ fn enable_hadr(params: Value) -> Result[unit, string] {
         if !r.success { return Err(common::cmd_error("systemctl restart mssql-server", r)) }
     }
     common::wait_for_engine(params, 180)
+}
+
+// The services that a restart of the engine left stopped (see
+// common::dependents_left), on this machine only.
+fn dependents_left(params: Value) -> Result[List[string], string] {
+    if !common::connects_locally(common::param_str(params, "server", "")) { return Ok([]) }
+    common::dependents_left(common::win_service_name(common::param_str(params, "instance", "")))
 }
 
 fn endpoint_url(params: Value) -> Result[string, string] {
@@ -77,10 +85,13 @@ fn check(params: Value) -> Result[CheckResult, string] {
         return Ok(CheckResult::AlreadyConfigured)
     }
     if !common::want_present(params)? { return Ok(CheckResult::NotConfigured) }
-    if d.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
     // CLUSTER_TYPE is fixed when the group is created.
     if d.contains("cluster_type") {
         return Err("availability group '" + name + "' has a different cluster type; it can only change by dropping and recreating the group")
+    }
+    if d.is_empty() {
+        if dependents_left(params)?.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
+        return Ok(CheckResult::NotConfigured)
     }
     log::info("availability group '" + name + "' differs in: " + d.join(", "))
     Ok(CheckResult::NotConfigured)
@@ -102,6 +113,8 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         log::info("enabling Always On HADR (restarts the SQL Server service)")
         enable_hadr(params)?
         if !hadr_enabled(params)? { return Err("HADR is still disabled after enabling it and restarting SQL Server") }
+    } else if !dependents_left(params)?.is_empty() {
+        common::restart_done(common::win_service_name(common::param_str(params, "instance", "")))?
     }
 
     let port = str(common::param_int(params, "endpoint_port", 5022))
