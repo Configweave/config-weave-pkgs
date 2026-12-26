@@ -66,10 +66,10 @@ package "linux_network" {
 
   // nftables names (table, chain) are identifiers: a letter or '_' first,
   // then letters, digits, '_', '-' and '.'; nft itself rejects a name that
-  // is one of its keywords (fwd, counter, ...). Nothing here persists the
-  // ruleset; it lives in the kernel until saved to /etc/nftables.conf.
+  // is one of its keywords (fwd, counter, ...). These three resources change
+  // only the ruleset in the kernel; nftables_saved makes it last.
   resource "nftables_table" {
-    description = "Ensure an nftables table exists or is absent in the running ruleset"
+    description = "Ensure an nftables table exists or is absent in the running ruleset. The change is lost at a reboot unless an nftables_saved step follows"
     script = "resources/nftables_table.ws"
     concurrency = "global"
     param "family" {
@@ -96,7 +96,7 @@ package "linux_network" {
   }
 
   resource "nftables_chain" {
-    description = "Ensure an nftables chain exists with the given shape, or is absent, in the running ruleset. A base chain is compared on type, hook, priority and (when set) policy, read from nft -j. A policy change is made in place; a different type, hook or priority, or turning a regular chain into a base chain or back, deletes and recreates the chain, which drops its rules, so nftables_rule steps for the chain should require this step to add them back. Removal flushes the chain first; a chain another rule still jumps to cannot be removed"
+    description = "Ensure an nftables chain exists with the given shape, or is absent, in the running ruleset. The change is lost at a reboot unless an nftables_saved step follows. A base chain is compared on type, hook, priority and (when set) policy, read from nft -j. A policy change is made in place; a different type, hook or priority, or turning a regular chain into a base chain or back, deletes and recreates the chain, which drops its rules, so nftables_rule steps for the chain should require this step to add them back. Removal flushes the chain first; a chain another rule still jumps to cannot be removed"
     script = "resources/nftables_chain.ws"
     concurrency = "global"
     param "family" {
@@ -150,7 +150,7 @@ package "linux_network" {
   }
 
   resource "nftables_rule" {
-    description = "Ensure an nftables rule is present in or absent from a chain in the running ruleset. Rules are compared as text against nft -a list chain, ignoring whitespace and the state of stateful statements (counter packets/bytes, quota used), so write the rule as nft prints it back. When nft stores an added rule in another form (tcp dport ssh becomes tcp dport 22, limit gains burst 5 packets), apply takes it out again and fails, naming the form to use. :absent deletes every copy of the rule. A missing chain or table means the rule is absent"
+    description = "Ensure an nftables rule is present in or absent from a chain in the running ruleset. The change is lost at a reboot unless an nftables_saved step follows. Rules are compared as text against nft -a list chain, ignoring whitespace and the state of stateful statements (counter packets/bytes, quota used), so write the rule as nft prints it back. When nft stores an added rule in another form (tcp dport ssh becomes tcp dport 22, limit gains burst 5 packets), apply takes it out again and fails, naming the form to use. :absent deletes every copy of the rule. A missing chain or table means the rule is absent"
     script = "resources/nftables_rule.ws"
     concurrency = "global"
     param "family" {
@@ -175,6 +175,20 @@ package "linux_network" {
 
       symbol "present" { description = "Add the rule to the end of the chain" }
       symbol "absent"  { description = "Delete every copy of the rule from the chain" }
+    }
+  }
+
+  resource "nftables_saved" {
+    description = "Ensure the running nftables ruleset comes back after a reboot: it is saved to the file that nftables.service loads (/etc/nftables.conf on Debian, Ubuntu and Arch, /etc/sysconfig/nftables.conf on Fedora and RHEL; read from the unit) and the service is enabled. Use one step per play and let it require every nftables_table, nftables_chain and nftables_rule step, so that it saves their result. The whole ruleset is saved, with the tables of other programs, and it replaces what the file held, so rules that are only in the file are lost; do not use it on a host where firewalld, ufw or Docker manages rules. Counter and quota values are not saved. Set elements are, so a set that packets fill makes the step save again when it changed. The service is enabled but not started, and the running rules are not touched. Needs systemd"
+    script = "resources/nftables_saved.ws"
+    concurrency = "global"
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Save the running ruleset and enable nftables.service" }
+      symbol "absent"  { description = "Disable nftables.service, so that no rules are loaded at boot. The saved file and the running rules stay" }
     }
   }
 
@@ -331,6 +345,13 @@ package "linux_network" {
       expect = "error"
       properties { table = "cwtest" name = "nopolicy" policy = :drop }
     }
+  }
+
+  // A test cannot reboot its guest, so this is a scenario.
+  scenario "nftables_reboot" {
+    description = "nftables_saved brings the ruleset back after a reboot on Ubuntu and Fedora, finds a rule that is not saved yet, refuses a masked service, and with ensure = :absent no rules are loaded at boot"
+    lab = "tests/nft-lab"
+    script = "tests/nftables_reboot.ws"
   }
 
   // ufw only needs an iptables backend, and the container kernel has the
