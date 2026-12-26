@@ -112,14 +112,26 @@ package "linux_system" {
   }
 
   test "cron_job_missing" {
-    description = "A cron.d directory alone cannot run jobs"
+    description = "Without cron, removal still works and applying a new job fails"
     image = "debian:12"
     setup = <<'SH'
 mkdir -p /etc/cron.d
+touch /etc/cron.d/cw-stale
 for daemon in cron crond; do
   if file=$(command -v "$daemon"); then mv "$file" "$file.disabled" || exit 1; fi
 done
 SH
+    step "remove" {
+      description = "Remove a stale job after cron has been uninstalled"
+      resource = "cron_job"
+      properties { name = "cw-stale" ensure = :absent }
+    }
+    step "absent" {
+      description = "A missing job needs no action without cron"
+      resource = "cron_job"
+      expect = "already_configured"
+      properties { name = "cw-gone" ensure = :absent }
+    }
     step "missing" {
       description = "Require an installed daemon"
       resource = "cron_job"
