@@ -13,8 +13,11 @@ fn check(params: Value) -> Result[CheckResult, string] {
     let key = common::param_str(params, "key", "")
     common::check_key(key)?
     let value = common::param_str(params, "value", "")
+    let present = common::want_present(params)?
+    if present && value == "" { return Err("missing 'value' parameter") }
+    if !common::ready(params)? { return Ok(CheckResult::NotConfigured) }
     let current = common::cfg_get_all(params, key)?
-    if !common::want_present(params)? {
+    if !present {
         // With a value, remove just that occurrence; without, remove them all.
         if value == "" {
             if current.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
@@ -23,7 +26,6 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if current.contains(value) { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
-    if value == "" { return Err("missing 'value' parameter") }
     if current.len() == 1 && common::fold_words(current.get(0).unwrap_or("")) == common::fold_words(value) {
         return Ok(CheckResult::AlreadyConfigured)
     }

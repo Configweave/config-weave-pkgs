@@ -13,13 +13,15 @@ fn alias_name(params: Value) -> Result[string, string] {
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let name = alias_name(params)?
+    let present = common::want_present(params)?
+    let command = common::param_str(params, "command", "")
+    if present && command == "" { return Err("missing 'command' parameter") }
+    if !common::ready(params)? { return Ok(CheckResult::NotConfigured) }
     let have = common::cfg_get_all(params, "alias." + name)?
-    if !common::want_present(params)? {
+    if !present {
         if have.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
-    let command = common::param_str(params, "command", "")
-    if command == "" { return Err("missing 'command' parameter") }
     // Exactly one definition, since apply writes with --replace-all.
     // Compared literally, not through fold_words(): an alias is arbitrary text.
     if have.len() == 1 && have.get(0).unwrap_or("") == command { return Ok(CheckResult::AlreadyConfigured) }

@@ -20,7 +20,9 @@
 //
 // Everything shells out to the `git config` binary, so git must be
 // installed on the target. git owns the quoting rules, multi-valued keys
-// and the platform-correct system-config path. `home` needs git >= 2.30
+// and the platform-correct system-config path. A missing git is reported as
+// not configured by check, because an earlier step can still install it, and
+// is an error in apply. `home` needs git >= 2.30
 // (GIT_CONFIG_GLOBAL).
 //
 // Individual params are only as old as the variable behind them: git 2.39
@@ -821,7 +823,7 @@ package "git" {
   // ---------------------------------------------------------------------
 
   resource "checkout" {
-    description = "Ensure a git checkout of a repository at a branch, tag or commit is present at a path, or remove it (Linux; needs git installed)"
+    description = "Ensure a git checkout of a repository at a branch, tag or commit is present at a path, or remove it (Linux; needs git installed). A missing git is reported as not configured, and is an error when the step is applied"
     script = "resources/checkout.ws"
     // Different destinations are independent. Steps on the same dest
     // must be ordered with `requires`.
@@ -1513,9 +1515,8 @@ package "git" {
   // No network is needed once git is installed. Each test works under its
   // own /srv/cw-co/<test> directory and rebuilds it in setup.
   //
-  // Untested by design: git missing from the target (git is shared by the
-  // whole group, so it cannot be uninstalled for one test); an unreachable
-  // origin covers the same error path.
+  // git missing from the target is in "new_git" and "missing_git", which have
+  // instances of their own because this group shares its git.
   // ---------------------------------------------------------------------
 
   test "checkout_converges" {
