@@ -7,6 +7,7 @@
 //   dc01     forest root for corp.example.com, serves DNS   (domain_controller, :auto creates the forest)
 //   member01 joins corp.example.com renamed and into an OU,  (domain_member: new_name, ou_path,
 //            has its account moved back and reconciled,       the OU move, ensure = :absent;
+//            also as a local administrator,
 //            leaves the domain, then changes workgroup        workgroup_member)
 //   dc02     additional DC in site Branch with its own       (domain_controller: site_name, paths,
 //            database, log and SYSVOL folders, then demoted   force_removal)
@@ -136,6 +137,31 @@ fn settle(m: Machine) -> Result[bool, string] {
     Err(m.name() + ": the guest agent never answered a command")
 }
 
+// Check or apply ("check" | "apply") a resource as `user`, a local
+// administrator of `m`, and return "status|message". testlab itself always
+// runs as SYSTEM, so check_resource stages the playbook, and a scheduled task
+// of the user, with its full token, runs that copy again.
+fn as_local_admin(m: Machine, user: string, pw: string, mode: string, key: string, props: Value) -> Result[string, string] {
+    let _staged = m.check_resource(key, props)?
+    ps(m, "$p = @(Get-ChildItem 'C:\\weave\\s\\*\\playbook\\playbook.wcl' | Sort-Object {{ $_.Directory.Parent.CreationTimeUtc }})[-1].DirectoryName; " +
+        "Remove-Item 'C:\\weave\\local.*' -ErrorAction SilentlyContinue; " +
+        "$a = New-ScheduledTaskAction -Execute cmd.exe -Argument ('/c whoami >C:\\weave\\local.who & C:\\weave\\config-weave.exe " + mode + " ' + $p + ' test --json --continue-on-error >C:\\weave\\local.json 2>C:\\weave\\local.err'); " +
+        "$null = Register-ScheduledTask -Force -TaskName cw-local -Action $a -User ($env:COMPUTERNAME + '\\" + user + "') -Password '" + pw + "' -RunLevel Highest; " +
+        "Start-ScheduledTask -TaskName cw-local; " +
+        // 267009: still running, 267011: not started yet.
+        "$i = 0; while ((Get-ScheduledTaskInfo -TaskName cw-local).LastTaskResult -in 267009, 267011) {{ if (++$i -gt 300) {{ throw 'the run as a local administrator did not end' }}; Start-Sleep 2 }}; " +
+        "$who = (Get-Content C:\\weave\\local.who -Raw).Trim(); " +
+        "if ($who -ine ($env:COMPUTERNAME + '\\" + user + "')) {{ throw ('ran as ' + $who) }}; " +
+        "$j = Get-Content C:\\weave\\local.json -Raw; if (-not $j) {{ throw ('no report: ' + (Get-Content C:\\weave\\local.err -Raw)) }}; " +
+        "$s = @(($j | ConvertFrom-Json).steps)[0]; $s.status + '|' + $s.message")
+}
+
+fn expect_local(m: Machine, mode: string, props: Value, want: string) -> Result[string, string] {
+    let got = as_local_admin(m, "weaveadm", "Local-Adm-7731!", mode, "windows_domain.domain_member", props)?
+    if !got.starts_with(want + "|") { return Err("domain_member " + mode + " as a local administrator: expected " + want + ", got " + got) }
+    Ok(got)
+}
+
 fn run(lab: Lab) -> Result[bool, string] {
     // --- dc01: new forest, serving DNS for the corp segment --------------
     // mode defaults to :auto: no credential, no DC answers and the name does
@@ -202,6 +228,41 @@ fn run(lab: Lab) -> Result[bool, string] {
     let a2 = mem.apply_resource("windows_domain.domain_member", join)?
     if a2.status != "already_configured" { return Err("ou drift: expected already_configured, got " + a2.status + " (" + a2.message + ")") }
     lab.log("member01 joined as MEMBER01X in OU=Servers, and its moved account was put back")
+
+    // A local administrator has no access to the directory of its own, so
+    // ou_path is read, and drift repaired, with the credential.
+    ps(mem, "$null = New-LocalUser weaveadm -Password (ConvertTo-SecureString 'Local-Adm-7731!' -AsPlainText -Force); " +
+        "Add-LocalGroupMember -SID S-1-5-32-544 -Member weaveadm")?
+    expect_local(mem, "check", join, "already_configured")?
+    ps(dc1, "Get-ADComputer MEMBER01X | Move-ADObject -TargetPath 'CN=Computers,DC=corp,DC=example,DC=com'")?
+    expect_local(mem, "check", join, "not_configured")?
+    expect_local(mem, "apply", join, "configured")?
+    expect_local(mem, "apply", join, "already_configured")?
+    let back = ps(dc1, "(Get-ADComputer MEMBER01X).DistinguishedName")?
+    if !back.starts_with("CN=MEMBER01X,OU=Servers,") { return Err("a local administrator's run left MEMBER01X at '" + back + "'") }
+    // The NetBIOS name of the domain, and a UPN as the credential.
+    expect_local(mem, "check", Value::Map(#{
+        "domain_name": s("CORP"),
+        "credential_user": s("Administrator@corp.example.com"),
+        "credential_password": s("vmlab123!"),
+        "ou_path": s("ou=servers, dc=corp, dc=example, dc=com")
+    }), "already_configured")?
+    // Without a credential the error says what to set.
+    let bare = Value::Map(#{ "domain_name": s("corp.example.com"), "ou_path": s("OU=Servers,DC=corp,DC=example,DC=com") })
+    let no_cred = expect_local(mem, "check", bare, "error")?
+    if !no_cred.contains("credential_user") { return Err("ou_path without a credential: the error does not name credential_user: " + no_cred) }
+    // SYSTEM reads the directory with the machine's account, so it needs no
+    // credential, and a credential that no longer works does not matter.
+    let sys = mem.check_resource("windows_domain.domain_member", bare)?
+    if sys.status != "already_configured" { return Err("ou_path as SYSTEM without a credential: expected already_configured, got " + sys.status + " (" + sys.message + ")") }
+    let stale = mem.check_resource("windows_domain.domain_member", Value::Map(#{
+        "domain_name": s("corp.example.com"),
+        "credential_user": s("CORP\\Administrator"),
+        "credential_password": s("no-longer-valid"),
+        "ou_path": s("OU=Servers,DC=corp,DC=example,DC=com")
+    }))?
+    if stale.status != "already_configured" { return Err("ou_path as SYSTEM with a stale credential: expected already_configured, got " + stale.status + " (" + stale.message + ")") }
+    lab.log("a local administrator reads and repairs the OU with the credential")
 
     // A domain that answers is never re-created, even when :new_forest asks.
     let nf = mem.apply_resource("windows_domain.domain_controller", Value::Map(#{
