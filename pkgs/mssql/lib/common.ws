@@ -228,7 +228,89 @@ fn win_restart_engine(inst: string) -> Result[unit, string] {
     check_instance(inst)?
     let engine = win_service_name(inst)
     let opts = Value::Map(#{ "timeout": Value::Int(300), "stop_dependents": Value::Bool(true) })
-    service::restart(engine, opts)
+    service::restart(engine, opts)?
+    restart_done(engine)
+}
+
+// --- pending restarts -----------------------------------------------------------
+//
+// A setting that only a restart puts in use is written before the restart. If
+// that restart fails, the setting is right at the next run and nothing would
+// restart the service again. So restart_wanted leaves a mark before the
+// setting is written, and restart_done removes it once the service is back.
+// The mark names the process that ran at that time: while the service still
+// runs in it, or is stopped, the restart is pending. A restart by anyone else
+// puts the setting in use too, so a new process ends it.
+
+fn linux_restart_mark(svc: string) -> string { "/var/lib/config-weave/mssql/restart/" + svc }
+fn win_restart_mark(svc: string) -> string { "HKLM\\SOFTWARE\\config-weave\\mssql\\restart\\" + svc }
+
+// What tells one start of the service from the next, or "stopped".
+fn service_run(svc: string) -> Result[string, string] {
+    if sys::family() == "windows" {
+        return ps("reading the process of " + svc,
+            "$p = (Get-CimInstance Win32_Service -Filter " + ps_q("Name='" + svc + "'") + ").ProcessId\n" +
+            "if ($p) {{ [string]$p + '@' + (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $p)).CreationDate.ToFileTimeUtc() }} else {{ 'stopped' }}")
+    }
+    let out = shell::bash("systemctl show -p ActiveState -p InvocationID " + q(svc), Value::Null)?
+    let state = ""
+    let id = ""
+    for line in out.stdout.split("\n") {
+        if line.starts_with("ActiveState=") { state = line.slice(12, line.len()).trim() }
+        if line.starts_with("InvocationID=") { id = line.slice(13, line.len()).trim() }
+    }
+    if state == "" || state == "inactive" || state == "failed" { return Ok("stopped") }
+    Ok(id)
+}
+
+// One value of a service's mark, None when there is no mark.
+fn restart_mark(svc: string, name: string) -> Result[Option[string], string] {
+    if sys::family() == "windows" {
+        let Some(v) = registry::read(win_restart_mark(svc), name)? else { return Ok(None) }
+        return Ok(Some(v.as_string().unwrap_or("")))
+    }
+    if !fs::exists(linux_restart_mark(svc)) { return Ok(None) }
+    Ok(Some(fs::read(linux_restart_mark(svc))?.trim()))
+}
+
+fn restart_pending(svc: string) -> Result[bool, string] {
+    let Some(marked) = restart_mark(svc, "run")? else { return Ok(false) }
+    let now = service_run(svc)?
+    let pending = now == "stopped" || now == marked
+    if pending { log::info(svc + " still has to restart to use its settings: an earlier restart failed") }
+    Ok(pending)
+}
+
+// Call it before a setting is written that `svc` must restart for.
+fn restart_wanted(svc: string) -> Result[unit, string] {
+    let run = service_run(svc)?
+    if sys::family() != "windows" {
+        fs::mkdir(path::parent(linux_restart_mark(svc)))?
+        return fs::write(linux_restart_mark(svc), run + "\n")
+    }
+    // The dependents to have back, with those an earlier failed restart
+    // stopped. No service name contains a slash.
+    let deps = if restart_pending(svc)? { restart_mark(svc, "dependents")?.unwrap_or("").split("/").filter(|d| d != "") } else { [] }
+    for d in service::dependents(svc)? {
+        if !deps.contains(d) && service::status(d)? == "running" { deps.push(d) }
+    }
+    registry::write(win_restart_mark(svc), "dependents", Value::String(deps.join("/")), "sz")?
+    registry::write(win_restart_mark(svc), "run", Value::String(run), "sz")
+}
+
+// Call it after `svc` restarted: starts the dependents that an earlier,
+// failed restart left stopped, and removes the mark.
+fn restart_done(svc: string) -> Result[unit, string] {
+    if restart_mark(svc, "run")?.is_none() { return Ok(()) }
+    if sys::family() != "windows" { return fs::delete(linux_restart_mark(svc)) }
+    for d in restart_mark(svc, "dependents")?.unwrap_or("").split("/") {
+        if d == "" { continue }
+        // One that was uninstalled since has no status.
+        if let Ok(state) = service::status(d) {
+            if state != "running" { service::start_with(d, Value::Map(#{ "timeout": Value::Int(300) }))? }
+        }
+    }
+    registry::delete_key(win_restart_mark(svc))
 }
 
 // Polls until the engine accepts a connection, for up to `secs` seconds.
