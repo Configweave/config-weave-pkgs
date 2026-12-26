@@ -4,6 +4,7 @@ use log
 use path
 use shell
 use common
+use x509
 
 // The files that private_key, csr and certificate make: a new file has its
 // owner, group and mode before it gets its name.
@@ -50,13 +51,18 @@ fn require_regular(p: string) -> Result[unit, string] {
     Ok(())
 }
 
-// A wrong path in the playbook must not cost a key.
-fn require_no_key(p: string) -> Result[unit, string] {
-    if !fs::is_file(p) { return Ok(()) }
-    if shell::bash("LC_ALL=C grep -q -e 'PRIVATE KEY-----' -- " + common::q(p), Value::Null)?.success {
-        return Err(p + " holds a private key and is not overwritten")
+// A wrong path in the playbook must not cost a key or another file: only an
+// empty file, or one that openssl's command `kind` (x509 or req) reads, may
+// be replaced. `what` is the name of that kind in the error.
+fn require_kind(p: string, kind: string, what: string) -> Result[unit, string] {
+    if !fs::is_file(p) || shell::bash("test ! -s " + common::q(p), Value::Null)?.success { return Ok(()) }
+    // A PEM file can hold a key beside the certificate.
+    if shell::bash("LC_ALL=C grep -q -e 'BEGIN .*PRIVATE KEY' -- " + common::q(p), Value::Null)?.success {
+        return Err(p + " holds a private key, not only " + what + ", and is not overwritten")
     }
-    Ok(())
+    // Without openssl nothing is written: apply says that it is missing.
+    if !x509::installed() || x509::reads(kind, p)? { return Ok(()) }
+    Err(p + " is not " + what + " and is not overwritten")
 }
 
 // An owner or group matches by name or by numeric id.

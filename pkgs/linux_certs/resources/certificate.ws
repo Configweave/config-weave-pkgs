@@ -42,7 +42,7 @@ fn want(params: Value) -> Result[Want, string] {
     if secs < 0 { return Err("'renew_before' must not be negative") }
     if days * 86400 <= secs { return Err("'valid_days' (" + str(days) + ") must be longer than 'renew_before', or every run replaces the certificate") }
     files::require_regular(p)?
-    files::require_no_key(p)?
+    files::require_kind(p, "x509", "a certificate")?
     Ok(Want { path: p, csr: csr, ca: ca, key: key, days: days, renew_secs: secs })
 }
 
@@ -81,11 +81,11 @@ fn mismatch(p: string, w: Want) -> Result[string, string] {
         let issuer = if w.ca == "" { r.subject } else { x509::certificate(w.ca)?.subject }
         if c.issuer != issuer { return Ok("it has another issuer") }
         let trust = common::q(if w.ca == "" { p } else { w.ca })
-        // The signature only: expiry is checked below, and a CA's own on apply.
+        // The signature only: expiry is checked below, and a CA's own in require_ca.
         if !x509::openssl("verify -no_check_time -partial_chain -check_ss_sig -trusted " + trust + " " + common::q(p), "")?.success {
             return Ok("openssl verify does not accept its signature or its issuer")
         }
-        if !x509::openssl("x509 -noout -checkend " + str(w.renew_secs) + " -in " + common::q(p), "")?.success {
+        if !x509::lasts(p, w.renew_secs)? {
             return Ok("it has expired or expires within renew_before")
         }
         return Ok("")
@@ -95,6 +95,33 @@ fn mismatch(p: string, w: Want) -> Result[string, string] {
 
 // The inputs that do not exist yet.
 fn missing(w: Want) -> List[string] { [w.csr, w.ca, w.key].filter(|f| f != "" && !fs::is_file(f)) }
+
+// No client accepts a certificate whose CA has expired, however long the
+// certificate itself is valid.
+fn require_ca(w: Want) -> Result[unit, string] {
+    if w.ca == "" { return Ok(()) }
+    x509::certificate(w.ca)?
+    if !x509::lasts(w.ca, 0)? { return Err("the CA certificate " + w.ca + " has expired") }
+    Ok(())
+}
+
+// The days of a new certificate: valid_days, or fewer when the CA ends
+// before that. The hour is for the time until openssl signs.
+fn days(w: Want) -> Result[int, string] {
+    if w.ca == "" || x509::lasts(w.ca, w.days * 86400 + 3600)? { return Ok(w.days) }
+    // the CA lasts for `fits` days and not for `over`
+    let fits = 0
+    let over = w.days
+    while over - fits > 1 {
+        let mid = (fits + over) / 2
+        if x509::lasts(w.ca, mid * 86400 + 3600)? { fits = mid } else { over = mid }
+    }
+    if fits * 86400 <= w.renew_secs {
+        return Err("the CA certificate " + w.ca + " ends too soon: a new certificate would expire within renew_before; renew the CA certificate first")
+    }
+    log::info("the new certificate is valid for " + str(fits) + " days, not " + str(w.days) + ", because the CA certificate " + w.ca + " ends then")
+    Ok(fits)
+}
 
 fn check(params: Value) -> Result[CheckResult, string] {
     if !common::want_present(params)? {
@@ -106,6 +133,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     // Earlier steps may install openssl and make the inputs; apply says so
     // if not.
     if !x509::installed() || !missing(w).is_empty() { return Ok(CheckResult::NotConfigured) }
+    require_ca(w)?
     let why = mismatch(w.path, w)?
     if why == "" && files::attrs_ok(w.path, a)? { return Ok(CheckResult::AlreadyConfigured) }
     if why != "" { log::info(w.path + ": " + why) }
@@ -120,7 +148,7 @@ fn sign(w: Want, exts: List[string]) -> Result[string, string] {
     for e in exts { lines.push(e) }
     let serial = x509::openssl("rand -hex 16", "")?
     if !serial.success { return Err(common::cmd_err("openssl rand", serial)) }
-    let cmd = "openssl x509 -req -in " + common::q(w.csr) + " " + signer + " -passin pass: -days " + str(w.days) +
+    let cmd = "openssl x509 -req -in " + common::q(w.csr) + " " + signer + " -passin pass: -days " + str(days(w)?) +
         " -set_serial 0x" + serial.stdout.trim() + " -extfile /proc/self/fd/0 -extensions extensions"
     files::create(w.path, "openssl x509", cmd, lines.join("\n") + "\n")
 }
@@ -135,13 +163,11 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     x509::need()?
     let lost = missing(w)
     if !lost.is_empty() { return Err(lost.join(" and ") + " not found; make every input in an earlier step") }
+    require_ca(w)?
     let why = mismatch(w.path, w)?
     if why == "" {
         files::set_attrs(w.path, a)?
         return Ok(ApplyResult::Success)
-    }
-    if w.ca != "" && !x509::openssl("x509 -noout -checkend 0 -in " + common::q(w.ca), "")?.success {
-        return Err("the CA certificate " + w.ca + " has expired")
     }
     log::info("signing a new certificate for " + w.path + ": " + why)
     let tmp = sign(w, wanted_extensions(w)?)?

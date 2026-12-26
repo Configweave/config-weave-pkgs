@@ -131,6 +131,21 @@ fn openssl(args: string, input: string) -> Result[CmdOutput, string] {
     shell::bash("openssl " + args, Value::Map(#{ "stdin": Value::String(input) }))
 }
 
+// Whether a file is a certificate (kind x509) or a request (kind req), in PEM
+// or in DER. OpenSSL also takes a certificate out of DER that holds a key
+// too, so DER has to be the same bytes when openssl writes it again.
+fn reads(kind: string, p: string) -> Result[bool, string] {
+    if openssl(kind + " -inform PEM -noout -in " + common::q(p), "")?.success { return Ok(true) }
+    let out = openssl(kind + " -inform DER -in " + common::q(p), "")?
+    if !out.success { return Ok(false) }
+    Ok(pem_der(out.stdout)? == fs::read_bytes(p)?)
+}
+
+// Whether the certificate in the file is still valid after `secs`.
+fn lasts(p: string, secs: int) -> Result[bool, string] {
+    Ok(openssl("x509 -noout -checkend " + str(secs) + " -in " + common::q(p), "")?.success)
+}
+
 // The bytes of a request's content without its signature, which differs
 // each time.
 fn request_info(pem: string) -> Result[string, string] {
