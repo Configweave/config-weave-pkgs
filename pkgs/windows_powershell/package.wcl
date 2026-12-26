@@ -2660,6 +2660,37 @@ package "windows_powershell" {
     }
   }
 
+  test "pwsh_repairs_tarball_links" {
+    description = "A matching tarball install repairs missing and misdirected links without downloading"
+    image = "debian:12"
+    setup = "mkdir -p /opt/cw-pwsh && printf '#!/bin/sh\\necho 7.4.6\\n' > /opt/cw-pwsh/pwsh && chmod +x /opt/cw-pwsh/pwsh && ln -s /bin/sh /usr/local/bin/cw-stale"
+    verify = "tests/tarball_links_verify.ws"
+
+    step "missing" {
+      description = "Create a missing link and its parent for an exact pin"
+      resource = "pwsh_installed"
+      properties {
+        method = :tarball
+        version = "7.4.6"
+        install_root = "/opt/cw-pwsh"
+        symlink = "/opt/cw-bin/pwsh"
+        url = "https://127.0.0.1:1/unavailable.tar.gz"
+      }
+    }
+
+    step "misdirected" {
+      description = "Replace a link to another executable for a satisfied range"
+      resource = "pwsh_installed"
+      properties {
+        method = :tarball
+        version = "7.4"
+        install_root = "/opt/cw-pwsh"
+        symlink = "/usr/local/bin/cw-stale"
+        url = "https://127.0.0.1:1/unavailable.tar.gz"
+      }
+    }
+  }
+
   // Two debian groups rather than one: the :repo method puts pwsh on PATH,
   // which the :tarball test's absent step must not see. Setup leaves a
   // dangling link where the symlink goes, which the install replaces.
