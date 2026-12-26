@@ -1487,7 +1487,10 @@ resource that creates something takes `ensure = :absent`.
   On Windows each component in `features` is detected under its own
   `Instance Names` key (`SQL` for the engine, `OLAP` for Analysis Services,
   `RS` for the Reporting Services feature of 2016 and older), and a component
-  missing from an existing instance is installed on its own. Analysis
+  missing from an existing instance is installed on its own, as is an engine
+  sub-feature that is added to `features` later (`REPLICATION`, `FULLTEXT`,
+  `DQ`, `POLYBASE`, `ADVANCEDANALYTICS`). An existing engine without `sqlcmd`
+  gets it before anything is compared. Analysis
   Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
   and `as_data_dir`/`as_log_dir`/`as_temp_dir`/`as_backup_dir`; an AS-only
   install gets no engine options. Linux derives the repository from
@@ -1500,7 +1503,8 @@ resource that creates something takes `ensure = :absent`.
 - `analysis_services_setting`: one Analysis Services server property, named
   as SSMS shows it (`ThreadPool\Process\MaxThreads`). It edits that element
   of the instance's `msmdsrv.ini` in place, keeping the rest of the file's
-  bytes, and restarts the AS service only when the value changed.
+  bytes, and restarts the AS service only when the value changed or an
+  earlier restart failed.
 - `reporting_services`: install, upgrade or uninstall SSRS 2017+ or Power BI
   Report Server from its standalone installer, with its edition and version
   compared on an installed server. `version` is a
@@ -1568,22 +1572,33 @@ ignored:
 - an availability group's cluster type;
 - the distribution database of a configured publisher.
 
-Engine sub-features (`REPLICATION`, `FULLTEXT`, …) and shared features
-(`IS`, `MDS`, …) in `features` apply only when their component is installed;
-a whole missing component (engine, AS or RS) is added to an existing
-instance. Database Mail cannot read back an
+A restart that fails in `instance`, `tcp` or `analysis_services_setting` is
+done again by the next run, although the setting is right by then: a mark
+(under `HKLM\SOFTWARE\config-weave\mssql\restart`, or
+`/var/lib/config-weave/mssql/restart` on Linux) names the service until it has
+restarted. A restart by hand counts too, and `restart = false` leaves no mark.
+
+Shared features (`IS`, `MDS`, …) in `features`, the parts of the code `SQL`
+and engine codes not named above are installed only with their component, and
+are not compared on an existing instance. With `config_file` no engine
+sub-feature is compared. Database Mail cannot read back an
 SMTP password, so bump `password_revision` to push a new one.
 
 Tests: five container tests (`config_converges`, `reconcile`, `replication`,
 `replication_absent`, `availability_group`) run against the official 2022
-image. Two Ubuntu 24.04 VM tests cover the Linux install and removal, and the
+image, and two (`linux_restart_fails`, `linux_restart_retried`) with a
+stand-in `mssql-conf` and `systemctl`. Three Ubuntu 24.04 VM tests cover the
+Linux install, a missing `sqlcmd` and removal. `win_tools_added` covers a
+missing `sqlcmd` on Windows, and the
 `analysis_services_setting` Windows VM test edits two seeded `msmdsrv.ini`
 files and compares them byte for byte. The `win_install` vmlab scenario
 covers the Windows install, instance reconcile, TCP restart and availability
 group; `win_bi` covers Analysis Services, Reporting Services and Master Data
 Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
-`win_download_checks` covers what `instance` runs from a URL, without SQL
-Server media.
+`win_reconcile` covers failed restarts, added features and a missing
+`sqlcmd` on an existing engine. Two scenarios need no SQL Server media:
+`win_restart_retry` covers failed restarts with stand-in services, and
+`win_download_checks` what `instance` runs from a URL.
 
 ## Development
 

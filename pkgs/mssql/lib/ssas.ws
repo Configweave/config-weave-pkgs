@@ -54,7 +54,8 @@ fn setting_xpath(setting: string) -> Result[string, string] {
 fn restart(inst: string) -> Result[unit, string] {
     let svc = service_name(inst)
     log::info("restarting " + svc)
-    service::restart(svc, Value::Map(#{ "timeout": Value::Int(300) }))
+    service::restart(svc, Value::Map(#{ "timeout": Value::Int(300) }))?
+    common::restart_done(svc)
 }
 
 // --- server administrators -------------------------------------------------------

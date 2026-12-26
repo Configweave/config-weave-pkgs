@@ -157,6 +157,41 @@ fn win_split_components(params: Value) -> Result[List[List[string]], string] {
     Ok([have, missing])
 }
 
+// The name setup records an engine sub-feature under, in the instance's
+// ConfigurationState key. "" for one that is not compared: SQLENGINE, which
+// is the component itself; SQL, whose parts depend on the version and the
+// edition; and codes whose recorded name is not known.
+fn recorded_name(feature: string) -> string {
+    let names = #{
+        "REPLICATION": "SQL_Replication_Core_Inst", "FULLTEXT": "SQL_FullText_Adv", "DQ": "SQL_DQ_Full",
+        "POLYBASE": "SQL_Polybase_Core_Inst", "ADVANCEDANALYTICS": "AdvancedAnalytics"
+    }
+    names.get(feature).unwrap_or("")
+}
+
+// The engine sub-features that an installed engine lacks. Empty with a
+// config_file, which decides the features in place of the param, and when
+// the instance has no such record.
+fn win_missing_features(params: Value) -> Result[List[string], string] {
+    let id = common::win_instance_id(instance_name(params)?)?
+    if id == "" || common::param_str(params, "config_file", "") != "" { return Ok([]) }
+    let key = "HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + id + "\\ConfigurationState"
+    if registry::read(key, "SQL_Engine_Core_Inst")?.is_none() { return Ok([]) }
+    let out = []
+    for f in feature_list(params)? {
+        let name = recorded_name(f)
+        if name == "" { continue }
+        match registry::read(key, name)? {
+            None => out.push(f),
+            // Setup does not add a feature again that it has recorded.
+            Some(v) => if v.as_int().unwrap_or(1) != 1 {
+                log::warn("SQL Server setup recorded " + f + " as not completely installed (" + key + "\\" + name + "); repair the instance with setup")
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn win_server_key(inst: string) -> Result[string, string] {
     Ok("HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + common::win_instance_id(inst)? + "\\MSSQLServer")
 }
@@ -257,6 +292,12 @@ fn as_ini_drift(params: Value) -> Result[List[List[string]], string] {
 fn as_drift(params: Value) -> Result[List[string], string] {
     let inst = instance_name(params)?
     let out = as_ini_drift(params)?.map(|d| d[0])
+    // The administrators are read from the running server, which may be
+    // down after a restart that failed; apply compares them.
+    if common::restart_pending(ssas::service_name(inst))? {
+        out.push("restart")
+        return Ok(out)
+    }
     let missing = ssas::missing_admins(inst, as_sysadmin_accounts(params))?
     if !missing.is_empty() { out.push("as_sysadmin_accounts") }
     Ok(out)
@@ -270,9 +311,14 @@ fn as_apply(params: Value) -> Result[unit, string] {
             return Err("'" + d[0] + "' directory '" + d[2] + "' does not exist; create it, writable by " + ssas::service_name(inst) + ", first")
         }
     }
-    if !ini.is_empty() {
-        let changed = xmlfile::write_values(ssas::ini_path(inst)?, ini.map(|d| [d[1], d[2]]))?
-        if changed { ssas::restart(inst)? }
+    let svc = ssas::service_name(inst)
+    if !ini.is_empty() || common::restart_pending(svc)? {
+        common::restart_wanted(svc)?
+        if !ini.is_empty() {
+            xmlfile::write_values(ssas::ini_path(inst)?, ini.map(|d| [d[1], d[2]]))?
+            ()
+        }
+        ssas::restart(inst)?
     }
     ssas::add_admins(inst, ssas::missing_admins(inst, as_sysadmin_accounts(params))?)
 }
@@ -299,14 +345,24 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
     if have.is_empty() { return Ok(CheckResult::NotConfigured) }
     if want_sql_auth(params)? && common::param_str(params, "sa_password", "") == "" { return Err("security_mode = :sql requires an 'sa_password'") }
     let drift = split[1].map(|c| "features:" + c)
+    for f in win_missing_features(params)? { drift.push("features:" + f) }
     if have.contains("SQL") {
-        if common::param_bool(params, "install_tools", true) && !tools_installed() { drift.push("install_tools") }
+        let tools = tools_installed()
+        if !tools {
+            if !common::param_bool(params, "install_tools", true) {
+                return Err("sqlcmd is not installed, so the instance's collation, edition and logins cannot be compared; set install_tools = true or install sqlcmd")
+            }
+            // apply installs it first, and compares the rest then.
+            drift.push("install_tools")
+        }
         for r in win_reg_drift(params)? { drift.push(r[0]) }
-        if tools_installed() {
+        // The engine may be down after a restart that failed, so apply
+        // restarts it and compares the rest then.
+        let pending = common::restart_pending(common::win_service_name(inst))?
+        if pending { drift.push("restart") }
+        if tools && !pending {
             for d in sql_drift(params)? { drift.push(d) }
             for d in win_tsql_drift(params)? { drift.push(d) }
-        } else {
-            return Err("sqlcmd is not installed, so the instance's collation, edition and logins cannot be compared; set install_tools = true or install sqlcmd")
         }
     }
     if have.contains("OLAP") {
@@ -333,13 +389,13 @@ fn ini_value(key: string, v: string) -> Result[string, string] {
 // removed after setup runs.
 //
 // `features` is what to install: the whole list for a new instance, or only
-// the features of the components still missing from an existing one. The
-// engine options go in only when the engine is being installed, the
+// the features still missing from an existing one. The engine options go in
+// only when the engine is being installed (not for a sub-feature alone), the
 // Analysis Services ones only with AS (an AS-only setup rejects nothing, but
 // has no use for SQLSYSADMINACCOUNTS).
 fn win_config_ini(params: Value, features: List[string]) -> Result[string, string] {
     let inst = instance_name(params)?
-    let engine = features.any(|f| component_of(f) == "SQL")
+    let engine = features.any(|f| component_of(f) == "SQL") && !win_has(inst, "SQL")?
     let olap = features.any(|f| component_of(f) == "OLAP")
     let lines = [
         "[OPTIONS]",
@@ -475,12 +531,23 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
     let split = win_split_components(params)?
     let wanted = components(params)?
     let engine = wanted.contains("SQL")
-    if !split[1].is_empty() {
+    if split[0].contains("SQL") && common::param_bool(params, "install_tools", true) && !tools_installed() {
+        // check could not compare the collation and the edition without
+        // sqlcmd. A difference is an error, so it comes before any change;
+        // an engine that waits for its restart is compared after that.
+        win_install_tools(params)?
+        if !common::restart_pending(common::win_service_name(inst))? {
+            sql_drift(params)?
+            ()
+        }
+    }
+    let added = win_missing_features(params)?
+    if !split[1].is_empty() || !added.is_empty() {
         // A new instance gets every feature; an existing one only the
-        // features of its missing components (shared features were
-        // installed with it).
+        // features of its missing components and the engine sub-features it
+        // lacks (shared features were installed with it).
         let all = feature_list(params)?
-        let features = if split[0].is_empty() { all } else { all.filter(|f| split[1].contains(component_of(f))) }
+        let features = if split[0].is_empty() { all } else { all.filter(|f| split[1].contains(component_of(f)) || added.contains(f)) }
         if !split[0].is_empty() && common::param_str(params, "config_file", "") != "" {
             return Err("instance " + inst + " lacks " + split[1].map(|c| component_label(c)).join(" and ") +
                 ", but config_file replaces the generated setup options, so config-weave cannot add only those features; add them to the instance yourself")
@@ -497,12 +564,15 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
 
     // Registry settings take effect when the engine restarts.
     let reg = win_reg_drift(params)?
+    let svc = common::win_service_name(inst)
+    let restart = !reg.is_empty() || common::restart_pending(svc)?
+    if restart { common::restart_wanted(svc)? }
     for r in reg {
         let v = if r[3] == "dword" { Value::Int(r[4].parse_int().unwrap_or(0)) } else { Value::String(r[4]) }
         registry::write(r[1], r[2], v, r[3])?
     }
-    if !reg.is_empty() {
-        log::info("restarting " + common::win_service_name(inst) + " to apply " + reg.map(|r| r[0]).join(", "))
+    if restart {
+        log::info("restarting " + svc + " to apply " + (if reg.is_empty() { "the settings of an earlier run" } else { reg.map(|r| r[0]).join(", ") }))
         common::win_restart_engine(inst)?
         common::wait_for_engine(conn(params)?, 120)?
     }
@@ -654,8 +724,12 @@ fn linux_check(params: Value) -> Result[CheckResult, string] {
         return Err("SQL Server " + have + " is installed, not " + want +
             "; a major version upgrade is one-way and needs a backup first, so config-weave leaves it to you")
     }
+    if common::param_bool(params, "install_tools", true) && !tools_installed() {
+        // apply installs it first, and compares the rest then.
+        log::info("mssql-server differs in: install_tools")
+        return Ok(CheckResult::NotConfigured)
+    }
     let drift = []
-    if common::param_bool(params, "install_tools", true) && !tools_installed() { drift.push("install_tools") }
     if !linux_sa_ok(params)? {
         drift.push("sa_password")
     } else if tools_installed() {
