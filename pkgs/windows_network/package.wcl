@@ -209,6 +209,83 @@ package "windows_network" {
     }
   }
 
+  // Each seeded rule matches its step in every other field, and is narrowed
+  // by the one filter its name says, so it lets less traffic through than
+  // the step asks for.
+  test "firewall_rule_narrowed_converges" {
+    description = "A rule narrowed to one program, service, remote port, local address or interface is drift for a step that names none"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-narrow-program -DisplayName weave-narrow-program -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6101 -Program C:\\Windows\\notepad.exe; New-NetFirewallRule -Name weave-narrow-service -DisplayName weave-narrow-service -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6102 -Service Spooler; New-NetFirewallRule -Name weave-narrow-remote-port -DisplayName weave-narrow-remote-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6103 -RemotePort 1024-2048; New-NetFirewallRule -Name weave-narrow-local-address -DisplayName weave-narrow-local-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6104 -LocalAddress 192.0.2.10; New-NetFirewallRule -Name weave-narrow-interface -DisplayName weave-narrow-interface -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6105 -InterfaceAlias Ethernet"
+    verify = "tests/firewall_narrowed_verify.ws"
+
+    step "program_widened" {
+      description = "A rule narrowed by program goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-program" protocol = :tcp local_port = "6101" }
+    }
+
+    step "service_widened" {
+      description = "A rule narrowed by service goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-service" protocol = :tcp local_port = "6102" }
+    }
+
+    step "remote_port_widened" {
+      description = "A rule narrowed by remote port goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-remote-port" protocol = :tcp local_port = "6103" }
+    }
+
+    step "local_address_widened" {
+      description = "A rule narrowed by local address goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-local-address" protocol = :tcp local_port = "6104" }
+    }
+
+    step "interface_widened" {
+      description = "A rule narrowed by interface goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-interface" protocol = :tcp local_port = "6105" }
+    }
+  }
+
+  // Windows stores the short spelling with the host bits cleared. The seeded
+  // rule holds the wanted subnets already, so it must read as converged from
+  // the start.
+  test "firewall_rule_ipv6_converges" {
+    description = "IPv6 subnets, addresses and ranges converge in every spelling"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-v6-seeded -DisplayName weave-v6-seeded -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6201 -RemoteAddress 2001:db8::/64,2001:db8:1::/48"
+    verify = "tests/firewall_ipv6_verify.ws"
+
+    step "long_spelling" {
+      description = "A subnet with its zero groups written out"
+      resource = "firewall_rule"
+      properties { name = "weave-v6-long" protocol = :tcp local_port = "6202" remote_address = "2001:db8:0:0::/64" }
+    }
+
+    step "host_bits" {
+      description = "Subnets with host bits set, one ending inside a group"
+      resource = "firewall_rule"
+      properties { name = "weave-v6-host" protocol = :tcp local_port = "6203" remote_address = "2001:DB8:1::7/48, 2001:db8:ffff::1/33" }
+    }
+
+    step "single_and_range" {
+      description = "A /128, a bare address with leading zeros and a range"
+      resource = "firewall_rule"
+      properties { name = "weave-v6-single" protocol = :tcp local_port = "6204" remote_address = "2001:db8:2:0:0:0:0:5/128, 2001:0db8:0003::0006, 2001:db8:4:0::1-2001:db8:4:0::9" }
+    }
+
+    step "seeded_spelling" {
+      description = "Other spellings of the stored subnets match them"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-v6-seeded" protocol = :tcp local_port = "6201" remote_address = "2001:db8:1::7/48, 2001:db8:0:0::/64" }
+    }
+  }
+
   test "firewall_rule_removed" {
     description = "ensure = :absent removes a real rule"
     template = "x86_64/windows-server-2025"
