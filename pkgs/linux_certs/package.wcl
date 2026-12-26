@@ -757,8 +757,8 @@ SETUP
     }
   }
 
-  // In both tests someone deleted the file, and the tool has not run since.
-  // Each stands alone, because every other step would update the store.
+  // In these tests someone deleted the file, and the tool has not run since.
+  // Each has one step that changes something, because it updates the store.
   test "unfinished_removal" {
     description = "A certificate whose file is gone but that is still trusted is drift for :absent, and apply updates the store"
     image = "alpine:3.23"
@@ -783,6 +783,7 @@ CgYIKoZIzj0EAwIDSQAwRgIhAL4oD/3Ocvh9ALzruBrUG3rL4sUhEv3MC9NtZFxW
 PEM
 cp gone.pem /usr/local/share/ca-certificates/cw-gone.crt
 update-ca-certificates
+sleep 1 # busybox compares file times in whole seconds
 rm /usr/local/share/ca-certificates/cw-gone.crt
 openssl verify gone.pem
 SETUP
@@ -796,7 +797,7 @@ SETUP
   }
 
   test "unfinished_removal_content" {
-    description = "With content, :absent looks for that certificate in the bundle, and a copy under another name stays trusted"
+    description = "With content, :absent looks for that certificate in the bundle"
     image = "debian:12"
     setup = <<'SETUP'
 set -e
@@ -817,25 +818,10 @@ CgYIKoZIzj0EAwIDSQAwRgIhAL4oD/3Ocvh9ALzruBrUG3rL4sUhEv3MC9NtZFxW
 /U49AiEA0wb8aSGwgJAmlp1f1cMr86H6iTWVR2nhSnQJpl8ZgnE=
 -----END CERTIFICATE-----
 PEM
-cat > copy.pem <<'PEM'
------BEGIN CERTIFICATE-----
-MIIBnzCCAUWgAwIBAgIUIz0Ej/qMWihHM4KI5mxKWd//AfswCgYIKoZIzj0EAwIw
-HDEaMBgGA1UEAwwRQ1cgVGVzdCBDb3BpZWQgQ0EwIBcNMjYxMjI2MTgxODQ2WhgP
-MjEyNjEyMDIxODE4NDZaMBwxGjAYBgNVBAMMEUNXIFRlc3QgQ29waWVkIENBMFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY2lcxHwO5b0jKwpbnI5f7IwEJS/vrTqa
-ifMStR9SkAKGxjz6H1y83ucIXqAo35cXvwXLkCftnsWjcEgKYm6YRqNjMGEwHQYD
-VR0OBBYEFDOnty+fEmdXTOKPitSUTtz+K91BMB8GA1UdIwQYMBaAFDOnty+fEmdX
-TOKPitSUTtz+K91BMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMAoG
-CCqGSM49BAMCA0gAMEUCIGq1zd5SVpRx0GqlYUpJGHItuJaZC65H7ptfm6GdhpwE
-AiEAieU7pGlCSPLIHIXycjhPcyzATCjxosQYW/g1TBDC2HY=
------END CERTIFICATE-----
-PEM
 cp gone.pem /usr/local/share/ca-certificates/cw-gone.crt
-cp copy.pem /usr/local/share/ca-certificates/cw-copy.crt
-cp copy.pem /usr/local/share/ca-certificates/cw-other.crt
 update-ca-certificates
-rm /usr/local/share/ca-certificates/cw-gone.crt /usr/local/share/ca-certificates/cw-copy.crt
-openssl verify gone.pem copy.pem
+rm /usr/local/share/ca-certificates/cw-gone.crt
+openssl verify gone.pem
 SETUP
     verify = "tests/removal_verify.ws"
 
@@ -851,9 +837,40 @@ SETUP
       resource = "ca_certificate"
       properties { name = "cw-gone" ensure = :absent content = "-----BEGIN CERTIFICATE-----\nMIIBojCCAUegAwIBAgIUdaMiDq5bxK1dhhusWTvC3ekTnsowCgYIKoZIzj0EAwIw\nHTEbMBkGA1UEAwwSQ1cgVGVzdCBQZW5kaW5nIENBMCAXDTI2MTIyNjE4MTg0NloY\nDzIxMjYxMjAyMTgxODQ2WjAdMRswGQYDVQQDDBJDVyBUZXN0IFBlbmRpbmcgQ0Ew\nWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQDjtbtFOaIkTgFxOqVyG67Ij8yPhrE\nygEYDGpBApJMwSsXGqkwtIk3z2deLindJmZHRF/t5RfuHLvTB0w66pN1o2MwYTAd\nBgNVHQ4EFgQUcktkJaddN2iHoGj/GCey65yJzeQwHwYDVR0jBBgwFoAUcktkJadd\nN2iHoGj/GCey65yJzeQwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYw\nCgYIKoZIzj0EAwIDSQAwRgIhAL4oD/3Ocvh9ALzruBrUG3rL4sUhEv3MC9NtZFxW\n/U49AiEA0wb8aSGwgJAmlp1f1cMr86H6iTWVR2nhSnQJpl8ZgnE=\n-----END CERTIFICATE-----\n" }
     }
+  }
+
+  test "unfinished_removal_copy" {
+    description = "A certificate that is also there under another name stays trusted, and is no drift once the store is up to date"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+command -v update-ca-certificates >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates openssl >/dev/null; }
+mkdir -p /root/cw-certs
+cd /root/cw-certs
+cat > copy.pem <<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIBnzCCAUWgAwIBAgIUIz0Ej/qMWihHM4KI5mxKWd//AfswCgYIKoZIzj0EAwIw
+HDEaMBgGA1UEAwwRQ1cgVGVzdCBDb3BpZWQgQ0EwIBcNMjYxMjI2MTgxODQ2WhgP
+MjEyNjEyMDIxODE4NDZaMBwxGjAYBgNVBAMMEUNXIFRlc3QgQ29waWVkIENBMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY2lcxHwO5b0jKwpbnI5f7IwEJS/vrTqa
+ifMStR9SkAKGxjz6H1y83ucIXqAo35cXvwXLkCftnsWjcEgKYm6YRqNjMGEwHQYD
+VR0OBBYEFDOnty+fEmdXTOKPitSUTtz+K91BMB8GA1UdIwQYMBaAFDOnty+fEmdX
+TOKPitSUTtz+K91BMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMAoG
+CCqGSM49BAMCA0gAMEUCIGq1zd5SVpRx0GqlYUpJGHItuJaZC65H7ptfm6GdhpwE
+AiEAieU7pGlCSPLIHIXycjhPcyzATCjxosQYW/g1TBDC2HY=
+-----END CERTIFICATE-----
+PEM
+cp copy.pem /usr/local/share/ca-certificates/cw-copy.crt
+cp copy.pem /usr/local/share/ca-certificates/cw-other.crt
+update-ca-certificates
+rm /usr/local/share/ca-certificates/cw-copy.crt
+openssl verify copy.pem
+SETUP
+    verify = "tests/removal_verify.ws"
 
     step "copy" {
-      description = "The same certificate is there under another name, which is no drift once the store is up to date"
+      description = "The same certificate is there under another name"
       resource = "ca_certificate"
       properties { name = "cw-copy" ensure = :absent content = "-----BEGIN CERTIFICATE-----\nMIIBnzCCAUWgAwIBAgIUIz0Ej/qMWihHM4KI5mxKWd//AfswCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRQ1cgVGVzdCBDb3BpZWQgQ0EwIBcNMjYxMjI2MTgxODQ2WhgP\nMjEyNjEyMDIxODE4NDZaMBwxGjAYBgNVBAMMEUNXIFRlc3QgQ29waWVkIENBMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY2lcxHwO5b0jKwpbnI5f7IwEJS/vrTqa\nifMStR9SkAKGxjz6H1y83ucIXqAo35cXvwXLkCftnsWjcEgKYm6YRqNjMGEwHQYD\nVR0OBBYEFDOnty+fEmdXTOKPitSUTtz+K91BMB8GA1UdIwQYMBaAFDOnty+fEmdX\nTOKPitSUTtz+K91BMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMAoG\nCCqGSM49BAMCA0gAMEUCIGq1zd5SVpRx0GqlYUpJGHItuJaZC65H7ptfm6GdhpwE\nAiEAieU7pGlCSPLIHIXycjhPcyzATCjxosQYW/g1TBDC2HY=\n-----END CERTIFICATE-----\n" }
     }
@@ -1203,7 +1220,9 @@ cp leaf.csr rename.csr
 echo "basicConstraints=critical,CA:FALSE" > ext
 sign() { openssl x509 -req -in leaf.csr -CA $1.crt -CAkey $1.key -CAcreateserial -extfile ext -days $2 -out $3.crt; }
 sign ca 300 fresh
+echo "subjectAltName=DNS:old.cw-test.invalid" >> ext
 sign ca 300 rename
+sed -i /subjectAltName/d ext
 sign ca 5 due
 sign ca2 300 other
 cp due.crt short.crt

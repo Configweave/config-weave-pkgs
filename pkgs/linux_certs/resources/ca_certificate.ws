@@ -147,6 +147,8 @@ fn file_current(p: string, text: string) -> bool {
 // Whether something in the directory for local certificates was added or
 // deleted after the bundle was generated. A deleted file leaves no other
 // trace: it is why a certificate can be trusted with no file of its own.
+// busybox compares whole seconds, so a change in the second of the update
+// itself is not seen there.
 fn behind(store: Store) -> Result[bool, string] {
     Ok(shell::bash("[ " + common::q(store.anchors) + " -nt " + common::q(store.bundle) + " ]", Value::Null)?.success)
 }
