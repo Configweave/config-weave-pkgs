@@ -99,9 +99,14 @@ fn missing(w: Want) -> List[string] { [w.csr, w.ca, w.key].filter(|f| f != "" &&
 // No client accepts a certificate whose CA has expired, however long the
 // certificate itself is valid.
 fn require_ca(w: Want) -> Result[unit, string] {
+    readable_ca(w)?
+    if ca_expired(w)? { return Err("the CA certificate " + w.ca + " has expired") }
+    Ok(())
+}
+
+fn readable_ca(w: Want) -> Result[unit, string] {
     if w.ca == "" { return Ok(()) }
     x509::certificate(w.ca)?
-    if ca_expired(w)? { return Err("the CA certificate " + w.ca + " has expired") }
     Ok(())
 }
 
@@ -135,7 +140,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     // Earlier steps may install openssl and make the inputs; apply says so
     // if not.
     if !x509::installed() || !missing(w).is_empty() { return Ok(CheckResult::NotConfigured) }
-    if w.ca != "" { x509::certificate(w.ca)? }
+    readable_ca(w)?
     let why = mismatch(w.path, w)?
     // An earlier step may renew the CA certificate; apply says so if not.
     if ca_expired(w)? {
