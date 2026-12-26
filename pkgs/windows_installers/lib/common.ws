@@ -8,6 +8,7 @@ use http
 use hash
 use shell
 use time
+use workdir
 
 fn param_str(params: Value, key: string, fallback: string) -> string {
     if let Some(v) = params.get(key) { if let Some(s) = v.as_string() { return s } }
@@ -79,11 +80,11 @@ fn is_url(src: string) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
-// Downloads are kept, one directory per URL, under ProgramData: an MSI's
-// source location is recorded at install and needed again for repair,
+// Downloads are kept, one directory per URL, under lib/workdir.ws's
+// directory: an MSI's source location is recorded at install and needed again for repair,
 // modify and minor upgrades, so it must not sit in a temp directory that
 // is cleaned out, and two URLs must never share one file name.
-fn cache_dir() -> string { "C:\\ProgramData\\config-weave\\installers" }
+fn cache_dir() -> Result[string, string] { workdir::dir("installers") }
 
 fn url_file_name(url: string, fallback: string) -> string {
     let p = url
@@ -110,7 +111,7 @@ fn sha256_matches(file: string, want: string) -> Result[bool, string] {
 // before anything runs it.
 fn local_file(src: string, sha256: string, fallback_name: string) -> Result[string, string] {
     if is_url(src) {
-        let dir = path::join(cache_dir(), hash::sha256(src).slice(0, 16))
+        let dir = path::join(cache_dir()?, hash::sha256(src).slice(0, 16))
         fs::mkdir(dir)?
         let f = path::join(dir, url_file_name(src, fallback_name))
         if sha256 != "" && fs::is_file(f) && sha256_matches(f, sha256)? { return Ok(f) }

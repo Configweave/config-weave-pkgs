@@ -5,8 +5,9 @@ use log
 use hash
 use registry
 use shell
-use time
 use common
+use stamp
+use workdir
 
 fn default_query() -> string { "IsInstalled=0 and IsHidden=0 and Type='Software'" }
 
@@ -14,7 +15,9 @@ fn default_query() -> string { "IsInstalled=0 and IsHidden=0 and Type='Software'
 // Windows Update catalog. It has to be registered before it can be searched.
 fn microsoft_update_id() -> string { "7971f918-a847-4430-9279-4a52d1efe18d" }
 
-fn work_dir() -> string { "C:\\ProgramData\\config-weave\\windows-updates" }
+// Holds the script the SYSTEM task runs, so only SYSTEM and Administrators
+// may write there.
+fn work_dir() -> Result[string, string] { workdir::private_dir("windows-updates") }
 
 fn task_name() -> string { "config-weave-windows-updates" }
 
@@ -26,38 +29,17 @@ fn source(params: Value) -> Result[string, string] {
     Err("invalid 'source' value '" + s + "' (expected :default, :windows_update or :microsoft_update)")
 }
 
-// The stamp's mtime records the last run that left the host fully drained
-// for this query and source. It is only an optimisation: it lets `check`
-// skip a Windows Update Agent search, which is slow and network-bound.
-// Changing the query or source names a different stamp, so it searches.
-fn stamp_path(params: Value) -> Result[string, string] {
-    let id = hash::sha256(source(params)? + "\n" + query(params)).slice(0, 16)
-    Ok("C:/ProgramData/config-weave/windows-updated-" + id)
+// The stamp records the last run that left the host fully drained for this
+// query and source. It is only an optimisation: it lets `check` skip a
+// Windows Update Agent search, which is slow and network-bound. Changing
+// the query or source names a different stamp, so it searches.
+fn stamp_name(params: Value) -> Result[string, string] {
+    Ok("windows-updated-" + hash::sha256(source(params)? + "\n" + query(params)).slice(0, 16))
 }
 
 // A `duration` param arrives as base nanoseconds.
 fn max_age_secs(params: Value) -> int {
     common::param_int(params, "max_age", 24 * 3600 * 1000000000) / 1000000000
-}
-
-fn within_window(params: Value) -> Result[bool, string] {
-    let p = stamp_path(params)?
-    if !fs::is_file(p) { return Ok(false) }
-    let meta = fs::metadata(p)?
-    // `modified` is always present (0 where the platform can't report it),
-    // and an epoch mtime simply forces a search.
-    let modified = 0
-    if let Some(m) = meta.get("modified") { if let Some(ts) = m.as_int() { modified = ts } }
-    Ok(time::now_millis() / 1000 - modified <= max_age_secs(params))
-}
-
-fn stamp(params: Value) -> Result[unit, string] {
-    let p = stamp_path(params)?
-    fs::mkdir(path::parent(p))?
-    // Rewriting the stamp truncates it and so refreshes its mtime, which is
-    // what advances the window — no separate touch is needed.
-    fs::write(p, "windows-update\n")?
-    Ok(())
 }
 
 // Windows Update sets this key while an installed update waits for a
@@ -107,8 +89,7 @@ fn pending(params: Value) -> Result[int, string] {
 // applicable once earlier ones are in. Every line goes to install.log, and
 // the exit code to install.done, which is what the caller waits for.
 //   0 drained, 3010 reboot required, 2 updates still pending, 1 error.
-fn install_script(params: Value) -> Result[string, string] {
-    let dir = work_dir()
+fn install_script(params: Value, dir: string) -> Result[string, string] {
     let register = if source(params)? == "microsoft_update" {
         "  if (-not (" + mu_registered_ps() + ")) {{\n" +
         "    (New-Object -ComObject Microsoft.Update.ServiceManager).AddService2(" + common::ps_q(microsoft_update_id()) + ", 7, '') | Out-Null\n" +
@@ -163,8 +144,7 @@ fn install_script(params: Value) -> Result[string, string] {
 // with E_ACCESSDENIED, so the install runs as SYSTEM in a one-shot scheduled
 // task, and this waits for the result file the task writes. There is no
 // timeout: a large update wave can run for hours.
-fn run_task() -> Result[CmdOutput, string] {
-    let dir = work_dir()
+fn run_task(dir: string) -> Result[CmdOutput, string] {
     let script = "$ErrorActionPreference = 'Stop'\n" +
         "$dir = " + common::ps_q(dir) + "\n" +
         "$name = " + common::ps_q(task_name()) + "\n" +
@@ -203,15 +183,15 @@ fn check(params: Value) -> Result[CheckResult, string] {
     if reboot_pending()? { return Ok(CheckResult::RebootRequired) }
     // A fresh stamp means the last run drained the host, so the expensive
     // search is skipped until the window lapses.
-    if within_window(params)? { return Ok(CheckResult::AlreadyConfigured) }
+    if stamp::fresh(stamp_name(params)?, max_age_secs(params))? { return Ok(CheckResult::AlreadyConfigured) }
     if pending(params)? == 0 { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
-    fs::mkdir(work_dir())?
-    fs::write(path::join(work_dir(), "install.ps1"), install_script(params)?)?
-    let out = run_task()?
+    let dir = work_dir()?
+    fs::write(path::join(dir, "install.ps1"), install_script(params, dir)?)?
+    let out = run_task(dir)?
     for line in out.stdout.trim().split("\n") {
         if line.trim() != "" { log::info(line.trim()) }
     }
@@ -227,6 +207,6 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     }
     if !out.success { return Err(common::failure("windows update install", out)) }
     // The task's last search found nothing pending.
-    stamp(params)?
+    stamp::touch(stamp_name(params)?)?
     Ok(ApplyResult::Success)
 }
