@@ -6,7 +6,7 @@ package "linux_openrc" {
   // :unmanaged so this can install a script without also deciding those, or
   // manage an existing service without supplying a script.
   resource "service" {
-    description = "Ensure an OpenRC service's init script, runlevel membership and running state. The script must be executable by everyone (a missing exec bit is restored with chmod a+x). When `script` is set and `state` is :running, a service started before its script last changed (the script is newer than /run/openrc/started/<name>) is restarted"
+    description = "Ensure an OpenRC service's init script, runlevel membership and running state. The script must be executable by everyone (a missing exec bit is restored with chmod a+x). When `script` is set and `state` is :running, a service started before its script last changed (the script is newer than /run/openrc/started/<name>) is restarted. A host without OpenRC is reported as not configured, and is an error when the step is applied"
     script = "resources/service.ws"
     concurrency = "exclusive"
     param "name" { description = "Service name, and the basename of its script under /etc/init.d: no '/', '\\', whitespace or glob characters, and no leading '.' or '-'" type = "string" required = true }
