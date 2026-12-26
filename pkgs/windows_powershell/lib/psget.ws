@@ -29,9 +29,89 @@ fn import_line(kind: string) -> string {
     ""
 }
 
-// A PSResourceGet range such as "[1.0.0, 3.0.0)" cannot be evaluated here.
+// The `version` param, with "*" (any version) as the empty string.
+fn wanted(params: Value) -> string {
+    let v = common::param_str(params, "version", "").trim()
+    if v == "*" { "" } else { v }
+}
+
+// Whether a version is a NuGet range ("[1.0.0, 3.0.0)") or a wildcard
+// ("2.*"), the two forms PSResourceGet resolves to the newest match. A bare
+// version, also a short one such as 2.1, is exact.
 fn is_range(version: string) -> bool {
-    version.starts_with("[") || version.starts_with("(")
+    version.starts_with("[") || version.starts_with("(") || version.contains("*")
+}
+
+// Install-Module and Install-Script take one exact -RequiredVersion.
+fn require_exact(version: string) -> Result[unit, string] {
+    if !is_range(version) { return Ok(()) }
+    Err("PowerShellGet v2 cannot install the version range '" + version + "': install PSResourceGet, or set 'version' to an exact version")
+}
+
+// Whether one of the installed `versions` satisfies `version`, the way
+// Install-PSResource -Version reads it. In a range, a prerelease counts only
+// with `prerelease` set or when the range names a prerelease. That is what
+// the cmdlet installs, so apply always ends in a state that check accepts.
+fn satisfied(versions: List[string], version: string, prerelease: bool) -> Result[bool, string] {
+    if version == "" { return Ok(!versions.is_empty()) }
+    if !is_range(version) { return Ok(versions.any(|v| version_eq(v, version))) }
+    let r = parse_range(version)?
+    let pre = prerelease || r.min.contains("-") || r.max.contains("-")
+    Ok(versions.any(|v| (pre || !v.contains("-")) && in_range(v, r)))
+}
+
+// An empty bound is open.
+struct Range {
+    min: string,
+    min_inclusive: bool,
+    max: string,
+    max_inclusive: bool,
+}
+
+fn in_range(v: string, r: Range) -> bool {
+    // NuGet compares prerelease labels case-insensitively.
+    let have = v.to_lower()
+    if r.min != "" {
+        let c = common::version_cmp(have, r.min)
+        if c < 0 || (c == 0 && !r.min_inclusive) { return false }
+    }
+    if r.max != "" {
+        let c = common::version_cmp(have, r.max)
+        if c > 0 || (c == 0 && !r.max_inclusive) { return false }
+    }
+    true
+}
+
+fn parse_range(version: string) -> Result[Range, string] {
+    let bad = "'version' is not a valid version range: '" + version + "' (use a NuGet range such as [1.0.0, 3.0.0), (1.0, ) or [1.2.3], or a wildcard such as 2.* or 2.1.*)"
+    let s = version.to_lower()
+    if s.contains("*") {
+        // PSResourceGet reads 2.1.* as [2.1.0, 2.1.999999].
+        if !s.ends_with(".*") { return Err(bad) }
+        let head = s.slice(0, s.len() - 2)
+        if !is_version(head) || head.contains("-") || head.split(".").len() > 3 { return Err(bad) }
+        return Ok(Range { min: head + ".0", min_inclusive: true, max: head + ".999999", max_inclusive: true })
+    }
+    let min_inclusive = s.starts_with("[")
+    let max_inclusive = s.ends_with("]")
+    if s.len() < 3 || !(max_inclusive || s.ends_with(")")) { return Err(bad) }
+    let parts = s.slice(1, s.len() - 1).split(",").map(|p| p.trim())
+    if parts.len() > 2 || parts.all(|p| p == "") { return Err(bad) }
+    if !parts.all(|p| p == "" || is_version(p)) { return Err(bad) }
+    // One version is exact, and only with both brackets square.
+    if parts.len() == 1 && !(min_inclusive && max_inclusive) { return Err(bad) }
+    Ok(Range { min: parts[0], min_inclusive: min_inclusive, max: parts[parts.len() - 1], max_inclusive: max_inclusive })
+}
+
+// One to four numeric parts and an optional prerelease label.
+fn is_version(v: string) -> bool {
+    let core = v
+    if let Some(i) = v.find("-") {
+        if i + 1 == v.len() { return false }
+        core = v.slice(0, i)
+    }
+    let parts = core.split(".")
+    parts.len() <= 4 && parts.all(|p| p != "" && p.chars().all(|c| "0123456789".contains(str(c))))
 }
 
 // PowerShellGet v2 needs the NuGet package provider, and bootstraps it with a

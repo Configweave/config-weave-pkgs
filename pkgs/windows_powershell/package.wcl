@@ -1111,7 +1111,7 @@ package "windows_powershell" {
       symbol "present" { description = "Install the module" }
       symbol "absent"  { description = "Uninstall every version of the module installed in `scope`" }
     }
-    param "version" { description = "Exact version to install, e.g. 2.1.0 or a prerelease such as 2.1.0-beta1 (matched against the manifest's Prerelease label), or a PSResourceGet range such as [1.0.0, 3.0.0); empty accepts any installed version and installs the newest" type = "string" default = "" }
+    param "version" { description = "Exact version to install, e.g. 2.1.0 (a short 2.1 is 2.1.0) or a prerelease such as 2.1.0-beta1 (matched against the manifest's Prerelease label), a NuGet range such as [1.0.0, 3.0.0), (1.0, ) or [1.2.3], or a wildcard such as 2.* or 2.1.*. An installed version outside the range is drift, and the newest version inside it is installed next to it; a prerelease counts in a range only with `prerelease` set or when the range names one. PowerShellGet v2 cannot install a range: there, a range that no installed version satisfies is an error. Empty or * accepts any installed version and installs the newest" type = "string" default = "" }
     param "prerelease" { description = "Allow prerelease versions to satisfy `version`" type = "bool" default = false }
     param "repository" { description = "Repository the module is installed from; empty searches every registered repository" type = "string" default = "" }
     param "scope" {
@@ -1210,7 +1210,7 @@ package "windows_powershell" {
       symbol "present" { description = "Install the script" }
       symbol "absent"  { description = "Uninstall the script" }
     }
-    param "version" { description = "Exact version to install, or a PSResourceGet range; empty installs the newest" type = "string" default = "" }
+    param "version" { description = "Exact version to install, e.g. 2.1.0 (a short 2.1 is 2.1.0), a NuGet range such as [1.0.0, 3.0.0), (1.0, ) or [1.2.3], or a wildcard such as 2.* or 2.1.*. An installed version outside the range is drift, and the newest version inside it is installed in its place; a prerelease counts in a range only with `prerelease` set or when the range names one. PowerShellGet v2 cannot install a range: there, a range that no installed version satisfies is an error. Empty or * accepts any installed version and installs the newest" type = "string" default = "" }
     param "prerelease" { description = "Allow prerelease versions" type = "bool" default = false }
     param "repository" { description = "Repository the script is installed from; empty searches every registered repository" type = "string" default = "" }
     param "scope" {
