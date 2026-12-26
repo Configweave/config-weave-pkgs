@@ -84,11 +84,18 @@ fn probe(name: string, program: string) -> Result[string, string] {
 // other protocol, so apply only writes one, and check only compares it, here.
 fn has_ports(protocol: string) -> bool { protocol == "TCP" || protocol == "UDP" }
 
-// Empty means any, and apply writes it as `Any` so a narrowed filter is
-// widened back rather than left in place.
+fn is_any(v: string) -> bool { v.trim().to_lower() == "any" }
+
+// Whether the step names the filter. `any` names it, and says no limit.
+fn named(params: Value, key: string) -> bool { items(common::param_str(params, key, "")).len() > 0 }
+
+// The value apply writes. Any case of `any` becomes the cmdlets' own
+// spelling. An empty filter is Any too: it only gets this far on a new rule,
+// or on one that has no such limit (refuse_unnamed_limits).
 fn or_any(params: Value, key: string) -> string {
+    if !named(params, key) { return "Any" }
     let v = common::param_str(params, key, "")
-    if v == "" { "Any" } else { v }
+    if is_any(v) { "Any" } else { v }
 }
 
 fn ps_any_items(params: Value, key: string) -> string { common::ps_list(items(or_any(params, key))) }
@@ -220,8 +227,34 @@ fn norm_list(s: string, addresses: bool) -> string {
     items.join(",")
 }
 
-// A filter the step leaves empty must read back as Any: a rule narrowed by
-// hand lets less traffic through than the step asks for.
+// An error naming every limit of the existing rule `m` that the step does not
+// name. Removing one would open the rule, and leaving it would report a rule
+// narrower than the step reads, so the author has to choose.
+fn refuse_unnamed_limits(name: string, m: Value, params: Value) -> Result[unit, string] {
+    let limits: List[string] = []
+    let profile = norm_list(common::get_str(m, "profile"), false)
+    // The sorted, joined profiles are the symbol that stands for them.
+    if !common::has(params, "profile") && profile != "any" { limits.push("profile is :" + profile.replace(",", "_")) }
+    for key in ["program", "service", "interface", "local_address", "remote_address"] {
+        let v = common::get_str(m, key)
+        if !named(params, key) && !is_any(v) { limits.push(key + " is '" + v + "'") }
+    }
+    // Windows can report a port for an ICMP rule, where it limits nothing.
+    if has_ports(common::get_str(m, "protocol").to_upper()) {
+        let protocol = ps_protocol(params)?
+        for key in ["local_port", "remote_port"] {
+            let v = common::get_str(m, key)
+            if !named(params, key) && !is_any(v) {
+                let note = if has_ports(protocol) { "" } else { " (the step's protocol has no ports, so only any is possible)" }
+                limits.push(key + " is '" + v + "'" + note)
+            }
+        }
+    }
+    if limits.len() == 0 { return Ok(()) }
+    Err("firewall rule '" + name + "' has a limit that the step does not name: " + limits.join(", ") +
+        ". Nothing was changed. Write the value into the step to keep the limit, or any to remove it")
+}
+
 fn same_list(m: Value, params: Value, key: string, addresses: bool) -> bool {
     norm_list(common::get_str(m, key), addresses) == norm_list(or_any(params, key), addresses)
 }
@@ -234,8 +267,9 @@ fn check(params: Value) -> Result[CheckResult, string] {
         return Ok(CheckResult::NotConfigured)
     }
     if st == "ABSENT" { return Ok(CheckResult::NotConfigured) }
-    // Every field apply writes is compared, spelled the way apply writes it.
     let m = common::parse(st)?
+    refuse_unnamed_limits(name, m, params)?
+    // Every field apply writes is compared, spelled the way apply writes it.
     if common::get_bool(m, "enabled") != common::param_bool(params, "enabled", true) { return Ok(CheckResult::NotConfigured) }
     if common::get_str(m, "direction") != ps_direction(params)? { return Ok(CheckResult::NotConfigured) }
     if common::get_str(m, "action") != ps_action(params)? { return Ok(CheckResult::NotConfigured) }
@@ -267,6 +301,9 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         common::ps("removing firewall rule '" + name + "'", fetch + "if ($r) {{ Remove-NetFirewallRule -Name " + qn + " }}")?
         return Ok(ApplyResult::Success)
     }
+    // The rule can have appeared or changed since check.
+    let st = probe(name, or_any(params, "program"))?
+    if st != "ABSENT" { refuse_unnamed_limits(name, common::parse(st)?, params)? }
     let protocol = ps_protocol(params)?
     // A protocol without ports still gets both as Any, so a rule moving from
     // TCP or UDP to ICMP or Any drops the port lists it had.
