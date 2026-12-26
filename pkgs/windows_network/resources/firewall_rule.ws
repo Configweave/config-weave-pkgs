@@ -54,19 +54,23 @@ fn rule_name(params: Value) -> Result[string, string] {
 }
 
 // 'ABSENT' or a JSON object { enabled, direction, action, profile, protocol,
-// local_port, remote_address }. The port and address filters are separate CIM
-// objects, read in the same PowerShell call so check stays one round trip;
-// their multi-valued fields come back comma-joined.
+// local_port, remote_port, local_address, remote_address, program, service,
+// interface }. The filters are separate CIM objects, read in the same
+// PowerShell call so check stays one round trip; their multi-valued fields
+// come back comma-joined.
 fn probe(name: string) -> Result[string, string] {
     common::ps("reading firewall rule '" + name + "'",
         "$r = $null; try {{ $r = Get-NetFirewallRule -Name " + common::ps_q(name) + " }} " +
         "catch {{ if ($_.CategoryInfo.Category -ne 'ObjectNotFound') {{ throw }} }}; " +
         "if ($null -eq $r) {{ 'ABSENT' }} else {{ " +
         "$pf = $r | Get-NetFirewallPortFilter; $af = $r | Get-NetFirewallAddressFilter; " +
+        "$app = $r | Get-NetFirewallApplicationFilter; $sf = $r | Get-NetFirewallServiceFilter; $if = $r | Get-NetFirewallInterfaceFilter; " +
         "[pscustomobject]@{{ enabled = ([string]$r.Enabled -eq 'True'); " +
         "direction = [string]$r.Direction; action = [string]$r.Action; profile = [string]$r.Profile; " +
         "protocol = [string]$pf.Protocol; local_port = (@($pf.LocalPort) -join ','); " +
-        "remote_address = (@($af.RemoteAddress) -join ',') }} | ConvertTo-Json -Compress }}")
+        "remote_port = (@($pf.RemotePort) -join ','); local_address = (@($af.LocalAddress) -join ','); " +
+        "remote_address = (@($af.RemoteAddress) -join ','); program = [string]$app.Program; " +
+        "service = [string]$sf.Service; interface = (@($if.InterfaceAlias) -join ',') }} | ConvertTo-Json -Compress }}")
 }
 
 // Ports only exist for TCP and UDP: the cmdlets reject a port list for any
@@ -167,6 +171,8 @@ fn norm_list(s: string, addresses: bool) -> string {
     items.join(",")
 }
 
+fn is_any(m: Value, field: string) -> bool { common::get_str(m, field).to_lower() == "any" }
+
 fn check(params: Value) -> Result[CheckResult, string] {
     let name = rule_name(params)?
     let st = probe(name)?
@@ -188,6 +194,12 @@ fn check(params: Value) -> Result[CheckResult, string] {
     }
     if norm_list(common::get_str(m, "remote_address"), true) != norm_list(want_remote_address(params), true) {
         return Ok(CheckResult::NotConfigured)
+    }
+    // A rule narrowed by a filter the step does not name lets less traffic
+    // through than the step asks for.
+    if has_ports(protocol) && !is_any(m, "remote_port") { return Ok(CheckResult::NotConfigured) }
+    for field in ["local_address", "program", "service", "interface"] {
+        if !is_any(m, field) { return Ok(CheckResult::NotConfigured) }
     }
     Ok(CheckResult::AlreadyConfigured)
 }
@@ -211,7 +223,8 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         " -LocalPort " + port +
         " -Profile " + common::ps_q(ps_profile(params)?) +
         " -Enabled " + (if common::param_bool(params, "enabled", true) { "True" } else { "False" }) +
-        " -RemoteAddress " + ps_items(want_remote_address(params))
+        " -RemoteAddress " + ps_items(want_remote_address(params)) +
+        " -RemotePort Any -LocalAddress Any -Program Any -Service Any -InterfaceAlias Any"
     common::ps("configuring firewall rule '" + name + "'",
         fetch +
         "if ($null -eq $r) {{ New-NetFirewallRule -Name " + qn + " -DisplayName " + qn + shared + " | Out-Null }} " +
