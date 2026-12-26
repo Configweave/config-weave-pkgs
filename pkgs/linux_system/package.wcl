@@ -49,21 +49,22 @@ package "linux_system" {
   }
 
   resource "cron_job" {
-    description = "Ensure a single /etc/cron.d job entry is present or absent, one file per job"
+    description = "Manage one named job. Requires cron or crond installed. Standalone cron uses /etc/cron.d/<name>. With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. This resource does not start the daemon"
     script = "resources/cron_job.ws"
-    concurrency = "parallel"
+    concurrency = "exclusive"
+    lock = "crontab"
     param "name" { description = "Job name, also the /etc/cron.d file name: letters, digits, '_' and '-' only, since cron ignores any other file name" type = "string" required = true }
     param "ensure" {
       description = "Desired state: :present or :absent"
       type = "symbol"
       default = :present
 
-      symbol "present" { description = "Write the cron.d entry" }
-      symbol "absent"  { description = "Remove the cron.d entry" }
+      symbol "present" { description = "Write the job" }
+      symbol "absent"  { description = "Remove the job. On BusyBox specify the same user as for creation" }
     }
     param "schedule" { description = "Cron schedule: five fields such as '*/5 * * * *', or an @keyword such as @daily (required when present)" type = "string" default = "" }
-    param "command" { description = "Command to run (required when present), on one line. cron turns an unescaped % into a newline and feeds the rest to stdin, so write a literal % as \\%" type = "string" default = "" }
-    param "user" { description = "User to run as, a single name without whitespace" type = "string" default = "root" }
+    param "command" { description = "Command to run (required when present), on one line. In cron.d write a literal % as \\%. BusyBox passes the command to the shell unchanged" type = "string" default = "" }
+    param "user" { description = "User to run as, a single name without whitespace. On BusyBox the job name is local to this user" type = "string" default = "root" }
   }
 
   resource "fstab_mount" {

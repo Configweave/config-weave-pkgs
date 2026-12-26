@@ -242,9 +242,14 @@ Core system settings. 6 resources:
   that exists (Debian, Ubuntu, Arch), and uses `localedef` elsewhere (RHEL,
   Fedora: needs `glibc-locale-source` or a `glibc-langpack-*`). With
   neither, it errors. `:absent` comments the line out.
-- `cron_job` — one `/etc/cron.d/<name>` file per job. Names are
-  `[A-Za-z0-9_-]+` (cron ignores any other file name), and a literal `%` in
-  `command` must be written `\%`.
+- `cron_job` requires an installed `cron` or `crond`. Start the daemon
+  separately. Names must match `[A-Za-z0-9_-]+`. Standalone cron uses one
+  `/etc/cron.d/<name>` file per job. Escape a literal `%` as `\%` there.
+  With only BusyBox cron (as on Alpine), the resource uses `crontab` to
+  manage the line after `# config-weave: <name>` in the selected user's
+  table. BusyBox passes the command unchanged to the shell. Use the same
+  `user` (default `root`) for removal, including when moving a job to
+  another user.
 - `fstab_mount` — exactly one fstab entry per mount point, written through a
   temp file. With `mount = true` it also keeps the mount live: it creates the
   mount point, mounts it, remounts when the options change, and unmounts

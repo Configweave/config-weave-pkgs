@@ -2,9 +2,25 @@ use value
 use fs
 use path
 use common
+use shell
 
-// One file per job under /etc/cron.d keeps jobs independent (parallel-safe)
-// and makes removal a simple delete. cron reads only files whose names are
+// Prefer a standalone daemon over a BusyBox applet. A cron.d directory
+// can be installed by other packages even when no daemon is installed.
+fn busybox_cron() -> Result[bool, string] {
+    let busybox = false
+    for daemon in ["cron", "crond"] {
+        let found = shell::bash("PATH=$PATH:/usr/sbin:/sbin; command -v " + daemon, Value::Null)?
+        if !found.success { continue }
+        let file = common::q(found.stdout.trim())
+        let applet = shell::bash("test " + file + " -ef /bin/busybox || test " + file + " -ef /usr/bin/busybox", Value::Null)?
+        if !applet.success { return Ok(false) }
+        busybox = true
+    }
+    if !busybox { return Err("cron_job requires cron or crond to be installed") }
+    Ok(true)
+}
+
+// cron reads only files whose names are
 // letters, digits, underscores and hyphens (run-parts rules), so anything
 // else is rejected rather than written and silently ignored; that also
 // keeps the name from walking out of /etc/cron.d.
@@ -37,28 +53,93 @@ fn validate_entry(params: Value) -> Result[unit, string] {
     Ok(())
 }
 
-fn desired(params: Value, name: string) -> string {
+fn desired(params: Value, name: string, per_user: bool) -> string {
     let schedule = common::param_str(params, "schedule", "").trim()
-    let user = common::param_str(params, "user", "root")
+    let user = if per_user { "" } else { common::param_str(params, "user", "root") + " " }
     let command = common::param_str(params, "command", "")
-    "# config-weave: " + name + "\n" + schedule + " " + user + " " + command + "\n"
+    "# config-weave: " + name + "\n" + schedule + " " + user + command
+}
+
+// A marker owns exactly the following job. Keep its position and collapse
+// duplicates. Never consume a neighbouring comment or environment setting.
+fn edit_table(text: string, name: string, entry: string) -> Result[string, string] {
+    let lines = text.split("\n")
+    let out = []
+    let skip = false
+    let found = false
+    for i in 0..lines.len() {
+        if skip {
+            skip = false
+            continue
+        }
+        if lines[i] != "# config-weave: " + name {
+            out.push(lines[i])
+            continue
+        }
+        let job = lines.get(i + 1).unwrap_or("").trim()
+        if job == "" || job.starts_with("#") || job.replace("\t", " ").split(" ")[0].contains("=") {
+            return Err("expected a job after crontab marker for " + name)
+        }
+        if !found && entry != "" { out.push(entry) }
+        found = true
+        skip = true
+    }
+    let updated = out.join("\n")
+    if found || entry == "" { return Ok(updated) }
+    let sep = if text == "" || text.ends_with("\n") { "" } else { "\n" }
+    Ok(text + sep + entry + "\n")
+}
+
+// Use crontab for both reads and writes so BusyBox selects its own spool
+// and notifies crond. Re-read at apply time under the resource lock.
+fn user_table(params: Value, name: string, write: bool) -> Result[bool, string] {
+    let user = common::param_str(params, "user", "root")
+    common::one_line("user", user)?
+    if user == "" || common::has_space(user) || user.contains("/") { return Err("invalid crontab user") }
+    let entry = ""
+    if common::want_present(params)? {
+        validate_entry(params)?
+        entry = desired(params, name, true)
+    }
+    let cmd = "crontab -u " + common::q(user)
+    let listed = shell::bash(cmd + " -l", Value::Null)?
+    let text = listed.stdout
+    if !listed.success {
+        if !listed.stderr.contains("No such file or directory") { return Err(common::cmd_err("list crontab", listed)) }
+        text = ""
+    }
+    let updated = edit_table(text, name, entry)?
+    if updated == text { return Ok(false) }
+    if write {
+        let result = shell::bash(cmd + " -", Value::Map(#{ "stdin": Value::String(updated) }))?
+        if !result.success { return Err(common::cmd_err("install crontab", result)) }
+    }
+    Ok(true)
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let name = common::param_str(params, "name", "")
     validate_name(name)?
+    if busybox_cron()? {
+        if user_table(params, name, false)? { return Ok(CheckResult::NotConfigured) }
+        return Ok(CheckResult::AlreadyConfigured)
+    }
     let p = job_path(name)
     if !common::want_present(params)? {
         if fs::exists(p) { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
     validate_entry(params)?
-    if fs::is_file(p) && fs::read(p).unwrap_or("") == desired(params, name) { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
+    if fs::is_file(p) && fs::read(p).unwrap_or("") == desired(params, name, false) + "\n" { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let name = common::param_str(params, "name", "")
     validate_name(name)?
+    if busybox_cron()? {
+        user_table(params, name, true)?
+        return Ok(ApplyResult::Success)
+    }
     let p = job_path(name)
     if !common::want_present(params)? {
         if fs::exists(p) { fs::delete(p)? }
@@ -66,6 +147,6 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     }
     validate_entry(params)?
     fs::mkdir(path::parent(p))?
-    common::write_atomic(p, desired(params, name))?
+    common::write_atomic(p, desired(params, name, false) + "\n")?
     Ok(ApplyResult::Success)
 }
