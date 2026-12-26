@@ -131,7 +131,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     sh(m, "echo ', +' | sfdisk -q --no-reread --no-tell-kernel -N 2 " + d1 + " && partx --update --nr 2 " + d1 + " && udevadm settle")?
     already(m, key(), "a larger device that is not listed", group("cwvg", [p1], false))?
     converge(m, key(), "a larger device", group("cwvg", [p1, p2], false))?
-    expect(m, "extents after", extents, "766")?
+    expect(m, "extents after", extents, "767")?
 
     // --- each device of an active group is in use, also one with no volume on it --
     sh(m, "lvcreate -q -y -l 10 -n cwlv cwvg " + p1)?

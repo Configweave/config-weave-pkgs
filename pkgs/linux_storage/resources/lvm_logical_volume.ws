@@ -239,7 +239,11 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     } else if p.action == "reduce" {
         common::need(["lvreduce"])?
         shrink_filesystem(p)?
-        common::run("making the logical volume " + p.dev + " smaller", "lvreduce --yes" + extents + " -- " + lv)?
+        // LVM since 2.03.17 looks at the file system itself. That is a second
+        // guard for ext, but it refuses every btrfs, also one that is small
+        // enough by now.
+        let skip = p.content.kind == "btrfs" && common::sh("lvreduce --help 2>&1 | grep -q -e '--fs '")?.success
+        common::run("making the logical volume " + p.dev + " smaller", "lvreduce --yes" + (if skip { " --fs ignore" } else { "" }) + extents + " -- " + lv)?
     } else {
         if p.action == "extend" { common::run("growing the logical volume " + p.dev, "lvextend" + extents + " -- " + lv)? }
         grow_filesystem(p)?
