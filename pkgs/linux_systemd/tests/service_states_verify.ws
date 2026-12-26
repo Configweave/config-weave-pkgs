@@ -30,7 +30,7 @@ fn problems() -> Result[List[string], string] {
     if shell::bash("kill -0 " + pid, Value::Null)?.success { errs.push("cw-startgone's process (pid " + pid + ") is still running") }
 
     let out = rerun()?
-    if !out.contains(d + "cw-masked.service is masked") { errs.push("no masked error for cw-masked: " + out) }
+    if !out.contains(d + "cw-masked.service is masked") { errs.push("no masked error for cw-masked") }
     if fs::read_link(d + "cw-masked.service").unwrap_or("") != "/dev/null" { errs.push("cw-masked is no longer masked") }
 
     if fs::read_link(d + "cw-alias.service").is_ok() { errs.push("cw-alias.service is still a link") }
