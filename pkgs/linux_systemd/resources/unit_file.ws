@@ -32,9 +32,10 @@ fn reloading(params: Value) -> Result[bool, string] {
 }
 
 // Whether deleting the file leaves no unit of that name. A drop-in or a
-// file without a unit type is no unit, a mask hides one, an alias link only names another one, and slices
-// and devices exist without a file. The same file in another directory of
-// systemd takes over, and so does the template of an instance.
+// file without a unit type is no unit, a mask hides one, an alias link only
+// names another one, and slices and devices exist without a file. The same
+// file in another directory of systemd takes over, and so does the template
+// of an instance.
 fn takes_unit_away(name: string, p: string) -> Result[bool, string] {
     if name.contains("/") || !common::has_unit_type(name) { return Ok(false) }
     if name.ends_with(".slice") || name.ends_with(".device") { return Ok(false) }
