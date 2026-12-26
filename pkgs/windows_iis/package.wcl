@@ -4197,4 +4197,32 @@ package "windows_iis" {
       properties { ensure = :absent }
     }
   }
+
+  // On its own machine, not in group win2025: it needs no state of the other
+  // tests, so it runs alone with a filter.
+  test "certificate_renewal_converges" {
+    description = "An expired certificate does not count as present: the PFX is imported and an https binding by subject takes the new certificate"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes and no pipes. IIS goes in
+    // here because every step is checked before the first one applies, and
+    // each check loads the WebAdministration module. M mints a certificate
+    // in a store and X exports one to a PFX. The PFX files with a newer
+    // certificate come from CurrentUser\My, which the resource never reads.
+    setup = "mkdir C:\\weave-cert && powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; $p = ConvertTo-SecureString -String weavepass -AsPlainText -Force; function M($n, $s, $d) { New-SelfSignedCertificate -DnsName $n -CertStoreLocation Cert:\\$s\\My -NotBefore (Get-Date).AddDays(-400) -NotAfter (Get-Date).AddDays($d) }; function X($c, $f) { Export-PfxCertificate -Cert $c -FilePath C:\\weave-cert\\$f -Password $p }; M weave-expired.local LocalMachine -10; X (M weave-expired.local CurrentUser 300) expired.pfx"
+    verify = "tests/iis_certificate_renewal_verify.ws"
+
+    step "expired_certificate" {
+      description = "The store holds only an expired certificate with the subject, so the PFX is imported"
+      resource = "certificate"
+      properties { pfx_path = "C:\\weave-cert\\expired.pfx" password = "weavepass" subject = "CN=weave-expired.local" }
+    }
+
+    step "https_binding" {
+      description = "The binding finds the new certificate by its subject"
+      resource = "binding"
+      requires = ["expired_certificate"]
+      properties { site = "Default Web Site" protocol = :https port = 8443 certificate_subject = "CN=weave-expired.local" }
+    }
+  }
 }
