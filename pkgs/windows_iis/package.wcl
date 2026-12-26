@@ -1726,7 +1726,7 @@ package "windows_iis" {
       type = "symbol"
       default = :present
 
-      symbol "present" { description = "Import the PFX if no certificate with this identity is in the store" }
+      symbol "present" { description = "Import the PFX if the store holds no certificate with this thumbprint, or no unexpired one with this subject" }
       symbol "absent"  { description = "Remove the certificate from the store" }
     }
     param "store" {
@@ -1737,12 +1737,13 @@ package "windows_iis" {
       symbol "my"          { description = "LocalMachine\\My, the Personal store IIS Manager shows by default" }
       symbol "web_hosting" { description = "LocalMachine\\WebHosting, which scales to many more certificates and is the right store for shared hosting" }
     }
-    param "pfx_path" { description = "Local path or HTTP(S) URL of the .pfx to import; required when present and the certificate is missing" type = "string" default = "" }
+    param "pfx_path" { description = "Local path or HTTP(S) URL of the .pfx to import; required when present and the certificate is missing or, identified by subject, expired. The file is read only when an import or a renewal is due" type = "string" default = "" }
     param "password" { description = "Password protecting the .pfx; empty for an unprotected file. Passed to PowerShell through the environment and never logged" type = "string" default = "" }
     param "sha256" { description = "Expected SHA-256 of the .pfx, hex. When given, the file is checked before import and a mismatch fails the step; recommended for a URL. A downloaded copy is deleted after the import either way" type = "string" default = "" }
     param "thumbprint" { description = "SHA-1 thumbprint identifying the certificate. Give this when you know it — it is the only identity that cannot match the wrong certificate. After an import the step fails unless a certificate matching it (or subject) is in the store" type = "string" default = "" }
-    param "subject" { description = "Subject to identify the certificate by when thumbprint is empty, such as CN=www.example.com. With ensure = :absent, more than one certificate with this subject is an error: give thumbprint to say which" type = "string" default = "" }
+    param "subject" { description = "Subject to identify the certificate by when thumbprint is empty, such as CN=www.example.com. An expired certificate does not count as present: the PFX is imported beside it, and the step fails if the PFX has expired too. The old certificate stays in the store. With ensure = :absent, more than one certificate with this subject, expired ones included, is an error: give thumbprint to say which" type = "string" default = "" }
     param "exportable" { description = "Mark the private key exportable, so the certificate can be moved to another node later. Applied at import only: the exportability of a key already in the store cannot be changed" type = "bool" default = false }
+    param "renew_before" { description = "With subject: import the PFX once the certificate in the store expires within this span and the PFX holds one that expires later. Until it does, the step stays converged and logs a warning. A PFX given as a URL is downloaded by each check in that span. A binding step with certificate_subject takes the new certificate, at the latest on the next run. Not allowed with thumbprint. The default, 0s, replaces a certificate only after it has expired" type = "duration" default = 0s }
   }
 
   // Converges on "the store holds an unexpired self-signed certificate for
@@ -4195,6 +4196,90 @@ package "windows_iis" {
       resource = "rewrite_module"
       requires = ["site_absent"]
       properties { ensure = :absent }
+    }
+  }
+
+  // On its own machine, not in group win2025: it needs no state of the other
+  // tests, so it runs alone with a filter.
+  test "certificate_renewal_converges" {
+    description = "An expired certificate does not count as present, renew_before replaces one early when the PFX is newer, and a valid certificate is left alone"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes and no pipes. IIS goes in
+    // here because every step is checked before the first one applies, and
+    // each check loads the WebAdministration module. M mints a certificate
+    // in a store and X exports one to a PFX. The PFX files with a newer
+    // certificate come from CurrentUser\My, which the resource never reads.
+    // The .txt copy is a PFX that IIS serves without a MIME type of its own.
+    setup = "mkdir C:\\weave-cert && powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; $p = ConvertTo-SecureString -String weavepass -AsPlainText -Force; function M($n, $s, $d) { New-SelfSignedCertificate -DnsName $n -CertStoreLocation Cert:\\$s\\My -NotBefore (Get-Date).AddDays(-400) -NotAfter (Get-Date).AddDays($d) }; function X($c, $f) { Export-PfxCertificate -Cert $c -FilePath C:\\weave-cert\\$f -Password $p }; M weave-expired.local LocalMachine -10; X (M weave-expired.local CurrentUser 300) expired.pfx; M weave-due.local LocalMachine 5; X (M weave-due.local CurrentUser 300) due.pfx; M weave-url.local LocalMachine 5; X (M weave-url.local CurrentUser 300) url.pfx; Copy-Item C:\\weave-cert\\url.pfx C:\\inetpub\\wwwroot\\url.txt; X (M weave-same.local LocalMachine 5) same.pfx; X (M weave-dead.local LocalMachine -10) dead.pfx"
+    verify = "tests/iis_certificate_renewal_verify.ws"
+
+    step "expired_certificate" {
+      description = "The store holds only an expired certificate with the subject, so the PFX is imported"
+      resource = "certificate"
+      properties { pfx_path = "C:\\weave-cert\\expired.pfx" password = "weavepass" subject = "CN=weave-expired.local" }
+    }
+
+    step "https_binding" {
+      description = "The binding finds the new certificate by its subject"
+      resource = "binding"
+      requires = ["expired_certificate"]
+      properties { site = "Default Web Site" protocol = :https port = 8443 certificate_subject = "CN=weave-expired.local" }
+    }
+
+    step "due_certificate" {
+      description = "A certificate inside renew_before is replaced from a newer PFX"
+      resource = "certificate"
+      properties { pfx_path = "C:\\weave-cert\\due.pfx" password = "weavepass" subject = "CN=weave-due.local" renew_before = 30d }
+    }
+
+    step "due_certificate_url" {
+      description = "The same from a URL, which check downloads to compare"
+      resource = "certificate"
+      properties { pfx_path = "http://localhost/url.txt" password = "weavepass" subject = "CN=weave-url.local" renew_before = 30d }
+    }
+
+    step "due_without_newer_pfx" {
+      description = "Inside renew_before, a PFX with the same certificate changes nothing"
+      resource = "certificate"
+      expect = "already_configured"
+      properties { pfx_path = "C:\\weave-cert\\same.pfx" password = "weavepass" subject = "CN=weave-same.local" renew_before = 30d }
+    }
+
+    step "due_without_pfx" {
+      description = "Inside renew_before without a PFX, the valid certificate counts"
+      resource = "certificate"
+      expect = "already_configured"
+      properties { subject = "CN=weave-same.local" renew_before = 30d }
+    }
+
+    // A playbook may delete the PFX once it is imported.
+    step "valid_certificate" {
+      description = "Without renew_before a valid certificate counts until it expires, and the PFX is not read"
+      resource = "certificate"
+      expect = "already_configured"
+      properties { pfx_path = "C:\\weave-cert\\deleted.pfx" subject = "CN=weave-same.local" }
+    }
+
+    step "expired_pfx" {
+      description = "A PFX whose own certificate has expired is an error"
+      resource = "certificate"
+      expect = "error"
+      properties { pfx_path = "C:\\weave-cert\\dead.pfx" password = "weavepass" subject = "CN=weave-dead.local" }
+    }
+
+    step "expired_without_pfx" {
+      description = "An expired certificate and no PFX is an error"
+      resource = "certificate"
+      expect = "error"
+      properties { subject = "CN=weave-dead.local" }
+    }
+
+    step "renew_before_with_thumbprint" {
+      description = "renew_before together with thumbprint is refused"
+      resource = "certificate"
+      expect = "error"
+      properties { thumbprint = "0000000000000000000000000000000000000000" renew_before = 30d }
     }
   }
 }
