@@ -509,6 +509,70 @@ package "windows_network" {
     }
   }
 
+  // Verify proves that each refused rule is as it was seeded, and that the
+  // refused new rule does not exist.
+  test "firewall_rule_port_without_ports_refused" {
+    description = "A port with a protocol that has no ports is an error that changes nothing; any and a removal are not"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-noport-any-local -DisplayName weave-noport-any-local -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6501; New-NetFirewallRule -Name weave-noport-any-remote -DisplayName weave-noport-any-remote -Direction Inbound -Action Allow -Protocol TCP -RemotePort 6502; New-NetFirewallRule -Name weave-noport-icmp-local -DisplayName weave-noport-icmp-local -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6503; New-NetFirewallRule -Name weave-noport-icmp-remote -DisplayName weave-noport-icmp-remote -Direction Inbound -Action Allow -Protocol TCP -RemotePort 6504; New-NetFirewallRule -Name weave-noport-icmp-same -DisplayName weave-noport-icmp-same -Direction Inbound -Action Allow -Protocol ICMPv4; New-NetFirewallRule -Name weave-noport-moved -DisplayName weave-noport-moved -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6506 -RemotePort 6507; New-NetFirewallRule -Name weave-noport-gone -DisplayName weave-noport-gone -Direction Inbound -Action Allow -Protocol ICMPv4"
+    verify = "tests/firewall_no_ports_verify.ws"
+
+    step "any_local_port_refused" {
+      description = "A local port with protocol any does not open the rule"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-noport-any-local" protocol = :any local_port = "6501" }
+    }
+
+    step "any_remote_port_refused" {
+      description = "A remote port with protocol any does not open the rule"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-noport-any-remote" protocol = :any remote_port = "6502" }
+    }
+
+    step "icmp_local_port_refused" {
+      description = "A local port with ICMPv4 does not change the rule"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-noport-icmp-local" protocol = :icmpv4 local_port = "6503" }
+    }
+
+    step "icmp_remote_port_refused" {
+      description = "A remote port with ICMPv4 does not change the rule"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-noport-icmp-remote" protocol = :icmpv4 remote_port = "6504" }
+    }
+
+    step "same_rule_refused" {
+      description = "A port is refused too when the rule matches every other param"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-noport-icmp-same" protocol = :icmpv4 local_port = "6505" }
+    }
+
+    step "new_rule_refused" {
+      description = "A new rule is not created without the port that the step gives"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-noport-new" protocol = :any local_port = "any, 6508" }
+    }
+
+    step "ports_any" {
+      description = "A rule with ports moves to ICMPv4 when the step writes any"
+      resource = "firewall_rule"
+      properties { name = "weave-noport-moved" protocol = :icmpv4 local_port = "any" remote_port = "Any" }
+    }
+
+    step "absent_with_port" {
+      description = "A rule is deleted whatever port the step gives"
+      resource = "firewall_rule"
+      properties { name = "weave-noport-gone" ensure = :absent protocol = :icmpv4 local_port = "443" }
+    }
+  }
+
   // Windows stores the short lowercase spelling, and unlike IPv4 keeps the
   // host bits as written. The seeded rule covers the wanted subnets already,
   // so it must read as converged from the start.
