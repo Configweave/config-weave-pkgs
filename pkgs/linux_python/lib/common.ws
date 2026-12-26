@@ -1,4 +1,5 @@
 use value
+use log
 use shell
 use json
 use regex
@@ -18,6 +19,14 @@ fn want_present(params: Value) -> Result[bool, string] {
     if e == "present" { return Ok(true) }
     if e == "absent" { return Ok(false) }
     Err("invalid 'ensure' value '" + e + "' (expected :present or :absent)")
+}
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
 }
 
 // A failed command's error: stderr, else stdout, always with the exit code.
@@ -66,14 +75,12 @@ fn executable(v: string) -> Result[unit, string] {
     Ok(())
 }
 
-// An existing virtual environment, given as an absolute path. It is never
-// created: a missing one, or one without bin/python, is an error.
+// A virtual environment, given as an absolute path. Whether it is there is the
+// work of missing().
 fn virtualenv(v: string) -> Result[unit, string] {
     if !v.starts_with("/") { return Err("'virtualenv' '" + v + "' must be an absolute path") }
     if v.split("/").any(|p| p == "..") { return Err("'virtualenv' must not contain '..'") }
     if v.contains("\n") || v.contains("\r") { return Err("'virtualenv' must not contain line breaks") }
-    if !fs::is_dir(v) { return Err("virtualenv " + v + " does not exist (it is not created here)") }
-    if !fs::exists(path::join(v, "bin/python")) { return Err(v + " is not a virtual environment: it has no bin/python") }
     Ok(())
 }
 
@@ -103,6 +110,20 @@ fn select(params: Value) -> Result[Pip, string] {
     }
     executable(exe)?
     Ok(Pip { label: exe, var: "CW_PIP_EXE", val: exe })
+}
+
+// What an earlier step can still bring, or "" when nothing is missing: the
+// virtual environment, which is never created here, or the executable. A
+// directory that is there without bin/python is an error.
+fn missing(p: Pip) -> Result[string, string] {
+    if p.var == "CW_PIP_PY" {
+        let venv = path::parent(path::parent(p.val))
+        if !fs::is_dir(venv) { return Ok("virtualenv " + venv + " does not exist (it is not created here)") }
+        if !fs::exists(p.val) { return Err(venv + " is not a virtual environment: it has no bin/python") }
+        return Ok("")
+    }
+    let out = shell::bash("command -v \"$CW_PIP_EXE\" >/dev/null 2>&1", Value::Map(#{ "env": Value::Map(#{ "CW_PIP_EXE": Value::String(p.val) }) }))?
+    Ok(if out.success { "" } else { "executable '" + p.val + "' not found; is pip installed?" })
 }
 
 // pip never prompts, never checks PyPI for a newer pip, and does not warn

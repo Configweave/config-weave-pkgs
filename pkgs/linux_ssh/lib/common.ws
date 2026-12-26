@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use path
 use shell
@@ -65,6 +66,20 @@ fn valid_home(home: string) -> Result[unit, string] {
     if !home.starts_with("/") { return Err("'home' must be an absolute path") }
     for seg in home.split("/") { if seg == ".." { return Err("'home' must not contain '..'") } }
     Ok(())
+}
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
+}
+
+// getent exits 2 when it finds no such user; any other failure is an error of
+// getent itself.
+fn no_user(user: string) -> Result[bool, string] {
+    Ok(shell::bash("getent passwd -- " + q(user), Value::Null)?.code == 2)
 }
 
 // Field `n` (0-based) of the user's passwd entry.

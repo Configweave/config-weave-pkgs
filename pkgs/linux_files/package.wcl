@@ -100,7 +100,7 @@ package "linux_files" {
   }
 
   resource "permissions" {
-    description = "Ensure owner, group and mode on an existing path (not recursive). A symlink at path is followed: the target's attributes are compared and changed. A missing path is an error"
+    description = "Ensure owner, group and mode on an existing path (not recursive). A symlink at path is followed: the target's attributes are compared and changed. A missing path is reported as not configured, and is an error when the step is applied"
     script = "resources/permissions.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute target path (no .. segments)" type = "string" required = true }
@@ -1389,6 +1389,33 @@ SETUP
       resource = "file_substitution"
       expect = "error"
       properties { path = "/tmp/cw-sub-bad/../cw-sub-bad/keep.conf" pattern = "k" replacement = "x" }
+    }
+  }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // path that an earlier step has yet to make.
+  test "permissions_new_path" {
+    description = "permissions waits in check for a file that an earlier step makes, and fails in apply when nothing makes the path"
+    image = "debian:12"
+
+    step "file" {
+      description = "Make the file"
+      resource = "file"
+      properties { path = "/srv/cw-new.txt" content = "new\n" }
+    }
+
+    step "mode" {
+      description = "Set the mode of the new file"
+      resource = "permissions"
+      requires = ["file"]
+      properties { path = "/srv/cw-new.txt" mode = "0600" }
+    }
+
+    step "never" {
+      description = "A path that no step makes is an error"
+      resource = "permissions"
+      expect = "error"
+      properties { path = "/srv/cw-never.txt" mode = "0600" }
     }
   }
 }

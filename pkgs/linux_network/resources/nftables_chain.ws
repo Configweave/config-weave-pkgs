@@ -88,9 +88,9 @@ fn spec_text(want: Spec) -> string {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    common::require_nft()?
     let id = ident(params)?
     let want = wanted(params)?
+    if let Err(why) = common::require_nft() { return Ok(common::later(why)) }
     let have = current(id)?
     if !common::want_present(params)? {
         if have.is_some() { return Ok(CheckResult::NotConfigured) }

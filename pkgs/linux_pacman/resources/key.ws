@@ -31,6 +31,8 @@ fn state(fpr: string) -> Result[string, string] {
     Ok("missing")
 }
 
+fn no_keyring() -> string { gnupg_dir() + " does not exist: initialise pacman's keyring first (pacman-key --init)" }
+
 fn validate(params: Value) -> Result[string, string] {
     let fpr = fingerprint(params)?
     common::one_line("keyserver", common::param_str(params, "keyserver", ""))?
@@ -38,12 +40,12 @@ fn validate(params: Value) -> Result[string, string] {
     if content != "" && !content.contains("-----BEGIN PGP PUBLIC KEY BLOCK-----") {
         return Err("'content' is not an ASCII-armored public key")
     }
-    if !fs::is_dir(gnupg_dir()) { return Err(gnupg_dir() + " does not exist: initialise pacman's keyring first (pacman-key --init)") }
     Ok(fpr)
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let fpr = validate(params)?
+    if !fs::is_dir(gnupg_dir()) { return Ok(common::later(no_keyring())) }
     let s = state(fpr)?
     let ok = if common::want_present(params)? { s == "trusted" } else { s == "missing" }
     if ok { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
@@ -51,6 +53,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let fpr = validate(params)?
+    if !fs::is_dir(gnupg_dir()) { return Err(no_keyring()) }
     if !common::want_present(params)? {
         common::run("pacman-key --delete", "pacman-key --delete " + common::q(fpr))?
         return Ok(ApplyResult::Success)

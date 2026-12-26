@@ -56,7 +56,7 @@ fn tags_url() -> string { "https://github.com/PowerShell/PowerShell.git/info/ref
 
 fn release_tags() -> Result[List[string], string] {
     let what = "listing PowerShell releases from " + tags_url()
-    let hint = " (a version range needs that URL reachable; pin an exact version, or set url, to work offline)"
+    let hint = " (a version range, and \"latest\" when the newest release has no MSI, need that URL reachable; pin an exact version, or set url, to work offline)"
     let last = ""
     let attempt = 1
     while attempt <= 3 {
@@ -101,6 +101,54 @@ fn resolve_latest(params: Value) -> Result[string, string] {
     common::latest_release(common::param_str(params, "channel", "stable"), common::param_str(params, "latest_url", ""))
 }
 
+fn msi_url(v: string) -> Result[string, string] {
+    Ok("https://github.com/PowerShell/PowerShell/releases/download/v" + v + "/PowerShell-" + v + "-win-" + arch_tag()? + ".msi")
+}
+
+// Whether release `v` offers an MSI for this architecture. GitHub answers a
+// release file with a redirect and a missing one with 404, so nothing is
+// downloaded. Anything else is an error: it does not say either way.
+fn has_msi(v: string) -> Result[bool, string] {
+    let url = msi_url(v)?
+    let last = ""
+    let attempt = 1
+    while attempt <= 3 {
+        let resp = http::get(url, Value::Map(#{ "timeout": Value::Int(60), "redirects": Value::Bool(false) }))
+        if let Ok(r) = resp {
+            if r.status >= 200 && r.status < 400 { return Ok(true) }
+            if r.status == 404 { return Ok(false) }
+            last = "HTTP " + str(r.status)
+        } else if let Err(e) = resp {
+            if e.contains("404") { return Ok(false) }
+            last = e
+        }
+        attempt = attempt + 1
+        if attempt <= 3 { time::sleep(3000) }
+    }
+    Err("looking for the MSI of PowerShell " + v + " at " + url + " failed: " + last)
+}
+
+// What "latest" means for :msi and :winget on the stable channel, given the
+// channel's current release: that release when it offers an MSI, else the
+// newest stable release before it that does (7.7 ships only zip files and
+// MSIX). An installed build that is at least as new as `newest` settles the
+// check without looking for an MSI.
+fn latest_with_msi(params: Value, how: string, newest: string) -> Result[string, string] {
+    let m = params.as_map().unwrap_or(#{})
+    m.insert("version", Value::String(newest))
+    let current = installed_version(target_binary(Value::Map(m), how)?)?
+    if common::version_ok(current, newest, true) || has_msi(newest)? { return Ok(newest) }
+    let older = release_tags()?.filter(|t| vrange::exact(t) && !t.contains("-") && common::version_cmp(t, newest) < 0)
+    for v in vrange::newest(older, older.len()) {
+        if has_msi(v)? {
+            common::version_chars("the resolved release", v)?
+            log::info("PowerShell " + newest + " is the newest stable release, but it has no MSI. version = \"latest\" with method :" + how + " follows " + v + ", the newest stable release with an MSI. Use method :zip to install " + newest)
+            return Ok(v)
+        }
+    }
+    Err("no stable PowerShell release up to " + newest + " offers an MSI; use method :zip")
+}
+
 // The params with "latest" replaced by the release it resolves to, so every
 // helper below sees a concrete version. Removal needs no release: it removes
 // whatever build is there, so it never touches the network.
@@ -121,6 +169,9 @@ fn effective(params: Value, how: string, present: bool) -> Result[Value, string]
     }
     let m = params.as_map().unwrap_or(#{})
     let v = if present { resolve_latest(params)? } else { "" }
+    // An explicit url is what :msi installs, so there is no MSI to look for.
+    let from_msi = how == "winget" || (how == "msi" && common::param_str(params, "url", "") == "")
+    if present && from_msi && !preview(params) && !lts(params) { v = latest_with_msi(params, how, v)? }
     m.insert("version", Value::String(v))
     Ok(Value::Map(m))
 }
@@ -232,9 +283,14 @@ fn artefact_url(params: Value, how: string) -> Result[string, string] {
     // powershell-….
     let base = "https://github.com/PowerShell/PowerShell/releases/download/v" + v + "/"
     let arch = arch_tag()?
-    if how == "msi" { return Ok(base + "PowerShell-" + v + "-win-" + arch + ".msi") }
+    if how == "msi" { return msi_url(v) }
     if how == "zip" { return Ok(base + "PowerShell-" + v + "-win-" + arch + ".zip") }
     Ok(base + "powershell-" + v + "-linux-" + arch + ".tar.gz")
+}
+
+// The error for a release that :msi and :winget cannot install.
+fn no_msi(v: string) -> string {
+    "PowerShell " + v + " has no MSI, which methods :msi and :winget need. Use method :zip for it, or a version that has an MSI"
 }
 
 // Retried and checked against `sha256` (when set) by http::download. The
@@ -250,7 +306,10 @@ fn download(params: Value, how: string, file: string) -> Result[unit, string] {
         if n > 0 { return Ok(()) }
         return Err("downloading " + url + " failed: the download was empty")
     } else if let Err(e) = got {
-        if e.contains("404") { return Err("downloading " + url + " failed: the release has no such artefact (HTTP 404). PowerShell 7.7 previews, for example, ship no MSI; use :zip for them") }
+        if e.contains("404") {
+            if how == "msi" && common::param_str(params, "url", "") == "" { return Err(no_msi(version(params)?) + " (HTTP 404 from " + url + ")") }
+            return Err("downloading " + url + " failed: there is no such file (HTTP 404)")
+        }
         return Err(e)
     }
     Ok(())
@@ -318,6 +377,17 @@ fn install_winget(params: Value) -> Result[ApplyResult, string] {
         "CW_VERSION": Value::String(version(params)?),
         "CW_FORCE": Value::String(if installed { "1" } else { "0" })
     }, 2400)?
+    if out.code == common::winget_no_installer_code() {
+        let v = version(params)?
+        return Err("winget install " + winget_id(params) + " failed: " + no_msi(if v == "" { "(the newest release winget offers)" } else { v }))
+    }
+    if out.code == common::winget_no_version_code() {
+        // winget lists neither every release without an MSI nor every one
+        // with an MSI, so GitHub decides. When it cannot be asked, winget's
+        // own error stands.
+        let v = version(params)?
+        if v != "" && !has_msi(v).unwrap_or(true) { return Err("winget install " + winget_id(params) + " failed: " + no_msi(v)) }
+    }
     winget_result("winget install " + winget_id(params), out)
 }
 

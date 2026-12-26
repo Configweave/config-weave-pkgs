@@ -77,6 +77,14 @@ fn apply_fails(m: Machine, key: string, what: string, props: Value, needle: stri
     Ok(true)
 }
 
+// A tool that is not installed yet, which an earlier step can install.
+fn without_tool(m: Machine, tool: string, key: string, props: Value) -> Result[bool, string] {
+    sh(m, "p=$(command -v " + tool + ") && mv $p $p.cw")?
+    apply_fails(m, key, "without " + tool, props, "'" + tool + "' is not installed")?
+    sh(m, "p=$(command -v " + tool + ".cw) && mv $p $(dirname $p)/" + tool)?
+    Ok(true)
+}
+
 fn key() -> string { "linux_storage.lvm_volume_group" }
 
 fn group(name: string, devices: List[string], allow: bool) -> Value {
@@ -105,6 +113,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     refused(m, key(), "no devices", Value::Map(#{ "name": s("cwvg") }), "'devices' is required")?
     refused(m, key(), "a name that is taken in /dev", group("null", [d1], false), "/dev/null exists")?
     apply_fails(m, key(), "a device that does not exist", group("cwvg", ["/dev/cw-none"], false), "there is no device")?
+    without_tool(m, "vgs", key(), group("cwvg", [d1], false))?
     already(m, key(), "no group to remove", gone("cwvg"))?
 
     // --- data is refused, and always while mounted --------------------------------
@@ -146,7 +155,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     if c.status != "not_configured" { return Err(vm + ": a device of a group that is not active, allowed: expected not_configured, got " + c.status + " (" + c.message + ")") }
 
     // --- absent ----------------------------------------------------------------------
-    refused(m, key(), "remove a group with a volume", gone("cwvg"), "holds logical volumes (cwlv)")?
+    apply_fails(m, key(), "remove a group with a volume", gone("cwvg"), "holds logical volumes (cwlv)")?
     sh(m, "lvremove -q -y cwvg/cwlv")?
     converge(m, key(), "remove", gone("cwvg"))?
     expect(m, "the devices are blank", "wipefs " + p1 + "; wipefs " + p2 + "; wipefs " + d2 + "; pvs --noheadings", "")?

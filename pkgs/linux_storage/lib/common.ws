@@ -52,12 +52,21 @@ fn run(what: string, cmd: string) -> Result[unit, string] {
     Ok(())
 }
 
+// Which tool is not installed, or "". Every step is checked before the first
+// one is applied, so an earlier step can still install it: a plan answers
+// "wait", which check reports as not configured and apply as an error.
+fn missing_tool(tools: List[string]) -> Result[string, string] {
+    for t in tools {
+        if !sh("command -v " + q(t))?.success { return Ok("'" + t + "' is not installed on this machine") }
+    }
+    Ok("")
+}
+
 // Every tool a step runs is looked up before the step changes anything, so
 // a missing mkfs never leaves a wiped device behind.
 fn need(tools: List[string]) -> Result[unit, string] {
-    for t in tools {
-        if !sh("command -v " + q(t))?.success { return Err("'" + t + "' is not installed on this machine") }
-    }
+    let why = missing_tool(tools)?
+    if why != "" { return Err(why) }
     Ok(())
 }
 

@@ -9,11 +9,14 @@ use worktree
 // what `ref` points to now (git ls-remote), so a branch that moved on the
 // remote is drift even though the directory already exists. Every case
 // apply would refuse (a wrong origin, a non-repo destination, local
-// changes without force) is an error from check too. The decision lives
-// in worktree::plan so the two can never disagree.
+// changes without force) is an error from check too, except a git that is
+// not installed: an earlier step can still install it. The decision lives in
+// worktree::plan so the two can never disagree.
 fn check(params: Value) -> Result[CheckResult, string] {
     let p = worktree::plan(params)?
-    if p.get(0).unwrap_or("") == "converged" { return Ok(CheckResult::AlreadyConfigured) }
+    let action = p.get(0).unwrap_or("")
+    if action == "converged" { return Ok(CheckResult::AlreadyConfigured) }
+    if action == "wait" { log::warn("git is not installed on this host") }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -21,6 +24,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let p = worktree::plan(params)?
     let action = p.get(0).unwrap_or("")
     if action == "converged" { return Ok(ApplyResult::Success) }
+    if action == "wait" { return Err("git is not installed on this host") }
     let dest = worktree::dest_param(params)?
     if action == "remove" {
         // plan has already proven this is the top of a git work tree,

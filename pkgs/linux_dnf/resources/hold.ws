@@ -1,4 +1,5 @@
 use value
+use shell
 use common
 
 // dnf4 and yum print one lock per line as a NEVRA pattern: dnf4 as
@@ -26,8 +27,11 @@ fn nevra_name(line: string, bin: string) -> string {
     ""
 }
 
-fn is_held(name: string, bin: string) -> Result[bool, string] {
-    let out = common::output(bin + " versionlock list (is the versionlock plugin installed? python3-dnf-plugin-versionlock, dnf5-plugins or yum-plugin-versionlock)", bin + " versionlock list")?
+// Without the plugin dnf and yum know no versionlock command. dnf5 has it built in.
+fn no_plugin(out: CmdOutput) -> bool { !out.success && (out.stdout + out.stderr).contains("No such command") }
+
+fn is_held(name: string, bin: string, out: CmdOutput) -> Result[bool, string] {
+    if !out.success { return Err(list_err(bin, out)) }
     for l in out.stdout.split("\n") {
         // dnf5 prints a block per lock, headed "Package name: <name>"
         if bin == "dnf5" {
@@ -39,11 +43,20 @@ fn is_held(name: string, bin: string) -> Result[bool, string] {
     Ok(false)
 }
 
+fn list_err(bin: string, out: CmdOutput) -> string {
+    common::cmd_err(bin + " versionlock list (is the versionlock plugin installed? python3-dnf-plugin-versionlock, dnf5-plugins or yum-plugin-versionlock)", out)
+}
+
 fn check(params: Value) -> Result[CheckResult, string] {
     let name = common::param_str(params, "name", "")
     common::operand("name", name)?
-    let held = is_held(name, common::lock_bin()?)?
-    if held == common::want_present(params)? { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
+    let present = common::want_present(params)?
+    let front_end = common::lock_bin()
+    if let Err(why) = front_end { return Ok(common::later(why)) }
+    let bin = front_end?
+    let out = shell::bash("LC_ALL=C " + bin + " versionlock list", Value::Null)?
+    if no_plugin(out) { return Ok(common::later(list_err(bin, out))) }
+    if is_held(name, bin, out)? == present { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
