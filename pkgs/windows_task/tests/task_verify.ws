@@ -7,6 +7,8 @@ fn verify(facts: Value) -> Result[bool, string] {
     let out = shell::powershell(
         "$ErrorActionPreference = 'Stop'\n" +
         "$bad = New-Object System.Collections.Generic.List[string]\n" +
+        "# A statement that fails is one more problem, and the next one still runs\n" +
+        "trap {{ $bad.Add('line ' + $_.InvocationInfo.ScriptLineNumber + ': ' + $_.Exception.Message); continue }}\n" +
         "function Same($what, $have, $want) {{ if ([string]$have -cne [string]$want) {{ $bad.Add($what + ' is [' + $have + '], wanted [' + $want + ']') }} }}\n" +
         "function Read($path) {{\n" +
         "  $o = & cmd.exe /c ('schtasks.exe /query /xml /tn \"' + $path + '\" 2>nul')\n" +
@@ -77,7 +79,7 @@ fn verify(facts: Value) -> Result[bool, string] {
         "Run '\\cwseed\\rotate' 'rotate' ($pc + '\\cwrotate')\n" +
         "\n" +
         "$x = Read '\\cwseed\\drift'\n" +
-        "Same 'drift' ($x.RegistrationInfo.Author + ' ' + $x.RegistrationInfo.Description + ' ' + $x.Settings.Priority + ' ' + $x.Settings.ExecutionTimeLimit + ' ' + @($x.Triggers.SelectNodes('*')).Count + ' ' + (Sid $x.Principals.Principal.UserId)) 'seed new 4 PT1H 0 S-1-5-18'\n" +
+        "Same 'drift' ($x.RegistrationInfo.Author + ' ' + $x.RegistrationInfo.Description + ' ' + $x.Settings.Priority + ' ' + $x.Settings.ExecutionTimeLimit + ' ' + $x.SelectNodes('*[local-name()=\"Triggers\"]/*').Count + ' ' + (Sid $x.Principals.Principal.UserId)) 'seed new 4 PT1H 0 S-1-5-18'\n" +
         "$service = New-Object -ComObject Schedule.Service\n" +
         "$service.Connect()\n" +
         "$sddl = $service.GetFolder('\\cwseed').GetTask('drift').GetSecurityDescriptor(4)\n" +
