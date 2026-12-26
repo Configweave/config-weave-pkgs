@@ -39,10 +39,10 @@ package "linux_accounts" {
   }
 
   resource "sudoers_user" {
-    description = "Ensure a sudoers.d rule '<user> ALL=(ALL:ALL) [NOPASSWD: ]<commands>' exists, owned by root with mode 0440, or is absent. The drop-in is /etc/sudoers.d/<user> with '.' replaced by '_', because sudo skips file names containing '.'. A new rule is written under a name sudo ignores, secured, checked with visudo -cf, and only then renamed into place, so an invalid rule never goes live and the old rule survives a failed update"
+    description = "Ensure a sudoers.d rule '<user> ALL=(ALL:ALL) [NOPASSWD: ]<commands>' exists, owned by root with mode 0440, or is absent. The drop-in is /etc/sudoers.d/<user> with '.' replaced by '^', because sudo skips file names containing '.' and no account name contains '^', so each user has a file of their own. Earlier versions replaced '.' by '_', so john.doe and john_doe shared a file: a dotted user's rule in such a file is recognised by the name in it, moved to the new file or removed by a step for that user, moved by a :present step for the user with the '_', and left alone by that user's :absent step. A new rule is written under a name sudo ignores, secured, checked with visudo -cf, and only then renamed into place, so an invalid rule never goes live and the old rule survives a failed update"
     script = "resources/sudoers_user.ws"
     concurrency = "global"
-    param "user" { description = "Account the rule applies to, or %group: letters, digits, '_', '.' and '-'. A dotted name maps to a '_' file name, and a drop-in that already holds a different user's rule is an error" type = "string" required = true }
+    param "user" { description = "Account the rule applies to, or %group: letters, digits, '_', '.' and '-'. In the file name each '.' becomes '^'. A file of an earlier version edited by hand, where a dotted user's rule stands next to a rule of the user with the '_' or after another rule, is an error and has to be split by hand" type = "string" required = true }
     param "ensure" {
       description = "Desired state: :present or :absent"
       type = "symbol"
@@ -231,6 +231,110 @@ package "linux_accounts" {
       resource = "sudoers_user"
       expect = "error"
       properties { user = "cw ALL=(ALL) NOPASSWD: ALL #" validate = false }
+    }
+  }
+
+  // The seeded files are those of an earlier version, which kept the rule of
+  // cw.x in the file cw_x.
+  test "sudoers_dotted" {
+    description = "A user with a dot in the name and the user with '_' in its place each keep their own rule, also over the files of an earlier version"
+    image = "debian:12"
+    setup = "(command -v visudo >/dev/null || (apt-get update -qq && apt-get install -y -qq sudo)) && mkdir -p /etc/sudoers.d && echo 'cw.new:x:3901:3901::/:/bin/sh' >> /etc/passwd && printf 'cw.moved ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_moved && printf 'cw.both ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_both && printf 'cw.solo ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_solo && printf 'cw.gone ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_gone && printf 'cw_keep ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_keep && printf 'cw.stay ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_stay && printf '# by hand\\nDefaults:cw_hand !lecture\\n' > /etc/sudoers.d/cw_hand && printf 'cw_mix ALL=(ALL:ALL) ALL\\ncw.mix ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_mix && chmod 0440 /etc/sudoers.d/cw_*"
+    verify = "tests/sudoers_dotted_verify.ws"
+
+    step "new_dotted" {
+      description = "A dotted user and its '_' twin on a clean machine"
+      resource = "sudoers_user"
+      properties { user = "cw.new" passwordless = true }
+    }
+
+    step "new_twin" {
+      description = "The twin gets its own file"
+      resource = "sudoers_user"
+      properties { user = "cw_new" commands = "/usr/bin/id" }
+    }
+
+    step "group_dotted" {
+      description = "The same for a %group"
+      resource = "sudoers_user"
+      properties { user = "%cw.grp" }
+    }
+
+    step "group_twin" {
+      description = "The same for a %group"
+      resource = "sudoers_user"
+      properties { user = "%cw_grp" commands = "/usr/bin/id" }
+    }
+
+    step "moved" {
+      description = "A rule of an earlier version moves to the new file"
+      resource = "sudoers_user"
+      properties { user = "cw.moved" }
+    }
+
+    step "both_twin" {
+      description = "The twin's step runs first on a file with the dotted user's rule"
+      resource = "sudoers_user"
+      properties { user = "cw_both" commands = "/usr/bin/id" }
+    }
+
+    step "both_dotted" {
+      description = "The dotted user converges after its twin"
+      resource = "sudoers_user"
+      properties { user = "cw.both" }
+    }
+
+    step "solo_twin" {
+      description = "A step for the twin alone keeps the dotted user's rule"
+      resource = "sudoers_user"
+      properties { user = "cw_solo" }
+    }
+
+    step "gone_dotted" {
+      description = "Removal finds the file of an earlier version"
+      resource = "sudoers_user"
+      properties { user = "cw.gone" ensure = :absent }
+    }
+
+    step "keep_dotted" {
+      description = "Removal of a dotted user leaves its twin's rule"
+      resource = "sudoers_user"
+      expect = "already_configured"
+      properties { user = "cw.keep" ensure = :absent }
+    }
+
+    step "stay_twin" {
+      description = "Removal of the twin leaves the dotted user's rule"
+      resource = "sudoers_user"
+      expect = "already_configured"
+      properties { user = "cw_stay" ensure = :absent }
+    }
+
+    step "hand" {
+      description = "A drop-in without another user's rule is still replaced"
+      resource = "sudoers_user"
+      properties { user = "cw_hand" }
+    }
+
+    step "mixed_present" {
+      description = "A file with the rules of both is not replaced"
+      resource = "sudoers_user"
+      expect = "error"
+      properties { user = "cw_mix" }
+    }
+
+    step "mixed_absent" {
+      description = "A file with the rules of both is not removed"
+      resource = "sudoers_user"
+      expect = "error"
+      properties { user = "cw_mix" ensure = :absent }
+    }
+
+    step "mixed_dotted" {
+      description = "Nor by the dotted user's step"
+      resource = "sudoers_user"
+      expect = "error"
+      properties { user = "cw.mix" ensure = :absent }
     }
   }
 }

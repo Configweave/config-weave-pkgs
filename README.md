@@ -346,7 +346,15 @@ Local users, groups and per-user sudo rules. 3 resources:
   user's primary group, so remove the user first with `requires`.
 - `sudoers_user` — one rule, `<user> ALL=(ALL:ALL) [NOPASSWD: ]<commands>`,
   in `/etc/sudoers.d/<user>`, owned by root with mode 0440. A dotted user
-  (`john.doe`) gets `john_doe`, since sudo skips file names with a dot.
+  (`john.doe`) gets `john^doe`, since sudo skips file names with a dot and
+  no account name contains `^`: each user has a file of their own. Earlier
+  versions used `john_doe`, also the file of the user `john_doe`. A step for
+  `john.doe` finds its rule there by the name in it, and moves it to the new
+  file or removes it. A `:present` step for `john_doe` moves that rule to
+  `john^doe` before it writes its own, and an `:absent` step for `john_doe`
+  leaves it alone. A file edited by hand, where the rule of `john.doe` stands
+  next to a rule of `john_doe` or after any other rule, is an error for the
+  user whose step would lose a rule: split it by hand.
   The rule is checked with `visudo -cf` under a name sudo ignores and only
   then renamed into place, so an invalid rule never goes live. `user` may be
   `%group`.
