@@ -65,7 +65,7 @@ package "linux_dnf" {
   }
 
   resource "hold" {
-    description = "Ensure a versionlock on a package is present or absent: present locks the installed version, so dnf neither upgrades nor re-versions it. Needs the versionlock plugin: dnf5-plugins (dnf5), python3-dnf-plugin-versionlock (dnf) or yum-plugin-versionlock (yum); microdnf has none. A missing plugin is an error"
+    description = "Ensure a versionlock on a package is present or absent: present locks the installed version, so dnf neither upgrades nor re-versions it. Needs the versionlock plugin: dnf5-plugins (dnf5), python3-dnf-plugin-versionlock (dnf) or yum-plugin-versionlock (yum); microdnf has none. A missing plugin is reported as not configured, and is an error when the step is applied"
     script = "resources/hold.ws"
     concurrency = "exclusive"
     lock = "rpmdb"
@@ -450,6 +450,43 @@ SETUP
         name = "cw-rotate"
         content = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVW5ABYJKwYBBAHaRw8BAQdAFs9DG7KCFX00ZvqGJkpV6PQ3YeXkZmPY/XtK\nQAuNBia0NkNvbmZpZyBXZWF2ZSBSb3RhdGlvbiBrZXB0IDxrZXB0QGNvbmZpZy13\nZWF2ZS5pbnZhbGlkPoiTBBMWCgA7FiEECLzsbaUuaH1Rj0Yvq7YN450c6O0FAmlV\nuQACGwMFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AACgkQq7YN450c6O3OYAD/\nVbSnXf0QcU7x3mwEX7SfvvpCFDPIT/NxlyQtldTiYC4A/RQe8AuubznFoiOtdFOf\nQFhA675tKI7E5VHO0d14LN8I\n=MIA5\n-----END PGP PUBLIC KEY BLOCK-----\n-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVW5ABYJKwYBBAHaRw8BAQdANKxPvZ6rM+esNamjHoFnaBQNcKdqX5sfor+f\n2SIXLVa0NENvbmZpZyBXZWF2ZSBSb3RhdGlvbiBuZXcgPG5ld0Bjb25maWctd2Vh\ndmUuaW52YWxpZD6IkwQTFgoAOxYhBJ2bKZdD9xXQPVcjwPn8BkEpQJMBBQJpVbkA\nAhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEPn8BkEpQJMBrEUA/jlP\nu8HXs69Pc9vhIzEMlcLfhGA5yvxLzf1Q6l4qvLMDAP95tIGi/7SscirsHGePISI2\nvOdzzurEu+OtLr9xajqnCg==\n=dNJ/\n-----END PGP PUBLIC KEY BLOCK-----\n"
       }
+    }
+  }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // plugin that an earlier step has yet to install. dnf4 and yum need one, dnf5
+  // knows versionlock without.
+  test "hold_new_plugin" {
+    description = "hold waits in check for the versionlock plugin that an earlier step installs"
+    image = "rockylinux:9"
+    memory = "2GiB"
+    setup = "! rpm -q python3-dnf-plugin-versionlock >/dev/null || dnf -y -q remove python3-dnf-plugin-versionlock >/dev/null"
+
+    step "plugin" {
+      description = "Install the plugin"
+      resource = "package"
+      properties { name = "python3-dnf-plugin-versionlock" }
+    }
+
+    step "hold" {
+      description = "Lock a package with the new plugin"
+      resource = "hold"
+      requires = ["plugin"]
+      properties { name = "tzdata" }
+    }
+  }
+
+  test "hold_no_plugin" {
+    description = "Without the versionlock plugin, applying a hold is an error"
+    image = "rockylinux:9"
+    memory = "2GiB"
+    setup = "! rpm -q python3-dnf-plugin-versionlock >/dev/null || dnf -y -q remove python3-dnf-plugin-versionlock >/dev/null"
+
+    step "hold" {
+      description = "There is nothing to lock with"
+      resource = "hold"
+      expect = "error"
+      properties { name = "tzdata" }
     }
   }
 }

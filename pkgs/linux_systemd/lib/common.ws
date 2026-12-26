@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use path
 use shell
@@ -170,6 +171,19 @@ fn satisfies(unit: string, state: string, want: string) -> Result[bool, string] 
     if state == "masked" || state == "masked-runtime" { return Err(unit + " is masked; unmask it before enabling") }
     if state == "not-found" { return Err(unit + " was not found; supply its unit file or install it first") }
     Err(unit + " has unit file state '" + state + "', which systemctl cannot enable")
+}
+
+// The same for check. Every step is checked before the first one is applied,
+// so an earlier step can still install or unmask the unit; in apply a unit that
+// is not there or masked is an error.
+fn enabled_ok(unit: string, want: string) -> Result[bool, string] {
+    let state = enablement(unit)?
+    let ok = satisfies(unit, state, want)
+    if want == "enabled" && (state == "not-found" || state == "masked" || state == "masked-runtime") {
+        if let Err(why) = ok { log::warn(why) }
+        return Ok(false)
+    }
+    ok
 }
 
 fn active(unit: string) -> Result[bool, string] {

@@ -115,8 +115,8 @@ fn await_running(params: Value) -> Result[unit, string] {
 
 fn check(params: Value) -> Result[CheckResult, string] {
     validate(params)?
-    require_sv()?
     let ls = link_state(params)?
+    if let Err(why) = require_sv() { return Ok(common::later(why)) }
     if !common::want_present(params)? {
         if ls != "missing" { return Ok(CheckResult::NotConfigured) }
         if fs::exists(sv_path(params)) { return Ok(CheckResult::NotConfigured) }

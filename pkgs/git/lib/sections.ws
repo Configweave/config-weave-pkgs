@@ -82,7 +82,9 @@ fn matches(params: Value, triple: List[string]) -> Result[bool, string] {
 }
 
 fn check(params: Value, section: string, keys: List[string], hyphenated: List[string]) -> Result[CheckResult, string] {
-    for triple in desired(params, section, keys, hyphenated) {
+    let wanted = desired(params, section, keys, hyphenated)
+    if !wanted.is_empty() && !common::ready(params)? { return Ok(CheckResult::NotConfigured) }
+    for triple in wanted {
         if !matches(params, triple)? { return Ok(CheckResult::NotConfigured) }
     }
     Ok(CheckResult::AlreadyConfigured)

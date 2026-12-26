@@ -16,7 +16,7 @@ struct Want {
     present: bool,
 }
 
-// action is "none", "wait" (the device does not exist yet), "format",
+// action is "none", "wait" (the device or a tool is not there yet), "format",
 // "label" or "wipe".
 struct Plan {
     action: string,
@@ -53,12 +53,13 @@ fn want(params: Value) -> Result[Want, string] {
 }
 
 fn plan(w: Want) -> Result[Plan, string] {
-    common::need(["wipefs", "blkid"])?
+    let tool = common::missing_tool(["wipefs", "blkid"])?
+    if tool != "" { return Ok(Plan { action: "wait", name: "", clear: false, why: tool }) }
     let none = Plan { action: "none", name: "", clear: false, why: "" }
     let name = common::kernel_name(w.device)?
     if name == "" {
         if !w.present { return Ok(none) }
-        return Ok(Plan { action: "wait", name: "", clear: false, why: "" })
+        return Ok(Plan { action: "wait", name: "", clear: false, why: "there is no device " + w.device })
     }
     let sigs = common::signatures(name)?
     let have = common::probe(name, "TYPE")?
@@ -84,7 +85,9 @@ fn plan(w: Want) -> Result[Plan, string] {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    if plan(want(params)?)?.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    let p = plan(want(params)?)?
+    if p.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    if p.action == "wait" { log::warn(p.why) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -132,7 +135,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         // The link of a partition that was just made can come a moment late.
         common::settle()?
         p = plan(w)?
-        if p.action == "wait" { return Err("there is no device " + w.device) }
+        if p.action == "wait" { return Err(p.why) }
         if p.action == "none" { return Ok(ApplyResult::Success) }
     }
     log::info(p.why + ": " + p.action)

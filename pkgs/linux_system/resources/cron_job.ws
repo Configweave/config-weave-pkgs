@@ -3,6 +3,7 @@ use fs
 use path
 use common
 use shell
+use log
 
 // Prefer a cron.d reader over a BusyBox applet. Other packages can
 // create the directory even when no reader is installed.
@@ -105,6 +106,11 @@ fn user_table(params: Value, name: string, write: bool) -> Result[bool, string] 
     let entry = ""
     if common::want_present(params)? {
         validate_entry(params)?
+        // An earlier step may make the user during apply.
+        if !write && !shell::bash("id -u " + common::q(user) + " >/dev/null 2>&1", Value::Null)?.success {
+            log::warn("user '" + user + "' does not exist")
+            return Ok(true)
+        }
         entry = desired(params, name, true)
     }
     let cmd = "crontab -u " + common::q(user)

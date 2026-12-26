@@ -8,7 +8,7 @@ package "subversion" {
   description = "Manage Subversion working copies"
 
   resource "checkout" {
-    description = "Ensure a Subversion working copy of a repository URL at a revision is present at a path, or remove it (Linux; needs svn installed)"
+    description = "Ensure a Subversion working copy of a repository URL at a revision is present at a path, or remove it (Linux; needs svn installed). A missing svn is reported as not configured, and is an error when the step is applied"
     script = "resources/checkout.ws"
     // Different destinations are independent. Steps on the same dest
     // must be ordered with `requires`.
@@ -18,8 +18,8 @@ package "subversion" {
     // (svnversion, not only the root) is at the wanted revision with no
     // switched path. "" asks the repository for HEAD on every check, so a
     // new commit is drift; a number stays pinned, also below the current
-    // revision. Repository, network, auth and missing-svn errors are
-    // errors, never drift. Every svn call has --non-interactive (no
+    // revision. Repository, network and auth errors are errors,
+    // never drift. Every svn call has --non-interactive (no
     // prompt, no certificate trust) and --ignore-externals.
     param "dest" { description = "Absolute path of the working copy root, without '..' or '@'; its parent is created when missing. With ensure = :present it must be missing or an existing working copy of repo; a symlink, a file, an empty or other directory is refused" type = "string" required = true }
     param "repo" { description = "Repository URL (file://, http://, https://, svn:// or svn+ssh://) of the directory to check out (required when present). Must not embed credentials (no password, no user part on http(s)) or contain '@' outside an svn+ssh user name. When absent and set, only a working copy of this URL is removed" type = "string" default = "" }
@@ -37,7 +37,7 @@ package "subversion" {
   // ---------------------------------------------------------------------
   // Tests
   //
-  // Both run in one debian:12 instance (group "svn-checkout") and share
+  // The first two run in one debian:12 instance (group "svn-checkout") and share
   // tests/checkout_verify.ws, which checks each test's tree when it is
   // present. Each setup installs subversion once (guarded) and builds its
   // own local repository under /srv/cw-svn/<test>, reached only through
@@ -50,11 +50,11 @@ package "subversion" {
   // Every state a step checks is seeded in setup, one destination per
   // step, because every step is checked before the first apply.
   //
-  // Untested by design: svn missing from the target (svn is shared by
-  // the group, so it cannot be removed for one test; an unreadable
-  // repository covers the same error path), externals and a working copy
-  // nested inside dest (unversioned there, so the status check refuses it
-  // first).
+  // svn missing from the target is in "checkout_new_svn" and "checkout_no_svn",
+  // which have instances of their own because this group shares its svn.
+  //
+  // Untested by design: externals and a working copy nested inside dest
+  // (unversioned there, so the status check refuses it first).
   // ---------------------------------------------------------------------
 
   test "checkout_converges" {
@@ -431,6 +431,74 @@ SETUP
       resource = "checkout"
       expect = "error"
       properties { dest = "/srv" ensure = :absent }
+    }
+  }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // host where an earlier step has yet to install Subversion. Setup takes the
+  // programs away and the first step brings them back.
+  test "checkout_new_svn" {
+    description = "checkout waits in check for a Subversion that an earlier step installs"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+apt-get update -qq && apt-get install -y -qq subversion >/dev/null
+B=/srv/cw-new
+mkdir -p "$B/init/trunk" && echo one > "$B/init/trunk/file.txt"
+svnadmin create "$B/repo"
+svn import -q -m r1 "$B/init" "file://$B/repo"
+svn checkout -q "file://$B/repo/trunk" "$B/behind"
+svn checkout -q "file://$B/repo/trunk" "$B/remove"
+svn mkdir -q -m r2 "file://$B/repo/trunk/new"
+mv /usr/bin/svn /usr/bin/svn.cw
+mv /usr/bin/svnversion /usr/bin/svnversion.cw
+SETUP
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/bin/svn && test -e /usr/bin/svnversion" run = "mv /usr/bin/svn.cw /usr/bin/svn && mv /usr/bin/svnversion.cw /usr/bin/svnversion" }
+    }
+
+    step "checkout" {
+      description = "Check out a repository"
+      resource = "checkout"
+      requires = ["tool"]
+      properties { dest = "/srv/cw-new/fresh" repo = "file:///srv/cw-new/repo/trunk" }
+    }
+
+    step "update" {
+      description = "Update a working copy"
+      resource = "checkout"
+      requires = ["tool"]
+      properties { dest = "/srv/cw-new/behind" repo = "file:///srv/cw-new/repo/trunk" }
+    }
+
+    step "remove" {
+      description = "Remove a working copy"
+      resource = "checkout"
+      requires = ["tool"]
+      properties { dest = "/srv/cw-new/remove" ensure = :absent }
+    }
+
+    step "gone" {
+      description = "A working copy that is gone needs no svn"
+      resource = "checkout"
+      expect = "already_configured"
+      properties { dest = "/srv/cw-new/gone" ensure = :absent }
+    }
+  }
+
+  test "checkout_no_svn" {
+    description = "Without svn, applying a checkout is an error"
+    image = "debian:12"
+    setup = "! command -v svn"
+
+    step "checkout" {
+      description = "There is no svn to check out with"
+      resource = "checkout"
+      expect = "error"
+      properties { dest = "/srv/cw-new/fresh" repo = "file:///srv/cw-new/repo/trunk" }
     }
   }
 }

@@ -31,6 +31,7 @@ fn origins(params: Value) -> Result[List[string], string] {
 fn check(params: Value) -> Result[CheckResult, string] {
     let present = common::want_present(params)?
     validate(params, present)?
+    if !common::installed()? { return Ok(common::later(common::missing())) }
     let o = origins(params)?
     let remote = common::param_str(params, "remote", "")
     let ok = if present { o.len() > 0 && o.all(|r| r == remote) } else { o.len() == 0 }
@@ -41,6 +42,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let present = common::want_present(params)?
     validate(params, present)?
     let inst = common::scope(params)?
+    if !common::installed()? { return Err(common::missing()) }
     let id = common::q(common::param_str(params, "id", ""))
     let k = "--" + kind(params)? + " "
     if !present {

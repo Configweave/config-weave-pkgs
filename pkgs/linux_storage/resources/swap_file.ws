@@ -39,10 +39,16 @@ fn want(params: Value) -> Result[Want, string] {
     })
 }
 
-fn state(w: Want) -> Result[State, string] {
-    if !fs::lexists(w.path) { return Ok(State { exists: false, swap: false, active: false, size: 0, private: false }) }
+fn require_regular(w: Want) -> Result[unit, string] {
     let md = fs::metadata(w.path)?
     if !common::param_bool(md, "is_file", false) || common::param_bool(md, "is_symlink", false) { return Err(w.path + " exists and is not a regular file") }
+    Ok(())
+}
+
+fn state(w: Want) -> Result[State, string] {
+    if !fs::lexists(w.path) { return Ok(State { exists: false, swap: false, active: false, size: 0, private: false }) }
+    require_regular(w)?
+    let md = fs::metadata(w.path)?
     common::need(["blkid"])?
     let out = common::sh("blkid -p -o value -s TYPE -- " + common::q(w.path))?
     if !out.success && out.code != 2 && out.code != 8 { return Err(common::cmd_err("blkid " + w.path, out)) }
@@ -65,6 +71,16 @@ fn refuse_data(w: Want, s: State) -> Result[unit, string] {
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let w = want(params)?
+    if fs::lexists(w.path) {
+        // Without blkid nothing can tell what the file holds, and an earlier
+        // step can still install it.
+        require_regular(w)?
+        let tool = common::missing_tool(["blkid"])?
+        if tool != "" {
+            log::warn(tool)
+            return Ok(CheckResult::NotConfigured)
+        }
+    }
     let s = state(w)?
     refuse_data(w, s)?
     let ok = if w.present { s.exists && s.swap && s.active && s.private && s.size == w.size } else { !s.exists }

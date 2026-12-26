@@ -38,6 +38,13 @@ resource. `ensure` is a symbol, so it must be written `:absent`; the string
 spelling `"absent"` is a validation error. Each resource's page lists the
 legal values under **Symbol values**.
 
+`config-weave check` checks every step before anything is applied, so a step can
+meet a host where an earlier step has yet to make what it needs. The Linux
+packages, `git` and `subversion` then report the step as not configured, with a
+warning that names what is missing: the file or the user, the program, the
+environment, the unit. `apply` checks each step after the steps it `requires`,
+and there the same thing is an error.
+
 ### Version ranges
 
 A `version` param that says which version of Windows software must be
@@ -103,13 +110,13 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
 - `linux_ssh`: authorized keys, known hosts and ssh/sshd config drop-ins.
 - `linux_certs`: trusted CA certificates in the system trust store, and
   private keys, certificate requests and certificates.
-- `git`: global and system git config — typed resources per section
-  (`user`, `core`, `commit`, `push`, `pull`, `fetch`, `merge`, `diff`,
-  `rebase`, `init`, `status`, `log`, `color`), plus `alias`,
-  `safe_directory` and `config_entry` for anything else. Shells out to
-  `git config`, so the target needs git installed. `checkout` clones and
-  updates a working tree at a branch, tag or commit, and removes it with
-  `ensure = :absent` (Linux).
+- `git`: global and system git config — typed resources per section (`user`,
+  `core`, `commit`, `push`, `pull`, `fetch`, `merge`, `diff`, `rebase`, `init`,
+  `status`, `log`, `color`), plus `alias`, `safe_directory` and `config_entry`
+  for anything else. Shells out to `git config`, so the target needs git
+  installed: without it, check reports not configured and apply fails.
+  `checkout` clones and updates a working tree at a branch, tag or commit, and
+  removes it with `ensure = :absent` (Linux).
 - `subversion`: `checkout` checks out and updates a Subversion working copy
   at HEAD or a pinned revision, and removes it with `ensure = :absent`
   (Linux; needs svn installed).
@@ -220,6 +227,8 @@ modes. 9 resources and 2 gatherers:
   archive is extracted again. `owner`/`group`/`file_mode`/`dir_mode` apply to
   the whole tree; `:absent` deletes `dest`.
 - `permissions` — owner, group and mode on an existing path (not recursive).
+  A missing path is reported as not configured by `check` and is an error at
+  apply.
 - `path_stat` and `paths_matching` gatherers. `path_stat` describes the path
   itself and never follows a symlink; `mode` is the permission bits (420 for
   0644). `uid` and `gid` are the numeric owner and group of the path itself
@@ -237,14 +246,17 @@ Core system settings. 6 resources:
 - `sysctl` — sets the value now and persists it in its own
   `/etc/sysctl.d/99-config-weave-<key>.conf`. Multi-value keys compare field
   by field. `:absent` deletes the drop-in and leaves the running value until
-  the next boot.
+  the next boot. A key that the kernel does not have is reported as not
+  configured by check, because a module or a network interface can bring it,
+  and is an error in apply.
 - `hostname` — `/etc/hostname` and the running hostname (RFC 1123 names).
 - `timezone` — `/etc/localtime`, plus `/etc/timezone` where it exists. Uses
   `timedatectl` only when systemd is PID 1, and an unknown zone is an error.
 - `locale` — enables the `/etc/locale.gen` line and runs `locale-gen` where
   that exists (Debian, Ubuntu, Arch), and uses `localedef` elsewhere (RHEL,
   Fedora: needs `glibc-locale-source` or a `glibc-langpack-*`). With
-  neither, it errors. `:absent` comments the line out.
+  neither tool, check reports not configured and apply fails. `:absent`
+  comments the line out.
 - `cron_job` needs `cron`, `crond` or `systemd-cron` when applying `:present`.
   It detects `systemd-cron` by its executable `systemd-crontab-generator`.
   Without any of these,
@@ -342,7 +354,8 @@ Differences:
 - `linux_systemd` needs systemd running as PID 1. Enablement is the unit
   file state `systemctl is-enabled` prints. Static, indirect, masked and
   transient units already satisfy `:disabled`. Enabling a static unit, or
-  disabling a generated or alias unit, is an error. `name` may end in
+  disabling a generated or alias unit, is an error. Enabling a masked or
+  missing unit is one in apply, and not configured in check. `name` may end in
   `.service`. `:absent` deletes only the `/etc/systemd/system` copy: a
   vendor unit under `/usr/lib` is stopped and disabled but stays.
   `:stopped` and `:absent` also stop a service that is starting, reloading,
@@ -428,12 +441,14 @@ exit 127 until the apk package `shadow` is installed, for example by a
 
 Keys, known hosts and ssh/sshd configuration. 4 resources:
 
-- `authorized_key` — one key in a user's `~/.ssh/authorized_keys`. Lines
-  match on key type and blob, so a line for the same key with other options
-  or another comment is rewritten (`:present`) or removed (`:absent`). check
-  also requires what sshd's StrictModes requires: `.ssh` 700 and the file
-  600, both owned by the user. A symlink at `authorized_keys` is an error,
-  never read through or replaced, and so is one at `.ssh` when `:present`.
+- `authorized_key` — one key in a user's `~/.ssh/authorized_keys`. Lines match
+  on key type and blob, so a line for the same key with other options or
+  another comment is rewritten (`:present`) or removed (`:absent`). check also
+  requires what sshd's StrictModes requires: `.ssh` 700 and the file 600, both
+  owned by the user. A user that does not exist yet is reported as not
+  configured by check and is an error in apply. A symlink at `authorized_keys`
+  is an error, never read through or replaced, and so is one at `.ssh` when
+  `:present`.
 - `known_host` — one `known_hosts` entry, with `ensure`. `name` makes the
   step rotate keys of the same type and marker for one host and port.
   A bare `name` takes its port from the first matching host in `key`.
@@ -495,8 +510,9 @@ Alpine, and keys and certificates made on the host. 4 resources:
   signed by a CA whose key is on the host (`ca_certificate` and
   `ca_private_key`), with `ensure`. It is replaced when it expires within
   `renew_before` (30 days by default), when the request or the issuer changes,
-  or when its signature does not verify. An expired CA certificate is an
-  error, in check too. A new certificate ends no later than its CA: it gets
+  or when its signature does not verify. An expired CA certificate is
+  reported as not configured by check, because an earlier step can renew it,
+  and is an error in apply. A new certificate ends no later than its CA: it gets
   fewer days than `valid_days` when the CA ends before that, and it is an
   error when it would then expire within `renew_before`.
 
@@ -528,9 +544,10 @@ Hosts entries and firewall rules. 7 resources:
   place because container runtimes bind-mount it.
 - `firewalld_rule` — one service, port, source or rich rule in a zone.
   firewalld must be running (`firewall-cmd` needs the daemon even for
-  `--permanent`). `permanent = true`, the default, manages both the running
-  firewall and the saved configuration; `false` manages the running
-  firewall only, which a reload resets.
+  `--permanent`). While it is not, or while the zone or service is not defined,
+  check reports not configured and apply fails. `permanent = true`, the
+  default, manages both the running firewall and the saved configuration;
+  `false` manages the running firewall only, which a reload resets.
 - `ufw_rule` — a ufw rule for a port spec (`22/tcp`, `6000:6007/tcp`) or an
   application profile (`OpenSSH`, `WWW Full`), optionally from a source.
   IPv4 prefixes `/1` through `/32` in `from` match the network when adding
@@ -637,7 +654,13 @@ plain dm-crypt, looks blank. Name disks by `/dev/disk/by-id`, because
 The tools are util-linux (`sfdisk`, `partx`, `wipefs`, `blkid`; on Debian and
 Ubuntu `sfdisk` is in the package `fdisk`), `lvm2` for the two LVM resources
 and, per file system, `e2fsprogs`, `xfsprogs`, `btrfs-progs` or `dosfstools`.
-A missing one is an error before anything is changed.
+A missing one is an error in apply before anything is changed.
+
+`check` reports what an earlier step can still bring or clear away as not
+configured, and apply fails on it: a missing tool, disk or device, too little
+free space on the disk or in the group, the logical volumes in a group that is
+to be removed, and the snapshots of a volume that is to be removed or made
+smaller.
 
 ### `linux_kde`
 
@@ -673,8 +696,8 @@ example `qdbus org.kde.KWin /KWin reconfigure`) or log in again.
 Python distributions managed with pip. 1 resource:
 
 - `pip_package` — one distribution, with `name`, an exact `version` (empty
-  for any version) and `ensure`. With `virtualenv` (an absolute path to an
-  existing venv) pip runs as `<virtualenv>/bin/python -m pip`; otherwise
+  for any version) and `ensure`. With `virtualenv` (an absolute path to a
+  venv) pip runs as `<virtualenv>/bin/python -m pip`; otherwise
   `executable` (default `pip3`, a name on `PATH` or an absolute path) is
   the pip. Setting both is an error. check reads installed metadata with
   `pip list`: it installs nothing and contacts no index. Names match after
@@ -683,13 +706,14 @@ Python distributions managed with pip. 1 resource:
   installs dependencies. `:absent` needs no version and uninstalls only
   this distribution, so its dependencies stay.
 
-`name` is a distribution name only: a URL, path, specifier, extra or pip
-option is rejected, and `version` takes no ranges. Values reach pip through
-the environment, after `--`. A missing executable, venv or pip, a pip
-error, and a PEP 668 `externally-managed-environment` refusal are errors:
-the resource never adds `--break-system-packages`, `--user` or an index
-option, and never creates a venv. Use a venv for system Pythons that are
-externally managed. Steps share the lock group `"pip"`.
+`name` is a distribution name only: a URL, path, specifier, extra or pip option
+is rejected, and `version` takes no ranges. Values reach pip through the
+environment, after `--`. A missing executable or venv is reported as not
+configured by check and is an error in apply. A directory that is no venv, a
+venv without pip, a pip error, and a PEP 668 `externally-managed-environment`
+refusal are errors: the resource never adds `--break-system-packages`, `--user`
+or an index option, and never creates a venv. Use a venv for system Pythons
+that are externally managed. Steps share the lock group `"pip"`.
 ### `git`
 
 Global and system git configuration, and git checkouts. Every config
@@ -727,12 +751,12 @@ config. Params: `dest` (absolute path), `repo` (required when present),
 `ref` (empty for the remote's default branch), `depth` (0 for full
 history), `force` and `ensure`.
 
-- Converged means `dest` is the top of a git work tree, its
-  `remote.origin.url` equals `repo` exactly, and its HEAD is the commit
-  that `ref` resolves to on the remote now. Check asks the remote with
-  `git ls-remote` and writes nothing, so a branch that moved on the remote
-  is drift. An unreachable remote, or a ref the remote does not have, is an
-  error, not drift.
+- Converged means `dest` is the top of a git work tree, its `remote.origin.url`
+  equals `repo` exactly, and its HEAD is the commit that `ref` resolves to on
+  the remote now. Check asks the remote with `git ls-remote` and writes
+  nothing, so a branch that moved on the remote is drift. An unreachable
+  remote, or a ref the remote does not have, is an error, not drift. A git that
+  is not installed is not configured in check and an error in apply.
 - `ref` is a branch, a tag, `refs/heads/<name>`, `refs/tags/<name>`, or a
   full commit id (40 or 64 hex digits; abbreviated ids are not accepted).
   A branch is checked out as a local branch of the same name, and a tag or
@@ -800,11 +824,11 @@ param and no way to pass other svn options.
   and no other working copy inside it. It refuses `/`, top-level
   directories, symlinks and unrelated trees. With `repo` set, it removes
   only a working copy of that URL. The repository is never touched.
-- An unreadable repository, a revision it does not have, a URL that is not
-  a directory, an auth or network failure and a missing svn are errors,
-  never drift. Every svn call has `--non-interactive` (no prompt and no
-  automatic certificate trust) and `--ignore-externals`: externals are not
-  checked out or updated.
+- An unreadable repository, a revision it does not have, a URL that is not a
+  directory, and an auth or network failure are errors, never drift. A missing
+  svn is reported as not configured by check and is an error in apply. Every
+  svn call has `--non-interactive` (no prompt and no automatic certificate
+  trust) and `--ignore-externals`: externals are not checked out or updated.
 - Inputs reach svn through environment variables, never through shell
   text. `repo` must be a `file://`, `http://`, `https://`, `svn://` or
   `svn+ssh://` URL without a password and without a user part on http(s).
@@ -2071,7 +2095,8 @@ Every apk call waits up to five minutes for apk's database lock, and
 - `repository` owns a `[name]` section of `pacman.conf`: `servers` and
   `siglevel`.
 - `key` adds a key from `content` or a keyserver and locally signs it. It
-  needs an initialised keyring (`pacman-key --init`).
+  needs an initialised keyring (`pacman-key --init`): without one, check
+  reports not configured and apply fails.
 - `hold` manages `IgnorePkg` entries in `[options]`.
 
 pacman has no lock wait, so every pacman call first waits up to five minutes

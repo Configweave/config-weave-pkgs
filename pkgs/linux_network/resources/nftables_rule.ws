@@ -80,9 +80,9 @@ fn present(id: string, rule: string) -> Result[bool, string] {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    common::require_nft()?
     let id = ident(params)?
     let rule = valid_rule(params)?
+    if let Err(why) = common::require_nft() { return Ok(common::later(why)) }
     if present(id, rule)? == common::want_present(params)? { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }
 

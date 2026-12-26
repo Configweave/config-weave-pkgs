@@ -105,6 +105,14 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     converge(m, key(), "another size", swap(f, "96MiB"))?
     active(m, f, 96)?
 
+    // --- a tool that is not installed yet, which an earlier step can install ----
+    sh(m, "p=$(command -v blkid) && mv $p $p.cw")?
+    let c = m.check_resource(key(), swap(f, "128MiB"))?
+    if c.status != "not_configured" { return Err(vm + ", without blkid: expected not_configured on check, got " + c.status + " (" + c.message + ")") }
+    apply_fails(m, "without blkid", swap(f, "128MiB"), "'blkid' is not installed")?
+    sh(m, "p=$(command -v blkid.cw) && mv $p $(dirname $p)/blkid")?
+    active(m, f, 96)?
+
     // --- a file system that is too small keeps the swap it has ------------------
     let big = m.apply_resource(key(), swap(f, "1TiB"))?
     if big.status != "error" || !big.message.contains("no room") { return Err(vm + ": expected an error about the room, got " + big.status + " (" + big.message + ")") }

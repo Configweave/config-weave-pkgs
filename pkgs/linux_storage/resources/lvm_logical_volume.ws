@@ -29,9 +29,10 @@ struct Content {
     devid: string,
 }
 
-// action is "none", "wait" (there is no volume group), "create", "activate",
-// "extend", "grow" (only the file system), "reduce" or "remove". extents is
-// the new size of the volume and size the same in bytes.
+// action is "none", "wait" (an earlier step can still bring what is missing,
+// make room or remove a snapshot), "create", "activate", "extend", "grow" (only
+// the file system), "reduce" or "remove". extents is the new size of the volume
+// and size the same in bytes.
 struct Plan {
     action: string,
     dev: string,
@@ -63,23 +64,30 @@ fn number(what: string, text: string, pattern: string) -> Result[int, string] {
     Err(what + " printed no size")
 }
 
+// The tool that the file system on a volume needs and that is not installed, or
+// "". A volume that gets smaller is checked first, which ext does with e2fsck.
+fn missing_fs_tool(name: string, shrink: bool) -> Result[string, string] {
+    let kind = common::probe(name, "TYPE")?
+    if ["ext2", "ext3", "ext4"].contains(kind) { return common::missing_tool(if shrink { ["dumpe2fs", "resize2fs", "e2fsck"] } else { ["dumpe2fs", "resize2fs"] }) }
+    if kind == "xfs" { return common::missing_tool(["xfs_info", "xfs_growfs"]) }
+    if kind == "btrfs" { return common::missing_tool(["btrfs"]) }
+    Ok("")
+}
+
 fn content(name: string) -> Result[Content, string] {
     let fs_type = common::probe(name, "TYPE")?
     let dev = common::q(common::node(name))
     if ["ext2", "ext3", "ext4"].contains(fs_type) {
-        common::need(["dumpe2fs", "resize2fs"])?
         let t = common::output("dumpe2fs", "dumpe2fs -h " + dev)?
         let size = number("dumpe2fs", t, "(?m)^Block count: +([0-9]+)")? * number("dumpe2fs", t, "(?m)^Block size: +([0-9]+)")?
         return Ok(Content { kind: "ext", size: size, at: common::mounted_at(name)?, devid: "" })
     }
     if fs_type == "xfs" {
-        common::need(["xfs_info", "xfs_growfs"])?
         let t = common::output("xfs_info", "xfs_info " + dev)?
         let size = number("xfs_info", t, "(?m)^data +=.* blocks=([0-9]+)")? * number("xfs_info", t, "(?m)^data +=.* bsize=([0-9]+)")?
         return Ok(Content { kind: "xfs", size: size, at: common::mounted_at(name)?, devid: "" })
     }
     if fs_type == "btrfs" {
-        common::need(["btrfs"])?
         for l in common::output("btrfs filesystem show", "btrfs filesystem show --raw " + dev)?.split("\n") {
             if let Some(c) = regex::captures("devid +([0-9]+) +size +([0-9]+) .*path +(/dev/[^ ]+)", l) {
                 if common::kernel_name(c.get(3).unwrap_or(""))? != name { continue }
@@ -101,15 +109,16 @@ fn dependents(all: List[Lv], name: string) -> List[string] {
     out
 }
 
-fn may_shrink(w: Want, have: Lv, name: string, needed_by: List[string], c: Content) -> Result[unit, string] {
-    let what = "making " + w.vg + "/" + w.name + " smaller, from " + mib(have.size) + " to " + mib(w.size) + ","
+fn smaller(w: Want, have: Lv) -> string { "making " + w.vg + "/" + w.name + " smaller, from " + mib(have.size) + " to " + mib(w.size) + "," }
+
+fn may_shrink(w: Want, have: Lv, name: string, c: Content) -> Result[unit, string] {
+    let what = smaller(w, have)
     if !w.allow_shrink { return Err(what + " is refused; set allow_shrink = true to allow it") }
-    if needed_by.len() > 0 { return Err(what + " is refused, because it has snapshots: " + needed_by.join(", ")) }
     // btrfs gets smaller while it is mounted, ext only while it is not
     if c.kind == "btrfs" && c.at != "" { return Ok(()) }
     let used_by = common::in_use(name)?
     if used_by != "" { return Err(what + " is refused, because " + used_by) }
-    if c.kind == "ext" { return common::need(["e2fsck"]) }
+    if c.kind == "ext" { return Ok(()) }
     let sigs = common::signatures(name)?
     if c.kind != "btrfs" && sigs.len() > 0 {
         return Err(what + " is refused, because it holds " + sigs.join(", ") + ", which cannot be made smaller; wipe it with linux_storage.filesystem and ensure = :absent first")
@@ -118,16 +127,19 @@ fn may_shrink(w: Want, have: Lv, name: string, needed_by: List[string], c: Conte
 }
 
 fn plan(w: Want) -> Result[Plan, string] {
-    common::need(["vgs", "lvs", "blkid", "wipefs"])?
     let dev = "/dev/" + w.vg + "/" + w.name
     let label = w.vg + "/" + w.name
     let none = Plan { action: "none", dev: dev, extents: 0, size: 0, content: no_content(), why: "" }
     let act = |action: string, extents: int, size: int, c: Content, why: string| Plan { action: action, dev: dev, extents: extents, size: size, content: c, why: why }
 
+    let wait = |why: string| act("wait", 0, 0, no_content(), why)
+
+    let tool = common::missing_tool(["vgs", "lvs", "blkid", "wipefs"])?
+    if tool != "" { return Ok(wait(tool)) }
     let found = lvm::find_vg(w.vg)?
     if found.is_none() {
         if !w.present { return Ok(none) }
-        return Ok(act("wait", 0, 0, no_content(), "there is no volume group " + w.vg))
+        return Ok(wait("there is no volume group " + w.vg))
     }
     let vg = found.unwrap()
     let all = lvm::lvs(w.vg)?
@@ -138,7 +150,7 @@ fn plan(w: Want) -> Result[Plan, string] {
     if lv.is_none() {
         if !w.present { return Ok(none) }
         let n = if w.size == 0 { vg.free } else { extents }
-        if n > vg.free || n == 0 { return Err("there is no room for the logical volume " + label + ": the volume group has " + mib(vg.free * vg.extent) + " free") }
+        if n > vg.free || n == 0 { return Ok(wait("there is no room for the logical volume " + label + ": the volume group has " + mib(vg.free * vg.extent) + " free")) }
         return Ok(act("create", n, n * vg.extent, no_content(), "logical volume " + label + " does not exist"))
     }
     let have = lv.unwrap()
@@ -147,27 +159,34 @@ fn plan(w: Want) -> Result[Plan, string] {
 
     if !w.present {
         let what = "removing the logical volume " + label
-        if needed_by.len() > 0 { return Err(what + " is refused, because " + needed_by.join(", ") + " would go with it; remove that first") }
         let used_by = if name == "" { "" } else { common::in_use(name)? }
         if used_by != "" { return Err(what + " is refused, because " + used_by) }
         if !w.allow { return Err(what + " destroys the data on it; set allow_reformat = true to allow it") }
+        if needed_by.len() > 0 { return Ok(wait(what + " is refused, because " + needed_by.join(", ") + " would go with it; remove that first")) }
         return Ok(act("remove", 0, 0, no_content(), "logical volume " + label + " exists"))
     }
 
     if have.layout.contains("pool") { return Err(label + " is a pool, which is not managed") }
     if have.origin != "" && !have.layout.contains("thin") { return Err(label + " is a snapshot, which is not managed") }
-    if w.size > 0 && extents * vg.extent < have.size && !w.allow_shrink { may_shrink(w, have, name, needed_by, no_content())? }
+    if w.size > 0 && extents * vg.extent < have.size && !w.allow_shrink { may_shrink(w, have, name, no_content())? }
     if name == "" { return Ok(act("activate", 0, 0, no_content(), "logical volume " + label + " is not active")) }
 
     let size = if w.size == 0 { have.size } else { extents * vg.extent }
     if size < have.size {
+        let lacks = missing_fs_tool(name, true)?
+        if lacks != "" { return Ok(wait(lacks)) }
         let c = content(name)?
-        may_shrink(w, have, name, needed_by, c)?
+        may_shrink(w, have, name, c)?
+        if needed_by.len() > 0 { return Ok(wait(smaller(w, have) + " is refused, because it has snapshots: " + needed_by.join(", "))) }
         return Ok(act("reduce", extents, size, c, "logical volume " + label + " has " + mib(have.size) + ", want " + mib(size)))
+    }
+    if w.grow_fs {
+        let lacks = missing_fs_tool(name, false)?
+        if lacks != "" { return Ok(wait(lacks)) }
     }
     if size > have.size {
         let more = size - have.size
-        if have.layout == "linear" && more > vg.free * vg.extent { return Err("there is no room to grow the logical volume " + label + " by " + mib(more) + ": the volume group has " + mib(vg.free * vg.extent) + " free") }
+        if have.layout == "linear" && more > vg.free * vg.extent { return Ok(wait("there is no room to grow the logical volume " + label + " by " + mib(more) + ": the volume group has " + mib(vg.free * vg.extent) + " free")) }
         let c = if w.grow_fs { content(name)? } else { no_content() }
         return Ok(act("extend", extents, size, c, "logical volume " + label + " has " + mib(have.size) + ", want " + mib(size)))
     }
@@ -181,7 +200,9 @@ fn plan(w: Want) -> Result[Plan, string] {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    if plan(want(params)?)?.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    let p = plan(want(params)?)?
+    if p.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    if p.action == "wait" { log::warn(p.why) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -226,6 +247,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         common::run("activating " + p.dev, "lvchange --activate y -- " + lv)?
         common::settle()?
         p = plan(w)?
+        if p.action == "wait" { return Err(p.why) }
         if p.action == "activate" { return Err(p.dev + " does not exist, although LVM activated the volume without an error") }
     }
     if p.action == "none" { return Ok(ApplyResult::Success) }
