@@ -162,7 +162,10 @@ modes. 9 resources and 2 gatherers:
   and removing the only line leaves an empty file. Writes keep the file's
   owner, group and mode and go through a symlink at `path`. A file that is
   not valid UTF-8, or a directory at `path`, is an error, never rewritten.
-  Steps that edit the same file must be ordered with `requires`.
+  `line_in_file`, `block_in_file` and `file_substitution` steps run one at a
+  time, so several can edit one file. Use `requires` when their order
+  matters, and always between one of them and another resource on the same
+  file, such as `file`, `template` or `permissions`.
 - `block_in_file` — one managed `block` of lines between the marker lines
   `# BEGIN <marker_label>` and `# END <marker_label>` (`marker_label`
   defaults to `config-weave`). `:present` appends the block when the file
@@ -181,8 +184,8 @@ modes. 9 resources and 2 gatherers:
   newline alone is not drift; every write ends the file with a newline, and
   removing a block that was the whole file leaves an empty file. Writes keep
   the file's owner, group and mode and go through a symlink at `path`. A
-  file that is not valid UTF-8, or a directory at `path`, is an error. Steps
-  that edit the same file must be ordered with `requires`.
+  file that is not valid UTF-8, or a directory at `path`, is an error. Several
+  steps can edit one file, as for `line_in_file`.
 - `file_substitution` — replaces every match of the regex `pattern` in an
   existing text file with `replacement`. Every byte outside a match is kept,
   the final-newline state included, and a file with no match is already
@@ -203,7 +206,7 @@ modes. 9 resources and 2 gatherers:
   directory at `path`, a file that is not valid UTF-8, and an empty or
   invalid `pattern` are errors. Writes keep the file's owner, group and mode
   and go through a symlink at `path`, whose target keeps its owner, group
-  and mode. Steps that edit the same file must be ordered with `requires`.
+  and mode. Several steps can edit one file, as for `line_in_file`.
 - `directory` — creates missing parents. `:absent` is recursive and refuses
   `/` and every top-level directory.
 - `symlink` — symbolic or hard links. A dangling link at `path` is replaced,
@@ -244,7 +247,12 @@ Core system settings. 6 resources:
 - `fstab_mount` — exactly one fstab entry per mount point, written through a
   temp file. With `mount = true` it also keeps the mount live: it creates the
   mount point, mounts it, remounts when the options change, and unmounts
-  before `:absent` removes the entry.
+  before `:absent` removes the entry. Swap entries have no mount point, so
+  with `mountpoint = "none"` or `"swap"` (the two mean the same) `spec`
+  identifies the entry, compared as text: `/dev/sdb2` and its `UUID=` are two
+  entries. A step whose `spec` changes leaves the old entry in place; remove
+  it with an `:absent` step. `:absent` without a `spec` removes every entry
+  whose mount point is that word.
 
 ### `linux_facts`
 
