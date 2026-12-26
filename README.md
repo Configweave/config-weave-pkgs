@@ -133,9 +133,13 @@ extensions into Visual Studio and VS Code.
 Files, lines, blocks, regex substitutions, directories, links, archives and
 modes. 9 resources and 2 gatherers:
 
-- `file` — exact `content`, or fetched from `url`. Writes go to a temp file
-  beside the target and are renamed into place, keeping the old file's owner
-  and mode unless `mode`/`owner`/`group` say otherwise. A download is
+- `file` — exact `content`, or fetched from `url`. Writes go to a new temp
+  file beside the target, which gets its owner, group and mode before it is
+  renamed into place, so other users cannot read content that `mode` closes
+  to them, and a step that fails leaves the old file, or no file. The old
+  file's owner, group and mode (those of the target, when `path` is a
+  symlink) are kept unless `mode`/`owner`/`group` say otherwise. A download
+  goes to a private directory `.<name>.cw-tmp` beside the target, is
   verified against `size` and `sha256` before it replaces anything, and a
   failed or short download is retried (`retries`, default 3), so an
   interrupted run never leaves a file that `check` accepts. `size` is
