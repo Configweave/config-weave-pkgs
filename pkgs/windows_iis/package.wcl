@@ -4415,7 +4415,8 @@ package "windows_iis" {
     description = "An applicationHost.config IIS cannot parse is an error for a binding and a pool's environment variable, not their absence"
     template = "x86_64/windows-server-2025"
     memory = "4GiB"
-    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; Add-Content C:\\Windows\\System32\\inetsrv\\config\\applicationHost.config weave-broken"
+    // Cuts off the closing tag. Text after it would not do: IIS ignores that.
+    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; $f = 'C:\\Windows\\System32\\inetsrv\\config\\applicationHost.config'; $t = [IO.File]::ReadAllText($f); [IO.File]::WriteAllText($f, $t.Substring(0, $t.LastIndexOf('/configuration') - 1))"
     verify = "tests/iis_unreadable_host_verify.ws"
 
     step "binding_absent" {
