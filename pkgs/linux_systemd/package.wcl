@@ -421,4 +421,64 @@ SH
       properties { name = "cw-alias" state = :running unit = "[Service]\nExecStart=/bin/sleep 7200\n" }
     }
   }
+
+  // Every seeded unit is enabled and running. cw-over also has a vendor copy
+  // and cw-nick is an alias of cw-named, so deleting those two files takes no
+  // unit away.
+  test "unit_file_remove_converges" {
+    description = "Deleting the file of an enabled, running unit stops and disables it, unless the unit still exists without that file"
+    template = "x86_64/ubuntu-24.04"
+    setup = <<'SH'
+set -e
+E=/etc/systemd/system
+L=/usr/lib/systemd/system
+timer='[Unit]\nDescription=config-weave\n[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n'
+for u in cw-live cw-linked cw-over cw-named; do
+printf '[Service]\nType=oneshot\nExecStart=/bin/true\n' > $L/$u.service
+done
+printf "$timer" > $E/cw-live.timer
+printf "$timer" > /opt/cw-linked.timer
+printf "$timer" > $L/cw-over.timer
+printf "$timer" > $E/cw-over.timer
+printf "$timer" > $L/cw-named.timer
+printf '[Socket]\nListenStream=/run/cw-live.sock\n[Install]\nWantedBy=sockets.target\n' > $E/cw-live.socket
+systemctl daemon-reload
+systemctl link /opt/cw-linked.timer
+systemctl enable --now cw-live.timer cw-live.socket cw-linked.timer cw-over.timer cw-named.timer
+ln -s $L/cw-named.timer $E/cw-nick.timer
+systemctl daemon-reload
+for u in cw-live.timer cw-live.socket cw-linked.timer cw-over.timer cw-named.timer; do systemctl is-active $u; done
+SH
+    verify = "tests/unit_file_remove_verify.ws"
+
+    step "timer" {
+      description = "Delete the file of a running, enabled timer"
+      resource = "unit_file"
+      properties { name = "cw-live.timer" ensure = :absent daemon_reload = true }
+    }
+
+    step "socket" {
+      description = "Delete the file of a listening, enabled socket"
+      resource = "unit_file"
+      properties { name = "cw-live.socket" ensure = :absent }
+    }
+
+    step "linked" {
+      description = "Delete the link of a running unit whose file is elsewhere"
+      resource = "unit_file"
+      properties { name = "cw-linked.timer" ensure = :absent daemon_reload = true }
+    }
+
+    step "override" {
+      description = "Delete a local copy of a vendor unit"
+      resource = "unit_file"
+      properties { name = "cw-over.timer" ensure = :absent daemon_reload = true }
+    }
+
+    step "alias" {
+      description = "Delete an alias link"
+      resource = "unit_file"
+      properties { name = "cw-nick.timer" ensure = :absent daemon_reload = true }
+    }
+  }
 }
