@@ -1629,17 +1629,17 @@ SMTP password, so bump `password_revision` to push a new one.
 
 Tests: seven container tests (`config_converges`, `reconcile`, `replication`,
 `replication_absent`, `availability_group`, `server_certificate`,
-`server_certificate_go_sqlcmd`) run against the official 2022 image, and two (`linux_restart_fails`, `linux_restart_retried`) with a
-stand-in `mssql-conf` and `systemctl`. Three Ubuntu 24.04 VM tests cover the
-Linux install, a missing `sqlcmd` and removal. `win_tools_added` covers a
-missing `sqlcmd` on Windows, and the
-`analysis_services_setting` Windows VM test edits two seeded `msmdsrv.ini`
-files and compares them byte for byte. The `win_install` vmlab scenario
-covers the Windows install, instance reconcile, TCP restart and availability
-group; `win_bi` covers Analysis Services, Reporting Services and Master Data
-Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
-`win_reconcile` covers failed restarts, added features and a missing
-`sqlcmd` on an existing engine. Two scenarios need no SQL Server media:
+`server_certificate_go_sqlcmd`) run against the official 2022 image, and two
+(`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
+and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing
+`sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows,
+and the `analysis_services_setting` Windows VM test edits two seeded
+`msmdsrv.ini` files and compares them byte for byte. The `win_install` vmlab
+scenario covers the Windows install, instance reconcile, TCP restart and
+availability group; `win_bi` covers Analysis Services, Reporting Services and
+Master Data Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
+`win_reconcile` covers failed restarts, added features and a missing `sqlcmd`
+on an existing engine. Two scenarios need no SQL Server media:
 `win_restart_retry` covers failed restarts with stand-in services, and
 `win_download_checks` what `instance` runs from a URL.
 
