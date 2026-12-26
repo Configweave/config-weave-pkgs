@@ -59,7 +59,7 @@ package "windows_storage" {
   }
 
   scenario "shared_disk" {
-    description = "volume refuses to clear a disk that holds another data partition and names it, for file system, cluster size and partition style drift, ensure = :absent, and a free letter on the selected disk, also when the disk is offline or the partition has no letter; allow_clear_other_partitions allows it, and a recovery partition does not count"
+    description = "volume refuses to clear a disk that holds another data partition and names it, for file system, cluster size and partition style drift, ensure = :absent, and a free letter on the selected disk, also when the disk is offline or the partition has no letter; allow_clear_other_partitions allows it, and a recovery partition does not count. The same for a disk whose only partition is not at the drive letter of the step, while a matching one is moved in place"
     lab = "tests/disk-lab"
     script = "tests/shared_disk.ws"
   }
