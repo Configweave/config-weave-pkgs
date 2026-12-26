@@ -318,6 +318,9 @@ Differences:
   disabling a generated or alias unit, is an error. `name` may end in
   `.service`. `:absent` deletes only the `/etc/systemd/system` copy: a
   vendor unit under `/usr/lib` is stopped and disabled but stays.
+  `:stopped` and `:absent` also stop a service that is starting, reloading,
+  stopping or waiting for an automatic restart. Writing a masked unit is an
+  error, and any other link at the unit's path is replaced by a real file.
   `unit_file` writes any unit type or drop-in (`foo.service.d/x.conf`),
   takes `ensure`, and skips `daemon_reload` when systemd is not running.
 - `linux_openrc` reads `rc-service status` exit codes. A crashed service

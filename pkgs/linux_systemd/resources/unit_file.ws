@@ -68,7 +68,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let body = content(params)?
     if !common::has_content(p, body) {
         fs::mkdir(path::parent(p))?
-        fs::write(p, body)?
+        common::write_unit(p, body)?
     }
     if reloading(params)? { common::daemon_reload()? }
     Ok(ApplyResult::Success)
