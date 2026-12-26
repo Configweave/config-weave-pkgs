@@ -566,14 +566,18 @@ SETUP
   // After the install, scoop is driven through its scoop.cmd shim at the
   // cmd level: the PowerShell call operator `&` is cmd's command separator.
   // Scoop's exe shims cannot start for SYSTEM, so scoop's own git goes on
-  // PATH directly, as the resources do.
+  // PATH directly, with the shims directory behind it, as the resources do.
+  // The shims directory must be listed: when it is not, `scoop install
+  // which`, which first updates scoop, puts it in front of git halfway
+  // through. The update has by then deleted the main bucket (unpacked from a
+  // zip) to clone it with git, the git shim fails, and main is gone.
   // Each scoop step requires the one before it: two scoop commands at once
   // contend for the same apps and buckets.
   test "scoop_manages_apps" {
-    description = "Scoop apps, buckets and the bucket refresh converge"
+    description = "Scoop apps, buckets and the bucket refresh converge. Needs the network: get.scoop.sh, the ScoopInstaller repositories on GitHub and the downloads of git, 7zip, which and jq"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $f=Join-Path $env:TEMP 'install-scoop.ps1'; if (-not (Test-Path (Join-Path $env:USERPROFILE 'scoop\\shims\\scoop.cmd'))) { irm get.scoop.sh -OutFile $f; iex ($f + ' -RunAsAdmin') } & %USERPROFILE%\\scoop\\shims\\scoop.cmd install git & set PATH=%USERPROFILE%\\scoop\\apps\\git\\current\\cmd;%PATH% & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwgone https://github.com/ScoopInstaller/Java & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwurl https://github.com/ScoopInstaller/PHP & git -C %USERPROFILE%\\scoop\\buckets\\cwurl remote set-url origin https://example.invalid/cw.git & %USERPROFILE%\\scoop\\shims\\scoop.cmd install which & exit 0"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $f=Join-Path $env:TEMP 'install-scoop.ps1'; if (-not (Test-Path (Join-Path $env:USERPROFILE 'scoop\\shims\\scoop.cmd'))) { irm get.scoop.sh -OutFile $f; iex ($f + ' -RunAsAdmin') } & %USERPROFILE%\\scoop\\shims\\scoop.cmd install git & set PATH=%USERPROFILE%\\scoop\\apps\\git\\current\\cmd;%USERPROFILE%\\scoop\\shims;%PATH% & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwgone https://github.com/ScoopInstaller/Java & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwurl https://github.com/ScoopInstaller/PHP & git -C %USERPROFILE%\\scoop\\buckets\\cwurl remote set-url origin https://example.invalid/cw.git & %USERPROFILE%\\scoop\\shims\\scoop.cmd install which & exit 0"
     verify = "tests/scoop_verify.ws"
 
     gather "scoop" {
