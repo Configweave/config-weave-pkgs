@@ -325,10 +325,9 @@ package "windows_network" {
   }
 
   // Each seeded weave-limit-* rule has the one limit its name says, and its
-  // step names every other filter it has. weave-limit-apply does not exist
-  // when the steps are checked, and has a limit when its second step is
-  // applied, so there it is apply that refuses. Verify proves that each rule
-  // is as it was seeded.
+  // step names every other filter it has. weave-limit-earlier is not seeded:
+  // one step creates it with a limit, and the next one does not name that
+  // limit. Verify proves that each rule is as it was seeded or created.
   test "firewall_rule_unnamed_limit_refused" {
     description = "A limit of an existing rule that the step does not name is an error that changes nothing; a new rule, a rule without limits and a removal need no filters"
     template = "x86_64/windows-server-2025"
@@ -439,18 +438,18 @@ package "windows_network" {
       properties { name = "weave-limit-gone" ensure = :absent }
     }
 
-    step "apply_seed" {
+    step "earlier_rule" {
       description = "A new rule with a limit, for the next step"
       resource = "firewall_rule"
-      properties { name = "weave-limit-apply" protocol = :tcp local_port = "6413" }
+      properties { name = "weave-limit-earlier" protocol = :tcp local_port = "6413" }
     }
 
-    step "apply_refused" {
-      description = "The rule got a limit after check, so apply refuses"
+    step "earlier_rule_refused" {
+      description = "A limit that an earlier step of the run has set is not removed either"
       resource = "firewall_rule"
-      requires = ["apply_seed"]
+      requires = ["earlier_rule"]
       expect = "error"
-      properties { name = "weave-limit-apply" protocol = :tcp }
+      properties { name = "weave-limit-earlier" protocol = :tcp }
     }
   }
 

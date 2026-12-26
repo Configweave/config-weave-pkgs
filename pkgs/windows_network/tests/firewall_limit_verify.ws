@@ -14,7 +14,7 @@ fn verify(facts: Value) -> Result[bool, string] {
         "(@($af.LocalAddress) -join ','), (@($af.RemoteAddress) -join ','), " +
         "(@(($_ | Get-NetFirewallInterfaceFilter).InterfaceAlias) -join ','), $_.Profile) -join '|' }}")?
     let want = [
-        "weave-limit-apply|Allow|TCP|6413|Any|Any|Any|Any|Any|Any|Any",
+        "weave-limit-earlier|Allow|TCP|6413|Any|Any|Any|Any|Any|Any|Any",
         "weave-limit-icmp|Allow|ICMPv4|-|Any|Any|Any|Any|Any|Any|Any",
         "weave-limit-interface|Allow|TCP|6403|Any|Any|Any|Any|Any|Ethernet|Any",
         "weave-limit-kept|Allow|TCP|6410|Any|C:\\Windows\\notepad.exe|Spooler|Any|Any|Any|Domain, Private",
