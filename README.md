@@ -553,9 +553,14 @@ history), `force` and `ensure`.
   everything in it only when `dest` is the top of a git work tree with its
   own `.git` directory. It refuses `/`, top-level directories, symlinks and
   any other directory, also with `force = true`. With `repo` set, it removes
-  only a checkout of that origin. A checkout with local changes or
-  untracked files is removed only with `force = true`. The source
-  repository is never touched.
+  only a checkout of that origin. A checkout with local changes, untracked
+  files, ignored files (such as `.env` or build output), stashes or commits
+  that were never pushed is removed only with `force = true`. The check for
+  pushed commits does not ask the remote: each local branch must be
+  contained in the remote-tracking branches of the checkout, and a detached
+  HEAD in those, in a tag or in the commit that was fetched last. A commit
+  that only a local tag holds is not noticed. The source repository is never
+  touched.
 - All inputs reach git through environment variables, never through shell
   text. `repo` and `ref` may not start with `-`, `ref` allows only the
   characters of a plain ref name, and `repo` may not use the `ext::` or
@@ -898,6 +903,21 @@ The safety rules are fixed: the boot and system disks are never touched,
 that is not blank is only wiped with `allow_reformat = true`. That covers a
 changed file system, cluster size or partition style, and `ensure = :absent`,
 which clears the disk back to RAW.
+
+Wiping always clears the whole disk. When it holds another data partition
+than the volume at `drive_letter`, `check` and `apply` fail, name the other
+partitions and change nothing, unless `allow_clear_other_partitions = true`
+is set as well. A partition without a drive letter or of an unknown type
+counts. EFI system, Microsoft Reserved and Recovery partitions do not, nor
+does the MBR extended partition that only contains others. When no volume is
+at `drive_letter`, one data partition on the selected disk is taken for the
+volume that drifted and needs only `allow_reformat`. With two or more, all of
+them count as others.
+
+**Behaviour change:** `allow_reformat = true` alone used to clear a disk that
+holds other data partitions. Set `allow_clear_other_partitions = true` next
+to it for the old behaviour. Blank disks and disks with one volume behave as
+before.
 
 ### `windows_share`
 
@@ -1399,6 +1419,9 @@ resource that creates something takes `ensure = :absent`.
   (`install_tools`: go-sqlcmd on Windows, mssql-tools18 on Linux). Windows
   setup reads a generated `ConfigurationFile.ini` that only SYSTEM and
   Administrators can read, so `sa_password` never reaches a command line.
+  A `setup_path` or `tools_msi_url` download, and the default go-sqlcmd MSI,
+  must match `setup_sha256` or `tools_sha256`; without one it must carry a
+  valid Microsoft signature. Nothing runs before that check.
   On Windows each component in `features` is detected under its own
   `Instance Names` key (`SQL` for the engine, `OLAP` for Analysis Services,
   `RS` for the Reporting Services feature of 2016 and older), and a component
@@ -1494,7 +1517,9 @@ image. Two Ubuntu 24.04 VM tests cover the Linux install and removal, and the
 files and compares them byte for byte. The `win_install` vmlab scenario
 covers the Windows install, instance reconcile, TCP restart and availability
 group; `win_bi` covers Analysis Services, Reporting Services and Master Data
-Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media).
+Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
+`win_download_checks` covers what `instance` runs from a URL, without SQL
+Server media.
 
 ## Development
 
