@@ -24,6 +24,11 @@ package "windows_updates" {
   // not counted as pending. Every update's title, result code and HRESULT
   // is logged.
   //
+  // The task's script and log are in
+  // C:\Program Files\config-weave\windows-updates, which only SYSTEM and
+  // Administrators can open. The time of the last drained run is in the
+  // registry, under HKLM\SOFTWARE\config-weave\update-stamps.
+  //
   // `apply` returns `reboot_required` when an install needs a restart, and
   // fails when updates are still pending after a pass that installed
   // nothing, naming each failed update. It has **no timeout**: a large
@@ -321,12 +326,13 @@ package "windows_updates" {
   // query here is not valid search criteria, so any search would fail the
   // step; the stale-stamp step proves the search does run once the stamp is
   // older than max_age. Stamps are named for sha256("<source>\n<query>"),
-  // so the setup writes the two this test's queries use.
+  // so the setup writes the two this test's queries use to the registry, and
+  // a file with the name an older release would have used for the third.
   test "updated_window" {
     description = "updated skips the search inside max_age and searches once the stamp is stale"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    setup = "mkdir C:\\ProgramData\\config-weave >nul 2>&1 & echo stamp> C:\\ProgramData\\config-weave\\windows-updated-b4dfe3d25d64f1a4 & echo stamp> C:\\ProgramData\\config-weave\\windows-updated-a6d4210808d36802 & powershell -NoProfile -Command (Get-Item C:\\ProgramData\\config-weave\\windows-updated-a6d4210808d36802).LastWriteTime = (Get-Date).AddDays(-2)"
+    setup = "powershell -NoProfile -Command $ErrorActionPreference='Stop'; $k='HKLM:\\SOFTWARE\\config-weave\\update-stamps'; if (-not (Test-Path $k)) { $null = New-Item -Force -Path $k }; $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $null = New-ItemProperty -Force -Path $k -Name windows-updated-b4dfe3d25d64f1a4 -PropertyType QWord -Value $now; $null = New-ItemProperty -Force -Path $k -Name windows-updated-a6d4210808d36802 -PropertyType QWord -Value ($now - 172800); $d='C:\\ProgramData\\config-weave'; $null = New-Item -ItemType Directory -Force -Path $d; Set-Content -Path ($d + '\\windows-updated-fd1693ddeb907482') -Value stamp"
 
     step "fresh_stamp" {
       description = "A stamp younger than max_age is already configured without a search"
@@ -340,6 +346,13 @@ package "windows_updates" {
       resource = "updated"
       expect = "error"
       properties { query = "UpdateID='cw-stale-test'" }
+    }
+
+    step "file_is_no_stamp" {
+      description = "A stamp file where older releases kept it does not count, so the search runs and the invalid query fails"
+      resource = "updated"
+      expect = "error"
+      properties { query = "UpdateID='cw-file-test'" }
     }
   }
 

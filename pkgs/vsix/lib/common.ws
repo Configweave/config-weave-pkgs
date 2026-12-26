@@ -7,8 +7,8 @@ use shell
 use json
 use http
 use hash
-use env
 use log
+use workdir
 
 fn param_str(params: Value, key: string, fallback: string) -> string {
     if let Some(v) = params.get(key) { if let Some(s) = v.as_string() { return s } }
@@ -166,11 +166,9 @@ fn is_marketplace_name(src: string) -> bool {
     src.contains(".")
 }
 
-// Downloads are kept under ProgramData, one directory per source.
-fn cache_dir() -> string {
-    let pd = env::get("ProgramData").unwrap_or("C:\\ProgramData")
-    path::join(pd, "config-weave\\vsix")
-}
+// Downloads are kept under lib/workdir.ws's directory, one directory per
+// source.
+fn cache_dir() -> Result[string, string] { workdir::dir("vsix") }
 
 // Downloads `url` to `dest`, retried up to three times and checked against
 // `sha256` when set. http::download renames only a complete, verified
@@ -191,7 +189,7 @@ fn download(url: string, dest: string, sha256: string) -> Result[unit, string] {
 // A local copy of a URL source, reusing the cached copy when it still
 // matches `sha256`.
 fn fetch(url: string, sha256: string, name: string) -> Result[string, string] {
-    let dest = path::join(path::join(cache_dir(), hash::sha256(url).slice(0, 16)), name)
+    let dest = path::join(path::join(cache_dir()?, hash::sha256(url).slice(0, 16)), name)
     if sha256 != "" && fs::is_file(dest) && hash::sha256_file(dest)?.to_lower() == sha256.to_lower() { return Ok(dest) }
     download(url, dest, sha256)?
     Ok(dest)

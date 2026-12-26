@@ -1,11 +1,12 @@
 use value
 use common
+use stamp
 
-// The stamp file's mtime records the last upgrade this resource performed.
-fn stamp_path() -> string { "C:/ProgramData/config-weave/chocolatey-updated" }
+// The stamp in the registry (lib/stamp.ws) records the last upgrade this resource performed.
+fn stamp_name() -> string { "chocolatey-updated" }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    if common::stamp_fresh(stamp_path(), params)? { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
+    if stamp::fresh(stamp_name(), common::max_age_secs(params))? { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
@@ -15,7 +16,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let out = common::action(common::choco_ps() + "& $choco upgrade all -y --no-progress\nexit $LASTEXITCODE\n", #{})?
     let reboot = out.code == 3010 || out.code == 1641
     if !out.success && !reboot { return Err(common::failure("choco upgrade all", out)) }
-    common::touch_stamp(stamp_path(), "chocolatey")?
+    stamp::touch(stamp_name())?
     if reboot { return Ok(ApplyResult::RebootRequired) }
     Ok(ApplyResult::Success)
 }
