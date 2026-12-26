@@ -890,15 +890,17 @@ SETUP
     }
   }
 
-  // Every step edits the one file, and no step has requires, so config-weave
-  // may start them all at once. tests/shared_file_verify.ws checks that each
-  // edit is in the file.
+  // Every step edits the one file, and no step has requires. jobs lets
+  // config-weave start them at once: the default is one worker for each CPU,
+  // and the test container has one. tests/shared_file_verify.ws checks that
+  // each edit is in the file.
   test "one_file_many_edits" {
     description = "Steps of all three editing resources on one file, without requires, all take effect"
     image = "debian:12"
     group = "files"
     setup = "mkdir -p /tmp/cw-shared && printf 'keep\\nmode=old\\ndrop\\n' > /tmp/cw-shared/app.conf"
     verify = "tests/shared_file_verify.ws"
+    jobs = 8
 
     step "line_1" {
       description = "Append line 1"
