@@ -95,13 +95,13 @@ fn mib(n: int) -> string { str(n / 1048576) + " MiB" }
 
 // A snapshot needs its origin, and a thin volume its pool: LVM removes them
 // together. A thin snapshot lives on without its origin.
-fn dependents(all: List[lvm::Lv], name: string) -> List[string] {
+fn dependents(all: List[Lv], name: string) -> List[string] {
     let out: List[string] = []
     for l in all { if l.pool == name || (l.origin == name && !l.layout.contains("thin")) { out.push(l.name) } }
     out
 }
 
-fn may_shrink(w: Want, have: lvm::Lv, name: string, needed_by: List[string], c: Content) -> Result[unit, string] {
+fn may_shrink(w: Want, have: Lv, name: string, needed_by: List[string], c: Content) -> Result[unit, string] {
     let what = "making " + w.vg + "/" + w.name + " smaller, from " + mib(have.size) + " to " + mib(w.size) + ","
     if !w.allow_shrink { return Err(what + " is refused; set allow_shrink = true to allow it") }
     if needed_by.len() > 0 { return Err(what + " is refused, because it has snapshots: " + needed_by.join(", ")) }
@@ -131,7 +131,7 @@ fn plan(w: Want) -> Result[Plan, string] {
     }
     let vg = found.unwrap()
     let all = lvm::lvs(w.vg)?
-    let lv: Option[lvm::Lv] = None
+    let lv: Option[Lv] = None
     for l in all { if l.name == w.name { lv = Some(l) } }
     let extents = (w.size + vg.extent - 1) / vg.extent
 
