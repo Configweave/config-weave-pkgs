@@ -1748,7 +1748,8 @@ resource that creates something takes `ensure = :absent`.
   role or a wider scope. `ensure = :absent` revokes a grant and a deny alike,
   whoever made them. A grant option that the principal used is taken away only
   with `cascade = true`, because SQL Server revokes what it granted too.
-  Permissions on single columns are not compared.
+  Permissions on single columns are not compared, but SQL Server drops them
+  when the same permission is granted on the whole table.
 - `database_cdc`, `cdc_table`: Change Data Capture at the database and table
   level.
 - `tcp`: the TCP/IP protocol and static port (registry on Windows,

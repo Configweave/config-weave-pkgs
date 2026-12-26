@@ -360,7 +360,7 @@ package "mssql" {
   }
 
   resource "permission" {
-    description = "Ensure a login, user or role is granted or denied permissions on the server, a database, a schema or an object, or has no such entry. Compares the entry on that securable itself, not what the principal gets from a role, an owner or a wider scope. Permissions that are not listed are left alone, and those on single columns are not compared"
+    description = "Ensure a login, user or role is granted or denied permissions on the server, a database, a schema or an object, or has no such entry. Compares the entry on that securable itself, not what the principal gets from a role, an owner or a wider scope. Permissions that are not listed are left alone, and those on single columns are not compared, but SQL Server itself drops the column entries of a permission when that permission changes on the whole object"
     script = "resources/permission.ws"
     concurrency = "parallel"
     param "principal"   { description = "Who gets the permissions: a login or user-defined server role with scope = :server, else a user or role of the database" type = "string" required = true }
