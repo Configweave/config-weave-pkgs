@@ -1,5 +1,6 @@
 use value
 use common
+use links
 use fs
 use path
 use shell
@@ -30,6 +31,16 @@ fn ssh_dir(params: Value, user: string) -> Result[string, string] {
         return Ok(path::join(h, ".ssh"))
     }
     Ok(path::join(common::user_home(user)?, ".ssh"))
+}
+
+// The .ssh directory to work in: `dir` with the links that may be followed
+// replaced. sshd wants .ssh itself to be 700 and owned by the user, which a
+// link can never be, so for a present key a link at .ssh is an error.
+fn real_dir(dir: string, present: bool) -> Result[string, string] {
+    if present && links::is_link(dir)? {
+        return Err(dir + " is a symlink; config-weave will not follow it to write authorized_keys (replace it with a real directory or remove it)")
+    }
+    links::resolve(dir)
 }
 
 // The file with every line for this key replaced by the wanted line (the
@@ -72,7 +83,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     if !present {
         // a deleted user means the key is gone
         if dir.is_err() && common::param_str(params, "home", "") == "" { return Ok(CheckResult::AlreadyConfigured) }
-        let p = path::join(dir?, "authorized_keys")
+        let p = path::join(real_dir(dir?, false)?, "authorized_keys")
         // a symlink at the path is an error, not drift: apply refuses it too
         if !common::user_file(p)? { return Ok(CheckResult::AlreadyConfigured) }
         // an unreadable (non-UTF-8) file is drift; apply reports why
@@ -80,7 +91,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if rewrite(text, identity(key), "") == text { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
-    let d = dir?
+    let d = real_dir(dir?, true)?
     let p = path::join(d, "authorized_keys")
     if !common::user_file(p)? { return Ok(CheckResult::NotConfigured) }
     let text = if let Ok(t) = common::read_user_file(p) { t } else { return Ok(CheckResult::NotConfigured) }
@@ -96,25 +107,30 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let dir = ssh_dir(params, user)
     if !common::want_present(params)? {
         if dir.is_err() && common::param_str(params, "home", "") == "" { return Ok(ApplyResult::Success) }
-        let p = path::join(dir?, "authorized_keys")
+        let p = path::join(real_dir(dir?, false)?, "authorized_keys")
         if !common::user_file(p)? { return Ok(ApplyResult::Success) }
         let text = common::read_user_file(p)?
         let next = rewrite(text, identity(key), "")
-        if next != text { common::write_atomic(p, next)? }
+        if next != text {
+            links::still_real(path::parent(p))?
+            common::write_atomic(p, next)?
+        }
         return Ok(ApplyResult::Success)
     }
-    let d = dir?
+    let d = real_dir(dir?, true)?
     let p = path::join(d, "authorized_keys")
     // the owner is the user, with the group the user's login group, which
     // need not be named after the user
     let ids = common::user_uid(user)? + ":" + common::user_gid(user)?
     if !fs::is_dir(d) {
         fs::mkdir(d)?
+        links::still_real(d)?
         fs::chmod(d, Value::String("0700"))?
     }
     let existed = common::user_file(p)?
     let text = common::read_user_file(p)?
     let next = rewrite(text, identity(key), key)
+    links::still_real(d)?
     if next != text || !existed { common::write_atomic(p, next)? }
     fs::chmod(d, Value::String("0700"))?
     fs::chmod(p, Value::String("0600"))?
