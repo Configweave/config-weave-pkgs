@@ -1389,9 +1389,6 @@ package "git" {
     }
   }
 
-  // The other scope. The container runs as root, so /etc/gitconfig is
-  // writable; `home` is irrelevant here, and one step passes it anyway to
-  // prove it is ignored.
   // Each home's .gitconfig is a link: cwgitp's to a file in a directory of
   // root, cwgito's to one of its own, cwgitr's was made by root, and cwgitd's
   // points at a missing file of root. cwgitc's .gitconfig is a chain that
@@ -1459,6 +1456,9 @@ package "git" {
     }
   }
 
+  // The other scope. The container runs as root, so /etc/gitconfig is
+  // writable; `home` is irrelevant here, and one step passes it anyway to
+  // prove it is ignored.
   test "system_scope_converges" {
     description = "System scope writes /etc/gitconfig rather than a home directory"
     image = "debian:12"
