@@ -1302,8 +1302,13 @@ four VMs.
 - `dns_servers`: the interface's static DNS servers, read from the registry
   rather than the effective list, so DHCP-assigned servers never count. An
   empty list removes them.
-- `firewall_rule`: direction, action, protocol, profile, ports, remote
-  addresses and enabled state, all compared the way Windows stores them.
+- `firewall_rule`: direction, action, protocol, profile, program, service,
+  interface, local and remote ports and addresses, display name, group and
+  enabled state, all compared the way Windows stores them. A filter the step
+  leaves out means any, so a rule narrowed by hand is widened back.
+- `firewall_profile`: enabled state, default inbound and outbound action, and
+  logging of the Domain, Private and Public profiles. Settings left out are
+  not managed.
 
 Names and interface aliases holding wildcard characters (`*?[]`) are
 refused, because the cmdlets would expand them to other rules or adapters.

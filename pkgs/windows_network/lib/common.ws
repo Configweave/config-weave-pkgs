@@ -19,6 +19,13 @@ fn param_bool(params: Value, key: string, fallback: bool) -> bool {
     fallback
 }
 
+// A param the step omitted, which means "leave this setting alone" where the
+// param declares no default.
+fn has(params: Value, key: string) -> bool {
+    if let Some(v) = params.get(key) { return !v.is_null() }
+    false
+}
+
 fn param_list(params: Value, key: string) -> List[string] {
     let items: List[string] = []
     if let Some(v) = params.get(key) {
@@ -124,6 +131,20 @@ fn family_of(label: string, addr: string) -> Result[string, string] {
     if is_ipv4(addr) { return Ok("IPv4") }
     if is_ipv6(addr) { return Ok("IPv6") }
     Err("'" + label + "' is not an IPv4 or IPv6 address, got '" + addr + "'")
+}
+
+// -Profile takes a comma list, which is why the combinations are their own
+// symbols rather than something the caller composes.
+fn ps_profile(params: Value, fallback: string) -> Result[string, string] {
+    let p = common::param_str(params, "profile", fallback)
+    if p == "any" { return Ok("Any") }
+    if p == "domain" { return Ok("Domain") }
+    if p == "private" { return Ok("Private") }
+    if p == "public" { return Ok("Public") }
+    if p == "domain_private" { return Ok("Domain,Private") }
+    if p == "domain_public" { return Ok("Domain,Public") }
+    if p == "private_public" { return Ok("Private,Public") }
+    Err("invalid 'profile' value '" + p + "' (expected :any, :domain, :private, :public, :domain_private, :domain_public or :private_public)")
 }
 
 // ---------------------------------------------------------------------
