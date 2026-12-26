@@ -1387,6 +1387,90 @@ SETUP
     }
   }
 
+  test "probe" {
+    description = "temporary"
+    image = "mcr.microsoft.com/mssql/server:2022-latest"
+    memory = "4GiB"
+    setup = <<'SETUP'
+export ACCEPT_EULA=Y MSSQL_PID=Developer MSSQL_SA_PASSWORD='Str0ng!Passw0rd' SQLCMDPASSWORD='Str0ng!Passw0rd'
+nohup /opt/mssql/bin/sqlservr >/tmp/sqlservr.log 2>&1 &
+S=/opt/mssql-tools18/bin/sqlcmd
+for i in $(seq 1 120); do $S -S localhost -U sa -C -b -l 2 -Q 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
+$S -S localhost -U sa -C -b -Q 'CREATE DATABASE cw_perm'
+$S -S localhost -U sa -C -b -d cw_perm -Q 'CREATE USER cw_keep WITHOUT LOGIN; CREATE TABLE dbo.t1 (id int); DENY INSERT ON dbo.t1 TO cw_keep'
+mkdir -p /tmp/p
+cat > /tmp/p/a_trivial <<'Q'
+SET NOCOUNT ON;
+SELECT 1;
+Q
+cat > /tmp/p/b_use <<'Q'
+SET NOCOUNT ON;
+USE [cw_perm]; SELECT 1;
+Q
+cat > /tmp/p/c_check <<'Q'
+SET NOCOUNT ON;
+USE [cw_perm]; SELECT TOP (1) CONCAT(N'ROW', CASE WHEN NOT EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.class = 1 AND p.major_id = (SELECT o.object_id FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'dbo' AND o.name = N't1') AND p.minor_id = 0 AND p.permission_name = N'INSERT' AND p.grantee_principal_id = (SELECT g.principal_id FROM sys.database_principals g WHERE g.name = N'cw_keep') AND p.state IN ('D','W')) AND EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.class = 1 AND p.major_id = (SELECT o.object_id FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'dbo' AND o.name = N't1') AND p.minor_id = 0 AND p.permission_name = N'INSERT' AND p.grantee_principal_id = (SELECT g.principal_id FROM sys.database_principals g WHERE g.name = N'cw_keep') AND p.state = 'G') THEN N'' ELSE N' INSERT' END) FROM sys.database_principals g WHERE g.name = N'cw_keep' AND (SELECT o.object_id FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'dbo' AND o.name = N't1') IS NOT NULL;
+Q
+cat > /tmp/p/d_check_split <<'Q'
+SET NOCOUNT ON;
+USE [cw_perm]; SELECT TOP (1) CONCAT(N'ROW', CASE WHEN NOT EXISTS (SELECT 1
+FROM sys.database_permissions p
+WHERE p.class = 1
+AND p.major_id = (SELECT o.object_id
+FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
+WHERE s.name = N'dbo'
+AND o.name = N't1')
+AND p.minor_id = 0
+AND p.permission_name = N'INSERT'
+AND p.grantee_principal_id = (SELECT g.principal_id
+FROM sys.database_principals g
+WHERE g.name = N'cw_keep')
+AND p.state IN ('D','W'))
+AND EXISTS (SELECT 1
+FROM sys.database_permissions p
+WHERE p.class = 1
+AND p.major_id = (SELECT o.object_id
+FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
+WHERE s.name = N'dbo'
+AND o.name = N't1')
+AND p.minor_id = 0
+AND p.permission_name = N'INSERT'
+AND p.grantee_principal_id = (SELECT g.principal_id
+FROM sys.database_principals g
+WHERE g.name = N'cw_keep')
+AND p.state = 'G') THEN N'' ELSE N' INSERT' END)
+FROM sys.database_principals g
+WHERE g.name = N'cw_keep'
+AND (SELECT o.object_id
+FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
+WHERE s.name = N'dbo'
+AND o.name = N't1') IS NOT NULL;
+Q
+cat > /tmp/p/e_dependents <<'Q'
+SET NOCOUNT ON;
+USE [cw_perm]; SELECT TOP (1) CONCAT(perm, N' to ''', grantee, N'''') FROM (SELECT N'INSERT' AS perm, d.name AS grantee FROM sys.database_principals d WHERE EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.class = 1 AND p.major_id = (SELECT o.object_id FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'dbo' AND o.name = N't1') AND p.minor_id = 0 AND p.permission_name = N'INSERT' AND p.grantee_principal_id = (SELECT g.principal_id FROM sys.database_principals g WHERE g.name = N'cw_keep') AND p.state = 'W') AND EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.class = 1 AND p.major_id = (SELECT o.object_id FROM sys.all_objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'dbo' AND o.name = N't1') AND p.permission_name = N'INSERT' AND p.grantee_principal_id = d.principal_id AND p.grantor_principal_id = (SELECT g.principal_id FROM sys.database_principals g WHERE g.name = N'cw_keep'))) q;
+Q
+cat > /tmp/one.sh <<'Q'
+[ $(date +%s) -lt $end ] || exit 255
+f=/tmp/p/$1
+timeout 30 /opt/mssql-tools18/bin/sqlcmd -S localhost -C -x -l 30 -b -r 1 -h -1 -W -U sa < $f >/tmp/o.$2 2>&1; c=$?
+echo "$1 $c" >> /tmp/res.$2
+[ $c = 0 ] || tail -c 120 /tmp/o.$2 | tr '\n' ' ' >> /tmp/err
+rm -f /tmp/o.$2
+Q
+end=$(( $(date +%s) + 45 ))
+export end
+seq 1 100000 | awk 'BEGIN{split("a_trivial b_use c_check d_check_split e_dependents",f," ")} {print f[NR%5+1], NR}' | xargs -P 4 -L 1 bash /tmp/one.sh || true
+cat /tmp/res.* | sort | uniq -c > /tmp/result; nproc >> /tmp/result; $S -? | grep -i version >> /tmp/result; head -c 1500 /tmp/err >> /tmp/result
+SETUP
+    verify = "tests/probe_verify.ws"
+    step "x" {
+      description = "x"
+      resource = "database"
+      properties { name = "x" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+  }
+
   test "replication" {
     description = "Finish a half-configured distributor and enable a database for publishing"
     image = "mcr.microsoft.com/mssql/server:2022-latest"
