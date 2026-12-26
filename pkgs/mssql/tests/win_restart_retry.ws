@@ -5,7 +5,9 @@ use value
 // run (mssql.tcp and mssql.analysis_services_setting). Both resources only
 // need the registry entries and a service of the right name, so the services
 // here are stand-ins and no SQL Server media is needed: MSSQL$CWRST with
-// SQLAgent$CWRST depending on it, and MSOLAP$CWRST.
+// SQLAgent$CWRST depending on it, and MSOLAP$CWRST. For mssql.instance and
+// mssql.availability_group, which ask the engine too, a stand-in sqlcmd
+// answers, and a stand-in setup.exe records what it is told to.
 
 fn s(v: string) -> Value { Value::String(v) }
 
@@ -100,6 +102,130 @@ fn as_props(value: string) -> Map[string, Value] {
     #{ "instance": s("CWRST"), "setting": s("ThreadPool\\Process\\MaxThreads"), "value": s(value) }
 }
 
+// Both ask the engine through sqlcmd. The stand-in reports the group and
+// every property as wanted, and HADR as the registry has it. The stand-in
+// setup records FULLTEXT under its name and POLYBASE under another one, and
+// writes a line to setup.log each time it runs.
+fn stand_in_tools(m: Machine) -> Result[string, string] {
+    psh(m, "building the stand-in sqlcmd and setup",
+        "New-Item -ItemType Directory -Force 'C:\\Program Files\\sqlcmd' | Out-Null\n" +
+        "$key = 'SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.CWRST\\'\n" +
+        "$sql = 'public class Q {{ public static int Main() {{ string q = System.Console.In.ReadToEnd(); string a = \"1\"; ' +\n" +
+        "  'if (q.Contains(\"ROW\")) a = \"ROW\"; ' +\n" +
+        "  'else if (q.Contains(\"Collation\")) a = \"SQL_Latin1_General_CP1_CI_AS|Developer Edition (64-bit)\"; ' +\n" +
+        "  'else if (q.Contains(\"IsHadrEnabled\")) a = System.Convert.ToString(Microsoft.Win32.Registry.GetValue(@\"HKEY_LOCAL_MACHINE\\' + $key + 'MSSQLServer\\HADR\", \"HADR_Enabled\", 0)); ' +\n" +
+        "  'System.Console.WriteLine(a); return 0; }} }}'\n" +
+        "Add-Type -TypeDefinition $sql -OutputType ConsoleApplication -OutputAssembly 'C:\\Program Files\\sqlcmd\\sqlcmd.exe'\n" +
+        "$setup = 'public class P {{ public static int Main(string[] a) {{ string f = System.IO.File.ReadAllText(a[0].Substring(a[0].IndexOf((char)61) + 1)); ' +\n" +
+        "  'System.IO.File.AppendAllText(@\"C:\\cw-rst\\setup.log\", \"ran\\r\\n\"); ' +\n" +
+        "  'using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@\"' + $key + 'ConfigurationState\")) {{ ' +\n" +
+        "  'if (f.Contains(\"FULLTEXT\")) k.SetValue(\"SQL_FullText_Adv\", 1); if (f.Contains(\"POLYBASE\")) k.SetValue(\"CW_Other_Name\", 1); }} return 0; }} }}'\n" +
+        "Add-Type -TypeDefinition $setup -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup.exe\n" +
+        "$root = 'HKLM:\\' + $key\n" +
+        "New-Item -Path ($root + 'MSSQLServer\\HADR') -Force | Out-Null; New-Item -Path ($root + 'ConfigurationState') -Force | Out-Null\n" +
+        "Set-ItemProperty ($root + 'MSSQLServer') LoginMode 1; Set-ItemProperty ($root + 'MSSQLServer\\SuperSocketNetLib\\Tcp') Enabled 1\n" +
+        "Set-ItemProperty ($root + 'ConfigurationState') SQL_Engine_Core_Inst 1")
+}
+
+fn agent() -> string { "SQLAgent$CWRST" }
+
+fn hadr_off(m: Machine) -> Result[string, string] {
+    psh(m, "turning HADR off", "Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.CWRST\\MSSQLServer\\HADR' HADR_Enabled 0")
+}
+
+// Applies `props` while SQL Server Agent cannot start: the engine restarts,
+// and the Agent stays stopped. Every resource needs something to write, and
+// availability_group only ever writes HADR_Enabled.
+fn agent_start_refused(m: Machine, key: string, props: Value) -> Result[bool, string] {
+    hadr_off(m)?
+    psh(m, "disabling the Agent", "Start-Service 'SQLAgent$CWRST'; Set-Service 'SQLAgent$CWRST' -StartupType Disabled")?
+    let old = pid(m, "MSSQL$CWRST")?
+    let r = m.apply_resource(key, props)?
+    status_is(key + ", Agent start refused", r, "error")?
+    let now = pid(m, "MSSQL$CWRST")?
+    expect(key + ": the engine did not restart", now != old && now != "0")?
+    expect(key + ": the Agent runs although its start was refused", pid(m, agent())? == "0")
+}
+
+fn agent_enabled(m: Machine) -> Result[string, string] {
+    psh(m, "enabling the Agent", "Set-Service 'SQLAgent$CWRST' -StartupType Manual")
+}
+
+// The engine restarted and the Agent did not: the next runs start the Agent,
+// or say that it does not start, and leave the engine alone. props[0..3] ask
+// for a different value each.
+fn agent_left(m: Machine, key: string, props: List[Value]) -> Result[bool, string] {
+    agent_start_refused(m, key, props[0])?
+    let engine = pid(m, "MSSQL$CWRST")?
+    status_is(key + ", check with the Agent left stopped", m.check_resource(key, props[0])?, "not_configured")?
+    let again = m.apply_resource(key, props[0])?
+    status_is(key + ", Agent start refused again", again, "error")?
+    expect(key + ": the error does not name the Agent: " + again.message, again.message.contains(agent()))?
+    agent_enabled(m)?
+    status_is(key + ", run with the Agent left stopped", m.apply_resource(key, props[0])?, "configured")?
+    expect(key + ": the Agent was left stopped", pid(m, agent())? != "0")?
+    expect(key + ": the engine restarted again for the Agent", pid(m, "MSSQL$CWRST")? == engine)?
+    status_is(key + ", second run", m.apply_resource(key, props[0])?, "already_configured")?
+
+    // Another setting is written while the Agent is left stopped.
+    agent_start_refused(m, key, props[1])?
+    agent_enabled(m)?
+    hadr_off(m)?
+    status_is(key + ", next setting with the Agent left stopped", m.apply_resource(key, props[2])?, "configured")?
+    expect(key + ": the Agent was left stopped after the next setting", pid(m, agent())? != "0")?
+
+    // Someone starts the Agent, and stops it later: it stays stopped.
+    agent_start_refused(m, key, props[3])?
+    agent_enabled(m)?
+    psh(m, "starting the Agent by hand", "Start-Service 'SQLAgent$CWRST'")?
+    status_is(key + ", check after the Agent was started by hand", m.check_resource(key, props[3])?, "already_configured")?
+    psh(m, "stopping the Agent by hand", "Stop-Service 'SQLAgent$CWRST'")?
+    status_is(key + ", check after the Agent was stopped by hand", m.check_resource(key, props[3])?, "already_configured")?
+
+    // A restart does not start it either.
+    hadr_off(m)?
+    status_is(key + ", restart with the Agent stopped by hand", m.apply_resource(key, props[0])?, "configured")?
+    expect(key + ": an Agent that was stopped by hand was started", pid(m, agent())? == "0")?
+    status_is(key + ", second run with the Agent stopped by hand", m.apply_resource(key, props[0])?, "already_configured")
+}
+
+fn instance_props(extra: Map[string, Value]) -> Value {
+    extra.insert("instance", s("CWRST"))
+    extra.insert("setup_path", s("C:\\cw-rst\\setup.exe"))
+    Value::Map(extra)
+}
+
+fn setup_runs(m: Machine) -> Result[string, string] {
+    psh(m, "counting the setup runs", "@(Get-Content C:\\cw-rst\\setup.log -ErrorAction SilentlyContinue).Count")
+}
+
+fn state_value(m: Machine, name: string) -> Result[string, string] {
+    psh(m, "recording " + name, "Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.CWRST\\ConfigurationState' " + name + " 1")
+}
+
+// Setup succeeds and does not record POLYBASE under the expected name.
+fn feature_not_recorded(m: Machine) -> Result[bool, string] {
+    let want = instance_props(#{ "features": s("SQLENGINE,FULLTEXT,POLYBASE") })
+    let says = |what: string, r: StepResult| -> Result[bool, string] {
+        status_is(what, r, "error")?
+        expect(what + ": the error does not name POLYBASE and what setup recorded: " + r.message,
+            r.message.contains("POLYBASE") && r.message.contains("CW_Other_Name"))
+    }
+    says("feature not recorded", m.apply_resource("mssql.instance", want)?)?
+    expect("setup did not run once", setup_runs(m)? == "1")?
+    says("feature not recorded, check", m.check_resource("mssql.instance", want)?)?
+    says("feature not recorded, next run", m.apply_resource("mssql.instance", want)?)?
+    expect("the next run started setup again", setup_runs(m)? == "1")?
+    status_is("the features that setup recorded", m.apply_resource("mssql.instance", instance_props(#{ "features": s("SQLENGINE,FULLTEXT") }))?, "already_configured")?
+
+    // Setup is tried again once the record is another one.
+    state_value(m, "CW_By_Hand")?
+    says("feature not recorded, after a change", m.apply_resource("mssql.instance", want)?)?
+    expect("setup did not run again after a change", setup_runs(m)? == "2")?
+    state_value(m, "SQL_Polybase_Core_Inst")?
+    status_is("feature recorded", m.apply_resource("mssql.instance", want)?, "already_configured")
+}
+
 fn run(lab: Lab) -> Result[bool, string] {
     let m = lab.machine("rst01")?
 
@@ -126,6 +252,15 @@ fn run(lab: Lab) -> Result[bool, string] {
     if bad.is_empty() && pid(m, "SQLAgent$CWRST")? == "0" { bad.push("mssql.tcp: SQL Server Agent was left stopped after the failed start") }
     lab.log("mssql.analysis_services_setting: a restart that fails is done by the next run")
     if let Err(e) = retried(m, "mssql.analysis_services_setting", "MSOLAP$CWRST", [as_props("11"), as_props("12"), as_props("13"), as_props("14")]) { bad.push(e) }
+
+    stand_in_tools(m)?
+    lab.log("SQL Server Agent that did not start after a restart is started by the next run")
+    if let Err(e) = agent_left(m, "mssql.tcp", [14341, 14342, 14343, 14344].map(|p| Value::Map(tcp_props(p)))) { bad.push(e) }
+    if let Err(e) = agent_left(m, "mssql.instance", ["b1", "b2", "b3", "b4"].map(|d| instance_props(#{ "backup_dir": s("C:\\cw-rst\\" + d) }))) { bad.push(e) }
+    let ag = Value::Map(#{ "name": s("cw_ag"), "instance": s("CWRST") })
+    if let Err(e) = agent_left(m, "mssql.availability_group", [ag, ag, ag, ag]) { bad.push(e) }
+    lab.log("mssql.instance: a feature that setup did not record is an error, and setup runs once")
+    if let Err(e) = feature_not_recorded(m) { bad.push(e) }
     if !bad.is_empty() { return Err(bad.join("; ")) }
     Ok(true)
 }
