@@ -189,6 +189,10 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     sh(m, "sfdisk -q --no-reread --part-type " + d1 + " 3 933AC7E1-2EB4-4F13-B844-0E14E2AEF915 && sfdisk -q --no-reread --part-label " + d1 + " 3 'cw \"q\" /x' && udevadm settle")?
     converge(m, part(), "another size keeps any type and name", Value::Map(#{ "disk": s(d1), "number": Value::Int(3), "size": s("512MiB"), "allow_reformat": yes() }))?
     expect(m, "type and name after another size", "sfdisk --part-type " + d1 + " 3; sfdisk --part-label " + d1 + " 3", "933AC7E1-2EB4-4F13-B844-0E14E2AEF915\ncw \"q\" /x")?
+    // a name that sfdisk could take for options
+    sh(m, "sfdisk -q --no-reread --part-label -- " + d1 + " 3 -foo && udevadm settle")?
+    converge(m, part(), "another size keeps a name with a hyphen in front", Value::Map(#{ "disk": s(d1), "number": Value::Int(3), "size": s("256MiB"), "allow_reformat": yes() }))?
+    expect(m, "name with a hyphen after another size", "sfdisk --part-label " + d1 + " 3", "-foo")?
     sh(m, "umount /mnt/cw1")?
     converge(m, fsys(), "wipe a file system", Value::Map(#{ "device": s(p1), "ensure": s("absent"), "allow_reformat": yes() }))?
     expect(m, "the device is blank", "wipefs " + p1, "")?
@@ -204,6 +208,14 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     sh(m, "sfdisk -q --part-type " + d1 + " 2 e && udevadm settle")?
     converge(m, part(), "another size on MBR", Value::Map(#{ "disk": s(d1), "number": Value::Int(2), "size": s("512MiB"), "partition_style": s("mbr"), "allow_reformat": yes() }))?
     expect_part(m, p2, "dos 1025 512 0xe")?
+
+    // --- each device of a mounted btrfs is in use, not only the first one -------
+    sh(m, "mkfs.btrfs -q " + p1 + " " + d2 + " && mount " + p1 + " /mnt/cw3")?
+    let on_d2 = Value::Map(#{ "device": s(d2), "allow_reformat": yes() })
+    refused(m, fsys(), "format the second device of a mounted btrfs", on_d2, "mounted at /mnt/cw3")?
+    refused(m, part(), "partition the second device of a mounted btrfs", Value::Map(#{ "disk": s(d2), "number": Value::Int(1), "allow_reformat": yes() }), "mounted at /mnt/cw3")?
+    converge(m, fsys(), "btrfs label through the second device, mounted", Value::Map(#{ "device": s(d2), "file_system": s("btrfs"), "label": s("cwtwo") }))?
+    sh(m, "umount /mnt/cw3 && wipefs -aq " + p1 + " && wipefs -aq " + d2)?
 
     // --- a file system on a whole disk is data for partition -------------------
     converge(m, fsys(), "a whole disk", Value::Map(#{ "device": s(d2) }))?

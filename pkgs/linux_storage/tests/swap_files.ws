@@ -78,6 +78,12 @@ fn active(m: Machine, path: string, mib: int) -> Result[bool, string] {
     expect(m, path, "stat -c '%s %a %U:%G' '" + path + "'; blkid -p -o value -s TYPE '" + path + "'", str(mib * 1048576) + " 600 root:root\nswap")
 }
 
+fn apply_fails(m: Machine, what: string, props: Value, needle: string) -> Result[bool, string] {
+    let r = m.apply_resource(key(), props)?
+    if r.status != "error" || !r.message.contains(needle) { return Err(m.name() + ", " + what + ": expected an error with '" + needle + "', got " + r.status + " (" + r.message + ")") }
+    Ok(true)
+}
+
 fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     let m = lab.machine(vm)?
     tools(m)?
@@ -103,6 +109,26 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     let big = m.apply_resource(key(), swap(f, "1TiB"))?
     if big.status != "error" || !big.message.contains("no room") { return Err(vm + ": expected an error about the room, got " + big.status + " (" + big.message + ")") }
     active(m, f, 96)?
+
+    // --- a write that fails keeps the swap it has -------------------------------
+    // dd writes everything and then fails, as it does on a disk that fills up
+    let broken = "cp /usr/bin/dd /root/cw-dd && printf '#!/bin/sh\\n/root/cw-dd \"$@\"\\necho cw-broken >&2\\nexit 1\\n' > /root/cw-dd-broken && chmod 755 /root/cw-dd-broken && mount --bind /root/cw-dd-broken /usr/bin/dd"
+    let repaired = "umount /usr/bin/dd"
+    sh(m, broken)?
+    apply_fails(m, "a write that fails", swap(f, "128MiB"), "cw-broken")?
+    active(m, f, 96)?
+    expect(m, "no temporary file is left", "ls -A /mnt/cw", "lost+found\nswapfile")?
+
+    // --- no room for the old file and the new one at the same time --------------
+    sh(m, "fallocate -l $(( $(df -P -k /mnt/cw | tail -n 1 | awk '{{ print $4 }}') - 65536 ))KiB /mnt/cw/filler")?
+    apply_fails(m, "a write that fails on a full disk", swap(f, "128MiB"), "cw-broken")?
+    active(m, f, 96)?
+    sh(m, repaired)?
+    converge(m, key(), "larger on a full disk", swap(f, "128MiB"))?
+    active(m, f, 128)?
+    converge(m, key(), "smaller on a full disk", swap(f, "96MiB"))?
+    active(m, f, 96)?
+    sh(m, "rm /mnt/cw/filler")?
 
     // --- a file that is not swap is data ------------------------------------------
     sh(m, "echo keep > /mnt/cw/data && ln -s swapfile /mnt/cw/link")?
