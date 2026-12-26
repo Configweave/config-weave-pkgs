@@ -48,15 +48,20 @@ fn require_exact(version: string) -> Result[unit, string] {
     Err("PowerShellGet v2 cannot install the version range '" + version + "': install PSResourceGet, or set 'version' to an exact version")
 }
 
+// Whether a prerelease counts: with `prerelease` set, or in a range that names
+// one. check matches with this and apply passes -Prerelease for it, because
+// the cmdlet itself looks only at the switch, not at the range.
+fn with_prerelease(version: string, prerelease: bool) -> bool {
+    prerelease || (is_range(version) && version.contains("-"))
+}
+
 // Whether one of the installed `versions` satisfies `version`, the way
-// Install-PSResource -Version reads it. In a range, a prerelease counts only
-// with `prerelease` set or when the range names a prerelease. That is what
-// the cmdlet installs, so apply always ends in a state that check accepts.
+// Install-PSResource -Version reads it.
 fn satisfied(versions: List[string], version: string, prerelease: bool) -> Result[bool, string] {
     if version == "" { return Ok(!versions.is_empty()) }
     if !is_range(version) { return Ok(versions.any(|v| version_eq(v, version))) }
     let r = parse_range(version)?
-    let pre = prerelease || r.min.contains("-") || r.max.contains("-")
+    let pre = with_prerelease(version, prerelease)
     Ok(versions.any(|v| (pre || !v.contains("-")) && in_range(v, r)))
 }
 
@@ -100,7 +105,14 @@ fn parse_range(version: string) -> Result[Range, string] {
     if !parts.all(|p| p == "" || is_version(p)) { return Err(bad) }
     // One version is exact, and only with both brackets square.
     if parts.len() == 1 && !(min_inclusive && max_inclusive) { return Err(bad) }
-    Ok(Range { min: parts[0], min_inclusive: min_inclusive, max: parts[parts.len() - 1], max_inclusive: max_inclusive })
+    let min = parts[0]
+    let max = parts[parts.len() - 1]
+    // A range that no version can be in, such as [3.0, 1.0] or (1.0, 1.0].
+    if min != "" && max != "" {
+        let c = common::version_cmp(min, max)
+        if c > 0 || (c == 0 && !(min_inclusive && max_inclusive)) { return Err(bad) }
+    }
+    Ok(Range { min: min, min_inclusive: min_inclusive, max: max, max_inclusive: max_inclusive })
 }
 
 // One to four numeric parts and an optional prerelease label.

@@ -54,7 +54,7 @@ fn install_script(params: Value, kind: string) -> Result[string, string] {
         let args = " -Name " + common::ps_q(n) + " -Scope " + scope
         if version != "" { args = args + " -Version " + common::ps_q(version) }
         if repository != "" { args = args + " -Repository " + common::ps_q(repository) }
-        if common::param_bool(params, "prerelease", false) { args = args + " -Prerelease" }
+        if psget::with_prerelease(version, common::param_bool(params, "prerelease", false)) { args = args + " -Prerelease" }
         if common::param_bool(params, "trust_repository", false) { args = args + " -TrustRepository" }
         if common::param_bool(params, "accept_license", false) { args = args + " -AcceptLicense" }
         if common::param_bool(params, "skip_dependency_check", false) { args = args + " -SkipDependencyCheck" }

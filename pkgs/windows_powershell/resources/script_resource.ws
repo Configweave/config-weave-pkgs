@@ -59,7 +59,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
             let args = " -Name " + common::ps_q(n) + " -Scope " + scope
             if version != "" { args = args + " -Version " + common::ps_q(version) }
             if repository != "" { args = args + " -Repository " + common::ps_q(repository) }
-            if common::param_bool(params, "prerelease", false) { args = args + " -Prerelease" }
+            if psget::with_prerelease(version, common::param_bool(params, "prerelease", false)) { args = args + " -Prerelease" }
             if trust { args = args + " -TrustRepository" }
             script = psget::import_line(kind) + "Install-PSResource" + args
         } else {
