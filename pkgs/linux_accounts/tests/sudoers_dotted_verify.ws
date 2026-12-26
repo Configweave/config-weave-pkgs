@@ -19,7 +19,7 @@ fn verify(facts: Value) -> Result[bool, string] {
     rule("%cw^grp", "%cw.grp" + all)?
     rule("%cw_grp", "%cw_grp" + id)?
     rule("cw^moved", "cw.moved" + all)?
-    rule("cw^both", "cw.both" + all)?
+    rule("cw^both", "cw.both ALL=(ALL:ALL) NOPASSWD: ALL\n")?
     rule("cw_both", "cw_both" + id)?
     rule("cw^solo", "cw.solo" + all)?
     rule("cw_solo", "cw_solo" + all)?

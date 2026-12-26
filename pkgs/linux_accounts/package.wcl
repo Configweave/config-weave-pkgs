@@ -279,9 +279,9 @@ package "linux_accounts" {
     }
 
     step "both_dotted" {
-      description = "The dotted user converges after its twin"
+      description = "The dotted user changes its rule after its twin moved it"
       resource = "sudoers_user"
-      properties { user = "cw.both" }
+      properties { user = "cw.both" passwordless = true }
     }
 
     step "solo_twin" {
