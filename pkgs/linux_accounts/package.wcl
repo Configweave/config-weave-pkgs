@@ -175,6 +175,40 @@ package "linux_accounts" {
     }
   }
 
+  // userdel -r deletes the account first and then refuses a home directory
+  // that the user does not own.
+  test "accounts_remove_home" {
+    description = "remove_home reports a home directory that userdel leaves behind, and accepts one that is already gone"
+    image = "debian:12"
+    setup = "useradd -m cwleft && echo data > /home/cwleft/file && chown root:root /home/cwleft && useradd -m cwowned && useradd -M -d /home/cwnohome cwnohome && useradd -M -d / cwslash"
+    verify = "tests/accounts_remove_home_verify.ws"
+
+    step "left" {
+      description = "A home directory owned by somebody else is left behind"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwleft" ensure = :absent remove_home = true }
+    }
+
+    step "owned" {
+      description = "The user's own home directory is removed"
+      resource = "user"
+      properties { name = "cwowned" ensure = :absent remove_home = true }
+    }
+
+    step "missing" {
+      description = "A home directory that does not exist is no error"
+      resource = "user"
+      properties { name = "cwnohome" ensure = :absent remove_home = true }
+    }
+
+    step "slash" {
+      description = "An account with / as its home has no home directory to remove"
+      resource = "user"
+      properties { name = "cwslash" ensure = :absent remove_home = true }
+    }
+  }
+
   test "sudoers_converge" {
     description = "sudoers drop-ins are validated before they go live, keep 0440 root, and reject injected rules"
     image = "debian:12"
