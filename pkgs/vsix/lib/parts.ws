@@ -39,7 +39,7 @@ fn names(parts: List[string]) -> List[string] {
 //     for every file that remains.
 fn strip(src: string, parts: List[string]) -> Result[string, string] {
     let wanted = names(parts)
-    let dir = path::join(common::cache_dir(), "stripped\\" + hash::sha256(src + "|" + wanted.join("|")).slice(0, 16))
+    let dir = path::join(common::cache_dir()?, "stripped\\" + hash::sha256(src + "|" + wanted.join("|")).slice(0, 16))
     let dst = path::join(dir, path::filename(src))
     let script = "Add-Type -AssemblyName WindowsBase\n" +
         "$null = New-Item -ItemType Directory -Force -Path (Split-Path -LiteralPath $env:CW_DST)\n" +
