@@ -99,11 +99,37 @@ fn apt_get(args: string) -> string {
     "DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 " + args
 }
 
+// "foo:amd64" and "foo" are both "foo".
+fn base_name(pkg: string) -> string {
+    if let Some(i) = pkg.find(":") { return pkg.slice(0, i) }
+    pkg
+}
+
+// The dpkg architectures a name stands for, empty meaning any. apt reads
+// :native, :all and the native architecture as one, and an
+// architecture-independent package belongs to it.
+fn wanted_archs(name: string) -> Result[List[string], string] {
+    if let Some(i) = name.find(":") {
+        let arch = name.slice(i + 1, name.len())
+        let native = output("dpkg --print-architecture", "dpkg --print-architecture")?.stdout.trim()
+        if arch == native || arch == "native" || arch == "all" { return Ok([native, "all"]) }
+        return Ok([arch])
+    }
+    Ok([])
+}
+
+// The name as apt prints it: without the architecture when that is native.
+fn apt_name(name: string) -> Result[string, string] {
+    if wanted_archs(name)?.contains("all") { return Ok(base_name(name)) }
+    Ok(name)
+}
+
 // Packages apt-mark holds, one name per line.
 fn held(name: string) -> Result[bool, string] {
+    let want = apt_name(name)?
     let out = output("apt-mark showhold", "apt-mark showhold")?
     for l in out.stdout.split("\n") {
-        if l.trim() == name { return Ok(true) }
+        if l.trim() == want { return Ok(true) }
     }
     Ok(false)
 }

@@ -1750,6 +1750,11 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
   may also be a capability or file path, and `version` matches `VERSION`,
   `VERSION-RELEASE` or `EPOCH:VERSION-RELEASE` on any installed instance.
   apt treats a removed package whose conffiles remain (`rc`) as absent.
+  On apt, `:present` also accepts a name that an installed package provides
+  (`awk`, `mail-transport-agent`) when no package index offers a real package
+  of that name and `version` is empty. `:absent` looks only for a package of
+  that exact name, as `apt-get remove` does; `remove_providers = true` also
+  removes every installed package that provides it.
 - `cache_updated` refreshes when its own stamp is older than `max_age`, or
   when the manager's sources changed since (`/etc/apt/sources.list*`,
   `keyrings` and `trusted.gpg.d`; `/etc/yum.repos.d`; `/etc/zypp/repos.d`).
@@ -1772,7 +1777,8 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
   `ensure = :absent` with that key as `content`.
 - apt `hold` (`apt-mark`), dnf `hold` (versionlock: needs dnf5-plugins,
   python3-dnf-plugin-versionlock or yum-plugin-versionlock) and zypper
-  `lock` (`addlock`) match names exactly.
+  `lock` (`addlock`) match names exactly. On apt, a name with the native
+  architecture (`bash:amd64`) is the same hold as the name without it.
 - apt `debconf_selection` pre-seeds an answer, compares its type, passes
   values through the environment (safe for `:password`), and with
   `:absent` unregisters the question.

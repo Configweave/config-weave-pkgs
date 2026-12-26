@@ -2,21 +2,22 @@ package "linux_apt" {
   description = "Manage packages on apt/dpkg systems"
 
   resource "package" {
-    description = "Ensure an apt package is installed, at an exact version if one is given, or absent. Installed means dpkg reports it installed: a removed package whose conffiles remain (the \"rc\" state) counts as absent. A package held with apt-mark is an error to change, version or removal alike; release the hold first with linux_apt.hold. apt-get waits up to five minutes for the dpkg lock, and package, cache_updated, hold and debconf_selection share the lock group \"dpkg\", so no two of their steps run at the same time"
+    description = "Ensure an apt package is installed, at an exact version if one is given, or absent. Installed means dpkg reports a package of this name installed, or, when no version is given and no package index offers a real package of this name, that an installed package provides it (awk, mail-transport-agent). A removed package whose conffiles remain (the \"rc\" state) counts as absent. A package held with apt-mark is an error to change, version or removal alike; release the hold first with linux_apt.hold. apt-get waits up to five minutes for the dpkg lock, and package, cache_updated, hold and debconf_selection share the lock group \"dpkg\", so no two of their steps run at the same time"
     script = "resources/package.ws"
     concurrency = "exclusive"
     lock = "dpkg"
-    param "name" { description = "Package name, optionally with :arch; must not start with '-'" type = "string" required = true }
+    param "name" { description = "Package name, optionally with :arch, or for :present a name that packages provide; must not start with '-'. The native architecture (bash:amd64) also matches an Architecture: all package. When several packages provide a name and none is installed, apt cannot choose and the step fails: name one of them" type = "string" required = true }
     param "ensure" {
       description = "Desired state: :present or :absent"
       type = "symbol"
       default = :present
 
       symbol "present" { description = "Install the package" }
-      symbol "absent"  { description = "Remove the package with apt-get remove; its conffiles stay (the rc state). Refused when apt would also remove packages that depend on it, unless remove_dependents is true" }
+      symbol "absent"  { description = "Remove the package with apt-get remove; its conffiles stay (the rc state). Refused when apt would also remove packages that depend on it, unless remove_dependents is true. A package that only provides the name stays, unless remove_providers is true" }
     }
-    param "version" { description = "Exact version to install when present, the full Debian version as apt-cache policy shows it including any epoch (1:2.38-1); empty means any version. A version below the installed one is a downgrade, which is allowed. This installs a version once; it does not stop later upgrades, which is what linux_apt.hold is for" type = "string" default = "" }
+    param "version" { description = "Exact version of the package of this name (never of one that provides it) to install when present, the full Debian version as apt-cache policy shows it including any epoch (1:2.38-1); empty means any version. A version below the installed one is a downgrade, which is allowed. This installs a version once; it does not stop later upgrades, which is what linux_apt.hold is for" type = "string" default = "" }
     param "remove_dependents" { description = "When :absent, let apt-get remove every installed package that depends on this one as well. false simulates the removal first and fails, naming them, if anything besides this package would go" type = "bool" default = false }
+    param "remove_providers" { description = "When :absent, also remove every installed package that provides name. false looks only for a package of that name, as apt-get remove does" type = "bool" default = false }
   }
 
   resource "cache_updated" {
@@ -73,11 +74,11 @@ package "linux_apt" {
   }
 
   resource "hold" {
-    description = "Ensure an apt-mark hold on a package is present or absent"
+    description = "Ensure an apt-mark hold on a package is present or absent. The native architecture in name makes no difference: bash:amd64 and bash are one hold on an amd64 host"
     script = "resources/hold.ws"
     concurrency = "exclusive"
     lock = "dpkg"
-    param "name" { description = "Package name" type = "string" required = true }
+    param "name" { description = "Package name, optionally with :arch" type = "string" required = true }
     param "ensure" {
       description = "Desired state: :present (held) or :absent (not held)"
       type = "symbol"
@@ -319,6 +320,55 @@ SETUP
       resource = "package"
       expect = "error"
       properties { name = "cw-mta" version = "1.0" }
+    }
+  }
+
+  // Removal of what provides a name, offline: dpkg -i installs the packages.
+  test "providers_removed" {
+    description = "package with remove_providers = true removes what provides the name, and guards dependents and holds"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+d=$(mktemp -d)
+mk() {
+  b=$(mktemp -d) && mkdir -p "$b/DEBIAN"
+  { printf 'Package: %s\nVersion: 1.0\nArchitecture: all\nMaintainer: cw <cw@config-weave.invalid>\n' "$1"; [ -z "$2" ] || echo "Provides: $2"; [ -z "$3" ] || echo "Depends: $3"; echo 'Description: config-weave test package'; } > "$b/DEBIAN/control"
+  dpkg-deb -Zgzip --build "$b" "$d/$1.deb" >/dev/null && rm -rf "$b"
+}
+mk cw-mta '' ''; mk cw-mta-a 'cw-other, cw-mta (= 3.0)' ''; mk cw-mta-b cw-mta ''; mk cw-mta-doc cw-mta-docs ''
+mk cw-db-impl cw-db ''; mk cw-db-user '' cw-db
+mk cw-locked-impl cw-locked ''
+dpkg -i "$d"/*.deb >/dev/null
+apt-mark hold cw-locked-impl >/dev/null
+SETUP
+    verify = "tests/apt_providers_removed_verify.ws"
+
+    step "all_providers" {
+      description = "The package of the name and both packages that provide it go in one removal"
+      resource = "package"
+      properties { name = "cw-mta" ensure = :absent remove_providers = true }
+    }
+
+    step "guarded" {
+      description = "A provider that another installed package depends on is not removed"
+      resource = "package"
+      expect = "error"
+      properties { name = "cw-db" ensure = :absent remove_providers = true }
+    }
+
+    step "held" {
+      description = "A held provider is not removed"
+      resource = "package"
+      expect = "error"
+      properties { name = "cw-locked" ensure = :absent remove_providers = true }
+    }
+
+    step "nothing_provides" {
+      description = "A name that nothing is or provides is already absent"
+      resource = "package"
+      expect = "already_configured"
+      properties { name = "cw-no-such-name" ensure = :absent remove_providers = true }
     }
   }
 
