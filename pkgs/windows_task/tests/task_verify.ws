@@ -23,7 +23,7 @@ fn verify(facts: Value) -> Result[bool, string] {
         "}}\n" +
         "$pc = $env:COMPUTERNAME.ToLower()\n" +
         "$user = (Get-LocalUser cwtask).SID.Value\n" +
-        "function Sid($a) {{ if ($a -match '^S-1-') {{ return $a }}; return (New-Object System.Security.Principal.NTAccount($a)).Translate([System.Security.Principal.SecurityIdentifier]).Value }}\n" +
+        "function Sid($a) {{ if (-not $a) {{ return '' }}; if ($a -match '^S-1-') {{ return $a }}; return (New-Object System.Security.Principal.NTAccount($a)).Translate([System.Security.Principal.SecurityIdentifier]).Value }}\n" +
         "\n" +
         "$name = 'cw minimal''s ' + [char]0xE9\n" +
         "$x = Read ('\\' + $name)\n" +
