@@ -48,7 +48,7 @@ package "linux_dnf" {
   }
 
   resource "gpg_key" {
-    description = "Ensure an RPM signing key is imported into the rpm database, with its armored copy at /etc/pki/rpm-gpg/<name>.asc, or that both are gone. Present checks the rpm database as well as the file, so a key removed with rpm -e is imported again. Key ids are read with rpm itself (a throwaway rpm database), so no gpg is needed"
+    description = "Ensure an RPM signing key is imported into the rpm database, with its armored copy at /etc/pki/rpm-gpg/<name>.asc, or that both are gone. Present checks the rpm database as well as the file, so a key removed with rpm -e is imported again. When content changes, every key of the old file is removed from the rpm database before the new content is imported, so a rotated key is no longer trusted. A key that another file also holds is removed too; the step for that file imports it again. Key ids are read with rpm itself (a throwaway rpm database), so no gpg is needed"
     script = "resources/gpg_key.ws"
     concurrency = "exclusive"
     lock = "rpmdb"
@@ -393,6 +393,60 @@ SETUP
       resource = "gpg_key"
       expect = "error"
       properties { name = "../cw-evil" content = "x" }
+    }
+  }
+
+  // The seeded file holds two keys, both imported. Its new content keeps the
+  // second one and has a new key in place of the first.
+  test "gpg_key_rotates" {
+    description = "gpg_key takes a replaced key out of the rpm database and keeps the keys that are still in content"
+    image = "fedora:44"
+    group = "fedora"
+    memory = "2GiB"
+    setup = <<'SETUP'
+mkdir -p /etc/pki/rpm-gpg
+cat > /etc/pki/rpm-gpg/cw-rotate.asc <<'KEY'
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEaVW5ABYJKwYBBAHaRw8BAQdAW1CX0oOrDsS3jbQQFdeXfyZF/RyZ1tRp/Vq+
+7o7da1K0NENvbmZpZyBXZWF2ZSBSb3RhdGlvbiBvbGQgPG9sZEBjb25maWctd2Vh
+dmUuaW52YWxpZD6IkwQTFgoAOxYhBLpB41XSX8Waa2ng/DtN92SmDy0gBQJpVbkA
+AhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEDtN92SmDy0giUsBAPfH
+tIf9jvn3W/AlPSyqRtMF2ktiAxW+1dQWuJnfwFTWAQDrTky9A7EAUSMV85zqXjhX
+afqKF7JVq6rp14EoPKIFDg==
+=4cDb
+-----END PGP PUBLIC KEY BLOCK-----
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEaVW5ABYJKwYBBAHaRw8BAQdAFs9DG7KCFX00ZvqGJkpV6PQ3YeXkZmPY/XtK
+QAuNBia0NkNvbmZpZyBXZWF2ZSBSb3RhdGlvbiBrZXB0IDxrZXB0QGNvbmZpZy13
+ZWF2ZS5pbnZhbGlkPoiTBBMWCgA7FiEECLzsbaUuaH1Rj0Yvq7YN450c6O0FAmlV
+uQACGwMFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AACgkQq7YN450c6O3OYAD/
+VbSnXf0QcU7x3mwEX7SfvvpCFDPIT/NxlyQtldTiYC4A/RQe8AuubznFoiOtdFOf
+QFhA675tKI7E5VHO0d14LN8I
+=MIA5
+-----END PGP PUBLIC KEY BLOCK-----
+KEY
+for id in 9d9b299743f715d03d5723c0f9fc064129409301-6955b900 08bcec6da52e687d518f462fabb60de39d1ce8ed-6955b900 ba41e355d25fc59a6b69e0fc3b4df764a60f2d20-6955b900; do rpm -q gpg-pubkey-$id >/dev/null 2>&1 && rpm -e --allmatches gpg-pubkey-$id; done
+rpm --import /etc/pki/rpm-gpg/cw-rotate.asc
+rpm -q gpg-pubkey-ba41e355d25fc59a6b69e0fc3b4df764a60f2d20-6955b900 gpg-pubkey-08bcec6da52e687d518f462fabb60de39d1ce8ed-6955b900 || exit 1
+SETUP
+    verify = "tests/dnf_gpg_rotate_verify.ws"
+
+    step "refused" {
+      description = "Content that is not a key is an error and removes no key"
+      resource = "gpg_key"
+      expect = "error"
+      properties { name = "cw-rotate" content = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nnot a key\n-----END PGP PUBLIC KEY BLOCK-----\n" }
+    }
+
+    step "rotate" {
+      description = "Replace one of the two keys"
+      resource = "gpg_key"
+      properties {
+        name = "cw-rotate"
+        content = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVW5ABYJKwYBBAHaRw8BAQdAFs9DG7KCFX00ZvqGJkpV6PQ3YeXkZmPY/XtK\nQAuNBia0NkNvbmZpZyBXZWF2ZSBSb3RhdGlvbiBrZXB0IDxrZXB0QGNvbmZpZy13\nZWF2ZS5pbnZhbGlkPoiTBBMWCgA7FiEECLzsbaUuaH1Rj0Yvq7YN450c6O0FAmlV\nuQACGwMFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AACgkQq7YN450c6O3OYAD/\nVbSnXf0QcU7x3mwEX7SfvvpCFDPIT/NxlyQtldTiYC4A/RQe8AuubznFoiOtdFOf\nQFhA675tKI7E5VHO0d14LN8I\n=MIA5\n-----END PGP PUBLIC KEY BLOCK-----\n-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVW5ABYJKwYBBAHaRw8BAQdANKxPvZ6rM+esNamjHoFnaBQNcKdqX5sfor+f\n2SIXLVa0NENvbmZpZyBXZWF2ZSBSb3RhdGlvbiBuZXcgPG5ld0Bjb25maWctd2Vh\ndmUuaW52YWxpZD6IkwQTFgoAOxYhBJ2bKZdD9xXQPVcjwPn8BkEpQJMBBQJpVbkA\nAhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEPn8BkEpQJMBrEUA/jlP\nu8HXs69Pc9vhIzEMlcLfhGA5yvxLzf1Q6l4qvLMDAP95tIGi/7SscirsHGePISI2\nvOdzzurEu+OtLr9xajqnCg==\n=dNJ/\n-----END PGP PUBLIC KEY BLOCK-----\n"
+      }
     }
   }
 }
