@@ -276,6 +276,20 @@ package "windows_environment" {
       properties { path = "C:\\CwOwn" scope = :user }
     }
 
+    step "slashes_absent_refused" {
+      description = "Removing a backslash must fail and leave the empty user PATH entry intact"
+      resource = "path_entry"
+      expect = "error"
+      properties { path = "\\" ensure = :absent scope = :user user = "S-1-5-20" }
+    }
+
+    step "slashes_present_refused" {
+      description = "A UNC prefix alone is not a directory"
+      resource = "path_entry"
+      expect = "error"
+      properties { path = "\\\\" ensure = :present }
+    }
+
     step "relative_refused" {
       description = "A relative entry is refused"
       resource = "path_entry"
