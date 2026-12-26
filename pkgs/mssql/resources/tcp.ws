@@ -28,7 +28,8 @@ fn restart_missing(params: Value, svc: string) -> Result[bool, string] {
     Ok(common::param_bool(params, "restart", true) && common::restart_pending(svc)?)
 }
 
-fn win_check(params: Value) -> Result[CheckResult, string] {
+// Whether the registry has the wanted settings.
+fn win_settings_ok(params: Value) -> Result[bool, string] {
     let tcp = win_tcp_key(params)?
     let ipall = tcp + "\\IPAll"
     let want_enabled = if common::param_bool(params, "enabled", true) { 1 } else { 0 }
@@ -38,8 +39,14 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
     let port_ok = reg_string(ipall, "TcpPort")? == str(common::param_int(params, "port", 1433))
     // A dynamic port in IPAll wins over the static one once the engine restarts.
     let dynamic_ok = reg_string(ipall, "TcpDynamicPorts")? == ""
-    if !enabled_ok || !port_ok || !dynamic_ok { return Ok(CheckResult::NotConfigured) }
-    if restart_missing(params, common::win_service_name(common::param_str(params, "instance", "MSSQLSERVER")))? { return Ok(CheckResult::NotConfigured) }
+    Ok(enabled_ok && port_ok && dynamic_ok)
+}
+
+fn win_check(params: Value) -> Result[CheckResult, string] {
+    if !win_settings_ok(params)? { return Ok(CheckResult::NotConfigured) }
+    let svc = common::win_service_name(common::param_str(params, "instance", "MSSQLSERVER"))
+    if restart_missing(params, svc)? { return Ok(CheckResult::NotConfigured) }
+    if common::param_bool(params, "restart", true) && !common::dependents_left(svc)?.is_empty() { return Ok(CheckResult::NotConfigured) }
     Ok(CheckResult::AlreadyConfigured)
 }
 
@@ -49,12 +56,18 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
     let want_enabled = if common::param_bool(params, "enabled", true) { 1 } else { 0 }
     let inst = common::param_str(params, "instance", "MSSQLSERVER")
     let restart = common::param_bool(params, "restart", true)
-    if restart { common::restart_wanted(common::win_service_name(inst))? }
+    let svc = common::win_service_name(inst)
+    // The engine uses the settings already; only its dependents are missing.
+    if restart && win_settings_ok(params)? && !common::dependents_left(svc)?.is_empty() {
+        common::restart_done(svc)?
+        return Ok(ApplyResult::Success)
+    }
+    if restart { common::restart_wanted(svc)? }
     registry::write(tcp, "Enabled", Value::Int(want_enabled), "dword")?
     registry::write(ipall, "TcpPort", Value::String(str(common::param_int(params, "port", 1433))), "sz")?
     registry::write(ipall, "TcpDynamicPorts", Value::String(""), "sz")?
     if restart {
-        log::info("restarting " + common::win_service_name(inst) + " to apply TCP settings")
+        log::info("restarting " + svc + " to apply TCP settings")
         common::win_restart_engine(inst)?
     } else {
         log::warn("TCP settings take effect when SQL Server restarts")
