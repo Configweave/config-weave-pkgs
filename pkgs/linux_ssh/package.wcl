@@ -185,11 +185,25 @@ package "linux_ssh" {
 
   // No step sets `home` for root: the default must come from root's passwd
   // entry, since the guest agent runs with HOME=/.
+  test "known_host_port_rotation" {
+    description = "A bare name rotates the key on the port in the host list"
+    image = "debian:12"
+    group = "ssh"
+    setup = "printf '[cw-port.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldPortKey\\n' > /tmp/cw-port-hosts"
+    verify = "tests/known_host_port_rotation.ws"
+
+    step "rotate_port" {
+      description = "Replace the old key even when the matching host follows an alias"
+      resource = "known_host"
+      properties { path = "/tmp/cw-port-hosts" name = "cw-port.example" key = "[alias.example]:2222,[cw-port.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewPortKey" }
+    }
+  }
+
   test "known_host_converges" {
     description = "known_host adds, rotates and removes entries, in the right home and with the home owner's ownership"
     image = "debian:12"
     group = "ssh"
-    setup = "(id cwkh >/dev/null 2>&1 || useradd -m -g users cwkh) && mkdir -p /root/.ssh && printf 'cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldRotatedHostKey\\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\\ncw-gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneHostKeyBlob1\\ncw-gone.example,10.0.0.9 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABGoneRsaBlob1\\ncw-bykey.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemoveByKeyBlob old comment\\n' > /root/.ssh/known_hosts && printf 'cw-secret.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey\\n' > /root/cw-secret-hosts && chmod 600 /root/cw-secret-hosts && mkdir -p /home/cwkhl/.ssh /home/cwkhd/.ssh && ln -sfn /root/cw-secret-hosts /home/cwkhl/.ssh/known_hosts && ln -sfn /root/cw-nowhere-hosts /home/cwkhd/.ssh/known_hosts && (id cwkhp >/dev/null 2>&1 || useradd -m -g users cwkhp) && (id cwkho >/dev/null 2>&1 || useradd -m -g users cwkho) && mkdir -p /root/cw-protected-kh /home/cwkho/dotssh && chmod 700 /root/cw-protected-kh && printf 'cw-prot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey\\n' > /root/cw-protected-kh/known_hosts && printf 'cw-own.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway\\ncw-stay.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays\\n' > /home/cwkho/dotssh/known_hosts && ln -sfn /root/cw-protected-kh /home/cwkhp/.ssh && ln -sfn dotssh /home/cwkho/.ssh && chown -h cwkhp:users /home/cwkhp/.ssh && chown -hR cwkho:users /home/cwkho/dotssh /home/cwkho/.ssh"
+    setup = "(id cwkh >/dev/null 2>&1 || useradd -m -g users cwkh) && mkdir -p /root/.ssh && printf 'cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldRotatedHostKey\\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\\n[cw-gone.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepPortKey\\ncw-gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneHostKeyBlob1\\ncw-gone.example,10.0.0.9 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABGoneRsaBlob1\\ncw-bykey.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemoveByKeyBlob old comment\\n' > /root/.ssh/known_hosts && printf 'cw-secret.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey\\n' > /root/cw-secret-hosts && chmod 600 /root/cw-secret-hosts && mkdir -p /home/cwkhl/.ssh /home/cwkhd/.ssh && ln -sfn /root/cw-secret-hosts /home/cwkhl/.ssh/known_hosts && ln -sfn /root/cw-nowhere-hosts /home/cwkhd/.ssh/known_hosts && (id cwkhp >/dev/null 2>&1 || useradd -m -g users cwkhp) && (id cwkho >/dev/null 2>&1 || useradd -m -g users cwkho) && mkdir -p /root/cw-protected-kh /home/cwkho/dotssh && chmod 700 /root/cw-protected-kh && printf 'cw-prot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey\\n' > /root/cw-protected-kh/known_hosts && printf 'cw-own.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway\\ncw-stay.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays\\n' > /home/cwkho/dotssh/known_hosts && ln -sfn /root/cw-protected-kh /home/cwkhp/.ssh && ln -sfn dotssh /home/cwkho/.ssh && chown -h cwkhp:users /home/cwkhp/.ssh && chown -hR cwkho:users /home/cwkho/dotssh /home/cwkho/.ssh"
     verify = "tests/known_host_verify.ws"
 
     step "default_home" {
@@ -208,6 +222,12 @@ package "linux_ssh" {
       description = "The same host and key type on port 2222 coexist with the rotated key on port 22"
       resource = "known_host"
       properties { name = "[cw-rot.example]:2222" key = "[cw-rot.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlternatePortKey" }
+    }
+
+    step "bare_alternate_port" {
+      description = "The same bare name manages port 2200 alongside ports 22 and 2222"
+      resource = "known_host"
+      properties { name = "cw-rot.example" key = "[cw-rot.example]:2200 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBarePortKey" }
     }
 
     step "rm_name" {
