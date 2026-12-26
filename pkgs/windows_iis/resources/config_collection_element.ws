@@ -95,8 +95,8 @@ fn probe(params: Value) -> Result[string, string] {
     common::ps_out(
         // No top-level `return`: PowerShell -Command treats one as a
         // script-level exit and the caller sees a failure with an empty stderr.
-        "$s = $null; try {{ $s = Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
-        common::ps_q(section(params)?) + " }} catch {{ }}; " +
+        "$s = CwRead {{ Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
+        common::ps_q(section(params)?) + " }}; " +
         "if ($null -eq $s) {{ 'ABSENT' }} else {{ " +
         "$m = @(" + get_coll + " | Where-Object {{ " + tests.join(" -and ") + " }}); " +
         "if ($m.Count -eq 0) {{ 'ABSENT' }} else {{ $o=@{{}}; " +
