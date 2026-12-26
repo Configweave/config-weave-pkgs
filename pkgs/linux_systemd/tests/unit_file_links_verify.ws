@@ -6,7 +6,7 @@ use shell
 // `expect = "error"` accepts any error. Bash is a child of `config-weave
 // __verify <playbook>/pkgs/...`, which gives both the binary and the playbook.
 fn rerun() -> Result[string, string] {
-    let cmd = "script=$(tr '\\0' '\\n' < /proc/$PPID/cmdline | sed -n 3p) && /proc/$PPID/exe apply \"${script%%/pkgs/*}\" --json --continue-on-error"
+    let cmd = "/proc/$PPID/exe apply \"$(tr '\\0' '\\n' < /proc/$PPID/cmdline | sed -n '3s,/pkgs/.*,,p')\" --json --continue-on-error"
     Ok(shell::bash(cmd, Value::Null)?.stdout)
 }
 
