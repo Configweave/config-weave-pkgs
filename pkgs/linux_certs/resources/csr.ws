@@ -94,7 +94,6 @@ struct Want {
     path: string,
     key: string,
     config: string,
-    attrs: files::Attrs,
 }
 
 fn want(params: Value) -> Result[Want, string] {
@@ -102,7 +101,6 @@ fn want(params: Value) -> Result[Want, string] {
         path: common::param_path(params, "path")?,
         key: common::param_path(params, "private_key")?,
         config: config(params)?,
-        attrs: files::attrs(params, "0644")?,
     }
     files::require_regular(w.path)?
     files::require_no_key(w.path)?
@@ -126,10 +124,11 @@ fn check(params: Value) -> Result[CheckResult, string] {
         return Ok(CheckResult::AlreadyConfigured)
     }
     let w = want(params)?
+    let a = files::attrs(params, "0644")?
     // Earlier steps may install openssl and make the key; apply says so if
     // not.
     if !x509::installed() || !fs::is_file(w.key) { return Ok(CheckResult::NotConfigured) }
-    if request_ok(w)? && files::attrs_ok(w.path, w.attrs)? { return Ok(CheckResult::AlreadyConfigured) }
+    if request_ok(w)? && files::attrs_ok(w.path, a)? { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -139,14 +138,15 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         return Ok(ApplyResult::Success)
     }
     let w = want(params)?
+    let a = files::attrs(params, "0644")?
     x509::need()?
     if !fs::is_file(w.key) { return Err("the private key " + w.key + " does not exist; make it with an earlier private_key step") }
     if request_ok(w)? {
-        files::set_attrs(w.path, w.attrs)?
+        files::set_attrs(w.path, a)?
         return Ok(ApplyResult::Success)
     }
     log::info("writing a new certificate request to " + w.path)
     let tmp = files::create(w.path, "openssl req", "openssl " + req_args(w), w.config)?
-    files::install(tmp, w.path, w.attrs)?
+    files::install(tmp, w.path, a)?
     Ok(ApplyResult::Success)
 }

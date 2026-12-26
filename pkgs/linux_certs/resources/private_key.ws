@@ -19,12 +19,10 @@ struct Want {
     // the arguments of openssl genpkey
     args: string,
     allow: bool,
-    attrs: files::Attrs,
 }
 
 fn want(params: Value) -> Result[Want, string] {
-    let a = files::attrs(params, "0600")?
-    if a.mode % 8 != 0 { return Err("'mode' opens the private key to every user; the last digit must be 0") }
+    if files::attrs(params, "0600")?.mode % 8 != 0 { return Err("'mode' opens the private key to every user; the last digit must be 0") }
     let t = common::param_str(params, "type", "rsa")
     let kind = "ed25519"
     let args = "-algorithm ED25519"
@@ -41,7 +39,7 @@ fn want(params: Value) -> Result[Want, string] {
     } else if t != "ed25519" {
         return Err("invalid 'type' value '" + t + "' (expected :rsa, :ecdsa or :ed25519)")
     }
-    Ok(Want { path: common::param_path(params, "path")?, kind: kind, args: args, allow: common::param_bool(params, "allow_replace", false), attrs: a })
+    Ok(Want { path: common::param_path(params, "path")?, kind: kind, args: args, allow: common::param_bool(params, "allow_replace", false) })
 }
 
 // Whether the key at path is the one that is asked for. One that is not is
@@ -65,9 +63,10 @@ fn check(params: Value) -> Result[CheckResult, string] {
         return Ok(CheckResult::AlreadyConfigured)
     }
     let w = want(params)?
+    let a = files::attrs(params, "0600")?
     // An earlier step may install openssl; apply says so if not.
     if !x509::installed() { return Ok(CheckResult::NotConfigured) }
-    if key_ok(w)? && files::attrs_ok(w.path, w.attrs)? { return Ok(CheckResult::AlreadyConfigured) }
+    if key_ok(w)? && files::attrs_ok(w.path, a)? { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -77,13 +76,14 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         return Ok(ApplyResult::Success)
     }
     let w = want(params)?
+    let a = files::attrs(params, "0600")?
     x509::need()?
     if key_ok(w)? {
-        files::set_attrs(w.path, w.attrs)?
+        files::set_attrs(w.path, a)?
         return Ok(ApplyResult::Success)
     }
     log::info("making a new key (" + w.kind + ") at " + w.path)
     let tmp = files::create(w.path, "openssl genpkey", "openssl genpkey " + w.args, "")?
-    files::install(tmp, w.path, w.attrs)?
+    files::install(tmp, w.path, a)?
     Ok(ApplyResult::Success)
 }

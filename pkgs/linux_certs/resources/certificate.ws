@@ -23,7 +23,6 @@ struct Want {
     key: string,
     days: int,
     renew_secs: int,
-    attrs: files::Attrs,
 }
 
 fn want(params: Value) -> Result[Want, string] {
@@ -44,7 +43,7 @@ fn want(params: Value) -> Result[Want, string] {
     if days * 86400 <= secs { return Err("'valid_days' (" + str(days) + ") must be longer than 'renew_before', or every run replaces the certificate") }
     files::require_regular(p)?
     files::require_no_key(p)?
-    Ok(Want { path: p, csr: csr, ca: ca, key: key, days: days, renew_secs: secs, attrs: files::attrs(params, "0644")? })
+    Ok(Want { path: p, csr: csr, ca: ca, key: key, days: days, renew_secs: secs })
 }
 
 fn basic_constraints(ext: string) -> bool { ext.starts_with("2.5.29.19=") }
@@ -55,7 +54,8 @@ fn is_ca(ext: string) -> bool { basic_constraints(ext) && !ext.ends_with("DER:30
 
 // The extensions of the certificate: those of the request, and that it is
 // no CA when the request does not say.
-fn wanted_extensions(w: Want, r: x509::Doc) -> Result[List[string], string] {
+fn wanted_extensions(w: Want) -> Result[List[string], string] {
+    let r = x509::request(w.csr)?
     if w.ca != "" && r.extensions.any(|e| is_ca(e)) {
         return Err(w.csr + " asks for a CA certificate, which only a self-signed certificate can be")
     }
@@ -70,8 +70,9 @@ fn same_set(a: List[string], b: List[string]) -> bool {
 }
 
 // Why the certificate in the file is not the one that is asked for, or "".
-fn mismatch(p: string, w: Want, r: x509::Doc) -> Result[string, string] {
-    let exts = wanted_extensions(w, r)?
+fn mismatch(p: string, w: Want) -> Result[string, string] {
+    let r = x509::request(w.csr)?
+    let exts = wanted_extensions(w)?
     if !fs::is_file(p) { return Ok("it does not exist") }
     if let Ok(c) = x509::certificate(p) {
         if c.key != r.key { return Ok("it is for another key than the request") }
@@ -101,11 +102,12 @@ fn check(params: Value) -> Result[CheckResult, string] {
         return Ok(CheckResult::AlreadyConfigured)
     }
     let w = want(params)?
+    let a = files::attrs(params, "0644")?
     // Earlier steps may install openssl and make the inputs; apply says so
     // if not.
     if !x509::installed() || !missing(w).is_empty() { return Ok(CheckResult::NotConfigured) }
-    let why = mismatch(w.path, w, x509::request(w.csr)?)?
-    if why == "" && files::attrs_ok(w.path, w.attrs)? { return Ok(CheckResult::AlreadyConfigured) }
+    let why = mismatch(w.path, w)?
+    if why == "" && files::attrs_ok(w.path, a)? { return Ok(CheckResult::AlreadyConfigured) }
     if why != "" { log::info(w.path + ": " + why) }
     Ok(CheckResult::NotConfigured)
 }
@@ -118,8 +120,8 @@ fn sign(w: Want, exts: List[string]) -> Result[string, string] {
     for e in exts { lines.push(e) }
     let serial = x509::openssl("rand -hex 16", "")?
     if !serial.success { return Err(common::cmd_err("openssl rand", serial)) }
-    let cmd = "openssl x509 -req -in " + common::q(w.csr) + " " + signer + " -passin pass: -days " + str(w.days)
-        + " -set_serial 0x" + serial.stdout.trim() + " -extfile /proc/self/fd/0 -extensions extensions"
+    let cmd = "openssl x509 -req -in " + common::q(w.csr) + " " + signer + " -passin pass: -days " + str(w.days) +
+        " -set_serial 0x" + serial.stdout.trim() + " -extfile /proc/self/fd/0 -extensions extensions"
     files::create(w.path, "openssl x509", cmd, lines.join("\n") + "\n")
 }
 
@@ -129,27 +131,27 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         return Ok(ApplyResult::Success)
     }
     let w = want(params)?
+    let a = files::attrs(params, "0644")?
     x509::need()?
     let lost = missing(w)
     if !lost.is_empty() { return Err(lost.join(" and ") + " not found; make every input in an earlier step") }
-    let r = x509::request(w.csr)?
-    let why = mismatch(w.path, w, r)?
+    let why = mismatch(w.path, w)?
     if why == "" {
-        files::set_attrs(w.path, w.attrs)?
+        files::set_attrs(w.path, a)?
         return Ok(ApplyResult::Success)
     }
     if w.ca != "" && !x509::openssl("x509 -noout -checkend 0 -in " + common::q(w.ca), "")?.success {
         return Err("the CA certificate " + w.ca + " has expired")
     }
     log::info("signing a new certificate for " + w.path + ": " + why)
-    let tmp = sign(w, wanted_extensions(w, r)?)?
+    let tmp = sign(w, wanted_extensions(w)?)?
     // A key that is not the one of the request, or a CA certificate that may
     // not sign, shows only in the result.
-    let bad = mismatch(tmp, w, r).unwrap_or("it cannot be read back")
+    let bad = mismatch(tmp, w).unwrap_or("it cannot be read back")
     if bad != "" {
         files::discard(tmp)?
         return Err("the new certificate is not usable: " + bad + "; check " + w.key + (if w.ca == "" { "" } else { " and " + w.ca }))
     }
-    files::install(tmp, w.path, w.attrs)?
+    files::install(tmp, w.path, a)?
     Ok(ApplyResult::Success)
 }
