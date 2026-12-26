@@ -252,7 +252,9 @@ Core system settings. 6 resources:
   still deletes a stale `/etc/cron.d/<name>` file. Start the scheduler
   separately. Names must match `[A-Za-z0-9_-]+`. Debian cron, Cronie
   (`crond`) and systemd-cron use one `/etc/cron.d/<name>` file per job
-  with a user field. Escape a literal `%` as `\%` there. Other standalone
+  with a user field. With Debian cron, Cronie or systemd-cron 2.4.0 or later,
+  escape a literal `%` as `\%`. Older systemd-cron versions, including the
+  one on Debian 12, pass the command unchanged to the shell. Other standalone
   `cron` or `crond` programs must accept this format. dcron and fcron
   are unsupported.
   With only BusyBox cron (as on Alpine), the resource uses `crontab` to

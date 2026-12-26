@@ -63,7 +63,7 @@ package "linux_system" {
       symbol "absent"  { description = "Remove the job. On BusyBox specify the same user as for creation" }
     }
     param "schedule" { description = "Cron schedule: five fields such as '*/5 * * * *', or an @keyword such as @daily (required when present)" type = "string" default = "" }
-    param "command" { description = "Command to run (required when present), on one line. In cron.d write a literal % as \\%. BusyBox passes the command to the shell unchanged" type = "string" default = "" }
+    param "command" { description = "Command to run (required when present), on one line. With Debian cron, Cronie or systemd-cron 2.4.0 or later, escape a literal % as \\%. Older systemd-cron versions (including Debian 12's) and BusyBox pass the command unchanged to the shell" type = "string" default = "" }
     param "user" { description = "User to run as, a single name without whitespace. On BusyBox the job name is local to this user" type = "string" default = "root" }
   }
 
