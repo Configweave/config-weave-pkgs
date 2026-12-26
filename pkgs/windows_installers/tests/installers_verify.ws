@@ -70,8 +70,13 @@ fn verify(facts: Value) -> Result[bool, string] {
     if !kept.contains("C0DE000E-0000-4000-8000-00000000C0DE.log") { return Err("the log of the failed cw-e install was not kept, found: " + kept.join(", ")) }
     if kept.len() != 1 { return Err("logs of successful runs were kept: " + kept.join(", ")) }
     check_private(logs)?
-    let old = fs::list_dir("C:\\ProgramData\\config-weave\\installers\\logs")?
+    let old_dir = "C:\\ProgramData\\config-weave\\installers\\logs"
+    let old = fs::list_dir(old_dir)?
     if !old.is_empty() { return Err("logs are left in the directory of older releases: " + old.join(", ")) }
+    // Setup made that directory the way older releases did. It must fail both
+    // checks, or they would pass anywhere.
+    if check_admin_only(old_dir).is_ok() { return Err("check_admin_only accepts " + old_dir) }
+    if check_private(old_dir).is_ok() { return Err("check_private accepts " + old_dir) }
     // The minor upgrade moved cw-a to 1.1.0 under the same ProductCode.
     expect_value(uninstall_key("{{C0DE000A-0000-4000-8000-00000000C0DE}}"), "DisplayVersion", "1.1.0")?
     // cw-b got its property from the command line and CWEXTRA from the
