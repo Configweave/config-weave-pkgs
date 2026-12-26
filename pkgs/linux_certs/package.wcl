@@ -1,5 +1,5 @@
 package "linux_certs" {
-  description = "Trusted CA certificates in the system trust store of Debian, Ubuntu, RHEL, Fedora, SUSE, Arch and Alpine"
+  description = "Trusted CA certificates in the system trust store of Debian, Ubuntu, RHEL, Fedora, SUSE, Arch and Alpine, and private keys, certificate requests and certificates made with openssl"
 
   resource "ca_certificate" {
     description = "Ensure a CA certificate is trusted by the system, or that a certificate this resource added is not. The certificate is written to <name>.crt in the distribution's directory for local certificates, and the distribution's own tool then generates the trust store from it: /usr/local/share/ca-certificates with update-ca-certificates (Debian, Ubuntu, Alpine), /etc/pki/ca-trust/source/anchors with update-ca-trust (RHEL, Fedora), /etc/pki/trust/anchors with update-ca-certificates (SUSE), or /etc/ca-certificates/trust-source/anchors with update-ca-trust (Arch). check compares the file and also looks for the certificate in the generated bundle, so a file the tool has not read yet is not reported as configured. Needs the ca-certificates package, which minimal images lack; without it check reports drift and apply is an error. When the tool fails or leaves the certificate out, the old file is put back and the step fails. A program that is already running keeps the trust store it loaded until it is restarted"
@@ -16,6 +16,98 @@ package "linux_certs" {
       symbol "absent"  { description = "Remove <name>.crt and update the store. When the file is gone already, the store is still updated if the directory changed after the bundle was generated, because the certificate can still be trusted; that update also takes in other certificates that wait in the directory. A copy of the certificate that the distribution ships, or that is there under another name, stays trusted" }
     }
     param "content" { description = "The CA certificate in PEM (required when present, optional when absent): exactly one BEGIN CERTIFICATE block. Text around the block is allowed and is not written to the file. A damaged certificate, a second one or a private key is an error. RHEL, Fedora, SUSE and Arch accept only a CA certificate; Debian and Alpine do not check that it is one. With :absent it is used only when <name>.crt is gone already: the store is then updated only when the bundle has this certificate, and content that is not one certificate counts as not given" type = "string" default = "" }
+  }
+
+  resource "private_key" {
+    description = "Ensure a private key made on this host exists, as an unencrypted PEM file. A key that is there already is kept when its kind fits; one of another kind, or a file that is no readable key, is an error unless allow_replace is set, because everything that uses the old key stops working. The new key is readable by root alone until the file has its owner, group and mode, and it never appears on a command line or in a log. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
+    script = "resources/private_key.ws"
+    concurrency = "parallel"
+    param "path" { description = "Absolute path of the key file (no .. segments, not a symlink)" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Make the key when there is none, and converge its owner, group and mode" }
+      symbol "absent"  { description = "Delete the file, whatever it holds" }
+    }
+    param "type" {
+      description = "Kind of key"
+      type = "symbol"
+      default = :rsa
+
+      symbol "rsa"     { description = "RSA with key_length bits" }
+      symbol "ecdsa"   { description = "ECDSA on curve" }
+      symbol "ed25519" { description = "Ed25519. Many TLS clients, web browsers among them, do not accept it for servers" }
+    }
+    param "key_length" { description = "RSA key size in bits, 2048 to 16384; used only with type = :rsa" type = "int" default = 3072 }
+    param "curve" {
+      description = "Curve of an ECDSA key; used only with type = :ecdsa"
+      type = "symbol"
+      default = :p256
+
+      symbol "p256" { description = "NIST P-256 (prime256v1)" }
+      symbol "p384" { description = "NIST P-384 (secp384r1)" }
+      symbol "p521" { description = "NIST P-521 (secp521r1)" }
+    }
+    param "allow_replace" { description = "Allow destroying the file at path when it is not a key of this type and size, and making a new key. The old key is lost" type = "bool" default = false }
+    param "mode" { description = "Mode as 3 or 4 octal digits. The last digit must be 0: a key is never open to every user" type = "string" default = "0600" }
+    param "owner" { description = "Optional file owner, as a user name or numeric uid" type = "string" default = "" }
+    param "group" { description = "Optional file group, as a group name or numeric gid" type = "string" default = "" }
+  }
+
+  resource "csr" {
+    description = "Ensure a certificate signing request (PKCS #10, PEM) exists for a private key. check builds the request again and compares everything but the signature, so another key, subject, name or usage is drift and the request is written again. A file that holds a private key is never overwritten. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
+    script = "resources/csr.ws"
+    concurrency = "parallel"
+    param "path" { description = "Absolute path of the request (no .. segments, not a symlink)" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Write the request when it is missing or differs" }
+      symbol "absent"  { description = "Delete the file; the other params are not needed" }
+    }
+    param "private_key" { description = "Absolute path of the unencrypted private key that signs the request (required when present). Only read" type = "string" default = "" }
+    param "common_name" { description = "Common name (CN), at most 64 characters. At least one part of the subject is required when present. TLS clients check dns_names and ip_addresses, not the common name, so list the host name there too" type = "string" default = "" }
+    param "organization" { description = "Organization (O)" type = "string" default = "" }
+    param "organizational_unit" { description = "Organizational unit (OU)" type = "string" default = "" }
+    param "locality" { description = "Locality or city (L)" type = "string" default = "" }
+    param "state" { description = "State or province (ST)" type = "string" default = "" }
+    param "country" { description = "Country (C), as two capital letters" type = "string" default = "" }
+    param "dns_names" { description = "DNS names of the certificate (subject alternative names), such as [\"www.example.com\", \"*.example.com\"]" type = "list" default = [] }
+    param "ip_addresses" { description = "IPv4 and IPv6 addresses of the certificate (subject alternative names)" type = "list" default = [] }
+    param "key_usage" { description = "Key usages, marked critical: digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment, keyAgreement, keyCertSign, cRLSign, encipherOnly, decipherOnly. Empty asks for none, or with ca = true for keyCertSign and cRLSign" type = "list" default = [] }
+    param "extended_key_usage" { description = "Extended key usages: serverAuth, clientAuth, codeSigning, emailProtection, timeStamping, OCSPSigning, or a dotted OID" type = "list" default = [] }
+    param "ca" { description = "Ask for a CA certificate (basic constraints CA:TRUE)" type = "bool" default = false }
+    param "mode" { description = "Mode as 3 or 4 octal digits" type = "string" default = "0644" }
+    param "owner" { description = "Optional file owner, as a user name or numeric uid" type = "string" default = "" }
+    param "group" { description = "Optional file group, as a group name or numeric gid" type = "string" default = "" }
+  }
+
+  resource "certificate" {
+    description = "Ensure a certificate (X.509, PEM) exists for a request and does not expire soon. It is signed with the key of the request (self-signed: private_key) or by a CA whose key is on this host (ca_certificate and ca_private_key). Subject, names and usages come from the request; the serial number is random. The certificate is replaced when it expires within renew_before, when the request has another key, subject, name or usage, when the issuer differs, or when its signature does not verify. A new certificate is checked in the same way before it takes the place of the old one, which stays when the step fails. A CA signs every name the request asks for, so only trusted users may be able to write the request file; a request for a CA certificate is refused there and can only be self-signed. A file that holds a private key is never overwritten. A service that uses the certificate must be reloaded to see a new one. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
+    script = "resources/certificate.ws"
+    concurrency = "parallel"
+    param "path" { description = "Absolute path of the certificate (no .. segments, not a symlink)" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Sign the certificate when it is missing, differs or expires soon" }
+      symbol "absent"  { description = "Delete the file; the other params are not needed" }
+    }
+    param "csr" { description = "Absolute path of the certificate request (required when present). Only read" type = "string" default = "" }
+    param "private_key" { description = "For a self-signed certificate: absolute path of the unencrypted private key of the request. Not together with ca_certificate and ca_private_key. Only read" type = "string" default = "" }
+    param "ca_certificate" { description = "Absolute path of the CA certificate in PEM; the first one in the file signs. It must not be expired when a certificate is signed" type = "string" default = "" }
+    param "ca_private_key" { description = "Absolute path of the unencrypted private key of ca_certificate. Only read" type = "string" default = "" }
+    param "valid_days" { description = "Days a new certificate stays valid, 1 to 36500. Must be longer than renew_before. An existing certificate's lifetime is not compared: renew_before decides when it is replaced" type = "int" default = 365 }
+    param "renew_before" { description = "Replace the certificate once it expires within this span. Run the playbook more often than that" type = "duration" default = 30d }
+    param "mode" { description = "Mode as 3 or 4 octal digits" type = "string" default = "0644" }
+    param "owner" { description = "Optional file owner, as a user name or numeric uid" type = "string" default = "" }
+    param "group" { description = "Optional file group, as a group name or numeric gid" type = "string" default = "" }
   }
 
   // Each test starts with two certificates that the distribution's own tool
@@ -784,6 +876,555 @@ SETUP
       resource = "ca_certificate"
       expect = "already_configured"
       properties { name = "cw-gone" ensure = :absent }
+    }
+  }
+
+  // The next four tests with the same steps make a key, a request and a
+  // certificate from a new CA, each with another openssl and shell. The
+  // Debian one also has a chown that logs the mode of each file it is given.
+
+  test "keys_converge" {
+    description = "Keys, requests and certificates are made on Debian, and a key is closed to other users before it has its name"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+command -v openssl >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssl >/dev/null; }
+mkdir -p /opt/real
+mv /usr/bin/chown /opt/real/chown
+cat > /usr/bin/chown <<'SH'
+#!/bin/sh
+for f; do :; done
+stat -c '%a %u %n' -- "$f" >> /srv/chown.log
+exec /opt/real/chown "$@"
+SH
+chmod 755 /usr/bin/chown
+rm -f /.vmlab/bin/chown
+SETUP
+    verify = "tests/keys_verify.ws"
+
+    step "server_key" {
+      description = "An RSA key with an owner, a group and a mode"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/server.key" key_length = 2048 mode = "0640" owner = "1234" group = "4321" }
+    }
+
+    step "ca_key" {
+      description = "An ECDSA key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/ca.key" type = :ecdsa curve = :p384 }
+    }
+
+    step "self_key" {
+      description = "An Ed25519 key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/self.key" type = :ed25519 }
+    }
+
+    step "ca_csr" {
+      description = "A request for a CA certificate"
+      resource = "csr"
+      requires = ["ca_key"]
+      properties { path = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" common_name = "CW Test CA" ca = true }
+    }
+
+    step "ca_crt" {
+      description = "A self-signed CA certificate"
+      resource = "certificate"
+      requires = ["ca_csr"]
+      properties { path = "/srv/pki/new/ca.crt" csr = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" valid_days = 3650 }
+    }
+
+    step "server_csr" {
+      description = "A request with a full subject, names and usages"
+      resource = "csr"
+      requires = ["server_key"]
+      properties { path = "/srv/pki/new/server.csr" private_key = "/srv/pki/new/server.key" common_name = "www.cw-test.invalid" organization = "Zoë \"R&D\" $HOME #1 \\ 'x'" organizational_unit = "Web" locality = "Brisbane" state = "QLD" country = "AU" dns_names = ["www.cw-test.invalid", "*.cw-test.invalid"] ip_addresses = ["192.0.2.7", "2001:db8::7"] key_usage = ["digitalSignature", "keyEncipherment"] extended_key_usage = ["serverAuth", "1.3.6.1.5.5.7.3.2"] }
+    }
+
+    step "server_crt" {
+      description = "A certificate that the CA signs"
+      resource = "certificate"
+      requires = ["ca_crt", "server_csr"]
+      properties { path = "/srv/pki/new/server.crt" csr = "/srv/pki/new/server.csr" ca_certificate = "/srv/pki/new/ca.crt" ca_private_key = "/srv/pki/new/ca.key" valid_days = 90 mode = "0640" group = "4321" }
+    }
+
+    step "self_csr" {
+      description = "A request with a common name alone"
+      resource = "csr"
+      requires = ["self_key"]
+      properties { path = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" common_name = "self.cw-test.invalid" }
+    }
+
+    step "self_crt" {
+      description = "A self-signed certificate"
+      resource = "certificate"
+      requires = ["self_csr"]
+      properties { path = "/srv/pki/new/self.crt" csr = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" }
+    }
+  }
+
+  test "keys_openssl_1_1" {
+    description = "Keys, requests and certificates are made with openssl 1.1.1 and a host without bash"
+    image = "alpine:3.16"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+apk add -q openssl
+openssl version | grep -F "OpenSSL 1.1.1"
+SETUP
+    verify = "tests/keys_verify.ws"
+
+    step "server_key" {
+      description = "An RSA key with an owner, a group and a mode"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/server.key" key_length = 2048 mode = "0640" owner = "1234" group = "4321" }
+    }
+
+    step "ca_key" {
+      description = "An ECDSA key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/ca.key" type = :ecdsa curve = :p384 }
+    }
+
+    step "self_key" {
+      description = "An Ed25519 key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/self.key" type = :ed25519 }
+    }
+
+    step "ca_csr" {
+      description = "A request for a CA certificate"
+      resource = "csr"
+      requires = ["ca_key"]
+      properties { path = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" common_name = "CW Test CA" ca = true }
+    }
+
+    step "ca_crt" {
+      description = "A self-signed CA certificate"
+      resource = "certificate"
+      requires = ["ca_csr"]
+      properties { path = "/srv/pki/new/ca.crt" csr = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" valid_days = 3650 }
+    }
+
+    step "server_csr" {
+      description = "A request with a full subject, names and usages"
+      resource = "csr"
+      requires = ["server_key"]
+      properties { path = "/srv/pki/new/server.csr" private_key = "/srv/pki/new/server.key" common_name = "www.cw-test.invalid" organization = "Zoë \"R&D\" $HOME #1 \\ 'x'" organizational_unit = "Web" locality = "Brisbane" state = "QLD" country = "AU" dns_names = ["www.cw-test.invalid", "*.cw-test.invalid"] ip_addresses = ["192.0.2.7", "2001:db8::7"] key_usage = ["digitalSignature", "keyEncipherment"] extended_key_usage = ["serverAuth", "1.3.6.1.5.5.7.3.2"] }
+    }
+
+    step "server_crt" {
+      description = "A certificate that the CA signs"
+      resource = "certificate"
+      requires = ["ca_crt", "server_csr"]
+      properties { path = "/srv/pki/new/server.crt" csr = "/srv/pki/new/server.csr" ca_certificate = "/srv/pki/new/ca.crt" ca_private_key = "/srv/pki/new/ca.key" valid_days = 90 mode = "0640" group = "4321" }
+    }
+
+    step "self_csr" {
+      description = "A request with a common name alone"
+      resource = "csr"
+      requires = ["self_key"]
+      properties { path = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" common_name = "self.cw-test.invalid" }
+    }
+
+    step "self_crt" {
+      description = "A self-signed certificate"
+      resource = "certificate"
+      requires = ["self_csr"]
+      properties { path = "/srv/pki/new/self.crt" csr = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" }
+    }
+  }
+
+  test "keys_alpine" {
+    description = "Keys, requests and certificates are made on Alpine"
+    image = "alpine:3.23"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+apk add -q openssl
+SETUP
+    verify = "tests/keys_verify.ws"
+
+    step "server_key" {
+      description = "An RSA key with an owner, a group and a mode"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/server.key" key_length = 2048 mode = "0640" owner = "1234" group = "4321" }
+    }
+
+    step "ca_key" {
+      description = "An ECDSA key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/ca.key" type = :ecdsa curve = :p384 }
+    }
+
+    step "self_key" {
+      description = "An Ed25519 key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/self.key" type = :ed25519 }
+    }
+
+    step "ca_csr" {
+      description = "A request for a CA certificate"
+      resource = "csr"
+      requires = ["ca_key"]
+      properties { path = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" common_name = "CW Test CA" ca = true }
+    }
+
+    step "ca_crt" {
+      description = "A self-signed CA certificate"
+      resource = "certificate"
+      requires = ["ca_csr"]
+      properties { path = "/srv/pki/new/ca.crt" csr = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" valid_days = 3650 }
+    }
+
+    step "server_csr" {
+      description = "A request with a full subject, names and usages"
+      resource = "csr"
+      requires = ["server_key"]
+      properties { path = "/srv/pki/new/server.csr" private_key = "/srv/pki/new/server.key" common_name = "www.cw-test.invalid" organization = "Zoë \"R&D\" $HOME #1 \\ 'x'" organizational_unit = "Web" locality = "Brisbane" state = "QLD" country = "AU" dns_names = ["www.cw-test.invalid", "*.cw-test.invalid"] ip_addresses = ["192.0.2.7", "2001:db8::7"] key_usage = ["digitalSignature", "keyEncipherment"] extended_key_usage = ["serverAuth", "1.3.6.1.5.5.7.3.2"] }
+    }
+
+    step "server_crt" {
+      description = "A certificate that the CA signs"
+      resource = "certificate"
+      requires = ["ca_crt", "server_csr"]
+      properties { path = "/srv/pki/new/server.crt" csr = "/srv/pki/new/server.csr" ca_certificate = "/srv/pki/new/ca.crt" ca_private_key = "/srv/pki/new/ca.key" valid_days = 90 mode = "0640" group = "4321" }
+    }
+
+    step "self_csr" {
+      description = "A request with a common name alone"
+      resource = "csr"
+      requires = ["self_key"]
+      properties { path = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" common_name = "self.cw-test.invalid" }
+    }
+
+    step "self_crt" {
+      description = "A self-signed certificate"
+      resource = "certificate"
+      requires = ["self_csr"]
+      properties { path = "/srv/pki/new/self.crt" csr = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" }
+    }
+  }
+
+  test "keys_fedora" {
+    description = "Keys, requests and certificates are made on Fedora"
+    image = "fedora:44"
+    memory = "2GiB"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+rpm -q openssl >/dev/null || dnf -y -q install openssl
+SETUP
+    verify = "tests/keys_verify.ws"
+
+    step "server_key" {
+      description = "An RSA key with an owner, a group and a mode"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/server.key" key_length = 2048 mode = "0640" owner = "1234" group = "4321" }
+    }
+
+    step "ca_key" {
+      description = "An ECDSA key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/ca.key" type = :ecdsa curve = :p384 }
+    }
+
+    step "self_key" {
+      description = "An Ed25519 key"
+      resource = "private_key"
+      properties { path = "/srv/pki/new/self.key" type = :ed25519 }
+    }
+
+    step "ca_csr" {
+      description = "A request for a CA certificate"
+      resource = "csr"
+      requires = ["ca_key"]
+      properties { path = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" common_name = "CW Test CA" ca = true }
+    }
+
+    step "ca_crt" {
+      description = "A self-signed CA certificate"
+      resource = "certificate"
+      requires = ["ca_csr"]
+      properties { path = "/srv/pki/new/ca.crt" csr = "/srv/pki/new/ca.csr" private_key = "/srv/pki/new/ca.key" valid_days = 3650 }
+    }
+
+    step "server_csr" {
+      description = "A request with a full subject, names and usages"
+      resource = "csr"
+      requires = ["server_key"]
+      properties { path = "/srv/pki/new/server.csr" private_key = "/srv/pki/new/server.key" common_name = "www.cw-test.invalid" organization = "Zoë \"R&D\" $HOME #1 \\ 'x'" organizational_unit = "Web" locality = "Brisbane" state = "QLD" country = "AU" dns_names = ["www.cw-test.invalid", "*.cw-test.invalid"] ip_addresses = ["192.0.2.7", "2001:db8::7"] key_usage = ["digitalSignature", "keyEncipherment"] extended_key_usage = ["serverAuth", "1.3.6.1.5.5.7.3.2"] }
+    }
+
+    step "server_crt" {
+      description = "A certificate that the CA signs"
+      resource = "certificate"
+      requires = ["ca_crt", "server_csr"]
+      properties { path = "/srv/pki/new/server.crt" csr = "/srv/pki/new/server.csr" ca_certificate = "/srv/pki/new/ca.crt" ca_private_key = "/srv/pki/new/ca.key" valid_days = 90 mode = "0640" group = "4321" }
+    }
+
+    step "self_csr" {
+      description = "A request with a common name alone"
+      resource = "csr"
+      requires = ["self_key"]
+      properties { path = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" common_name = "self.cw-test.invalid" }
+    }
+
+    step "self_crt" {
+      description = "A self-signed certificate"
+      resource = "certificate"
+      requires = ["self_csr"]
+      properties { path = "/srv/pki/new/self.crt" csr = "/srv/pki/new/self.csr" private_key = "/srv/pki/new/self.key" }
+    }
+  }
+
+  test "keys_existing" {
+    description = "Keys are kept or replaced only when allowed, requests and certificates follow their inputs, a certificate that expires soon is renewed, and a refused step changes nothing"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+umask 022
+command -v openssl >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssl >/dev/null; }
+mkdir -p /srv/pki/old
+cd /srv/pki/old
+for k in keep replace refuse leaf ca ca2; do openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $k.key; done
+openssl pkey -in leaf.key -aes256 -passout pass:cw-test -out encrypted.key
+ln -s refuse.key link.key
+chmod 0644 keep.key
+chown 65534:65534 replace.key
+cp leaf.key gone.key
+for k in ca ca2; do openssl req -x509 -new -key $k.key -subj "/CN=CW Test CA" -days 3650 -out $k.crt; done
+openssl req -new -key leaf.key -subj /CN=leaf.cw-test.invalid -out leaf.csr
+openssl req -new -key ca2.key -subj /CN=sub.cw-test.invalid -addext basicConstraints=critical,CA:TRUE -out sub.csr
+cp leaf.csr gone.csr
+cp leaf.csr rekey.csr
+cp leaf.csr rename.csr
+echo "basicConstraints=critical,CA:FALSE" > ext
+sign() { openssl x509 -req -in leaf.csr -CA $1.crt -CAkey $1.key -CAcreateserial -extfile ext -days $2 -out $3.crt; }
+sign ca 300 fresh
+sign ca 300 rename
+sign ca 5 due
+sign ca2 300 other
+cp due.crt short.crt
+cp due.crt kept.crt
+cp fresh.crt gone.crt
+mkdir /srv/pki/before
+cp -p * /srv/pki/before/
+SETUP
+    verify = "tests/keys_existing_verify.ws"
+
+    step "key_attrs" {
+      description = "A key that fits stays, and gets its owner and mode"
+      resource = "private_key"
+      properties { path = "/srv/pki/old/keep.key" key_length = 2048 owner = "65534" }
+    }
+
+    step "key_replace" {
+      description = "A key of another type is replaced when allowed, and its owner stays"
+      resource = "private_key"
+      properties { path = "/srv/pki/old/replace.key" type = :ed25519 allow_replace = true }
+    }
+
+    step "key_refuse" {
+      description = "A key of another type is not replaced"
+      resource = "private_key"
+      expect = "error"
+      properties { path = "/srv/pki/old/refuse.key" type = :ecdsa }
+    }
+
+    step "key_length" {
+      description = "A key of another size is not replaced"
+      resource = "private_key"
+      expect = "error"
+      properties { path = "/srv/pki/old/refuse.key" key_length = 4096 }
+    }
+
+    step "key_encrypted" {
+      description = "A key with a passphrase is not replaced"
+      resource = "private_key"
+      expect = "error"
+      properties { path = "/srv/pki/old/encrypted.key" }
+    }
+
+    step "key_link" {
+      description = "A symlink is rejected"
+      resource = "private_key"
+      expect = "error"
+      properties { path = "/srv/pki/old/link.key" }
+    }
+
+    step "key_open" {
+      description = "A mode that opens the key to every user is rejected"
+      resource = "private_key"
+      expect = "error"
+      properties { path = "/srv/pki/old/open.key" mode = "0644" }
+    }
+
+    step "key_owner" {
+      description = "A key whose owner cannot be set is not left behind"
+      resource = "private_key"
+      expect = "error"
+      properties { path = "/srv/pki/old/owner.key" type = :ed25519 owner = "cw-no-such-user" }
+    }
+
+    step "csr_key" {
+      description = "A request of another key is replaced"
+      resource = "csr"
+      properties { path = "/srv/pki/old/rekey.csr" private_key = "/srv/pki/old/keep.key" common_name = "leaf.cw-test.invalid" }
+    }
+
+    step "csr_name" {
+      description = "A request with another name is replaced"
+      resource = "csr"
+      properties { path = "/srv/pki/old/rename.csr" private_key = "/srv/pki/old/leaf.key" common_name = "leaf.cw-test.invalid" dns_names = ["new.cw-test.invalid"] }
+    }
+
+    step "csr_line_break" {
+      description = "A line break in a name is rejected"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/old/bad.csr" private_key = "/srv/pki/old/leaf.key" common_name = "a" dns_names = ["a\n[x]"] }
+    }
+
+    step "csr_over_key" {
+      description = "A request does not overwrite a key"
+      resource = "csr"
+      expect = "error"
+      properties { path = "/srv/pki/old/refuse.key" private_key = "/srv/pki/old/leaf.key" common_name = "a" }
+    }
+
+    step "fresh" {
+      description = "A certificate that is valid for long enough stays"
+      resource = "certificate"
+      expect = "already_configured"
+      properties { path = "/srv/pki/old/fresh.crt" csr = "/srv/pki/old/leaf.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/ca.key" }
+    }
+
+    step "due" {
+      description = "A certificate that expires in 5 days is renewed"
+      resource = "certificate"
+      properties { path = "/srv/pki/old/due.crt" csr = "/srv/pki/old/leaf.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/ca.key" }
+    }
+
+    step "not_due" {
+      description = "The same certificate stays with a shorter renew_before"
+      resource = "certificate"
+      expect = "already_configured"
+      properties { path = "/srv/pki/old/short.crt" csr = "/srv/pki/old/leaf.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/ca.key" renew_before = 2d }
+    }
+
+    step "rename_crt" {
+      description = "A certificate follows the names of its request"
+      resource = "certificate"
+      requires = ["csr_name"]
+      properties { path = "/srv/pki/old/rename.crt" csr = "/srv/pki/old/rename.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/ca.key" }
+    }
+
+    step "other_ca" {
+      description = "A certificate of a CA with the same name and another key is replaced"
+      resource = "certificate"
+      properties { path = "/srv/pki/old/other.crt" csr = "/srv/pki/old/leaf.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/ca.key" }
+    }
+
+    step "wrong_ca_key" {
+      description = "A CA key that does not fit the CA certificate is an error, and the old certificate stays"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/old/kept.crt" csr = "/srv/pki/old/leaf.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/leaf.key" }
+    }
+
+    step "wrong_key" {
+      description = "A key that is not the one of the request is an error"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/old/wrong.crt" csr = "/srv/pki/old/leaf.csr" private_key = "/srv/pki/old/ca.key" }
+    }
+
+    step "ca_request" {
+      description = "A CA does not sign a request for a CA certificate"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/old/sub.crt" csr = "/srv/pki/old/sub.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/ca.key" }
+    }
+
+    step "lifetime" {
+      description = "A lifetime within renew_before is rejected"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/old/life.crt" csr = "/srv/pki/old/leaf.csr" ca_certificate = "/srv/pki/old/ca.crt" ca_private_key = "/srv/pki/old/ca.key" valid_days = 30 }
+    }
+
+    step "no_signer" {
+      description = "A certificate needs a key that signs"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/old/none.crt" csr = "/srv/pki/old/leaf.csr" }
+    }
+
+    step "no_request" {
+      description = "A request that does not exist is an error"
+      resource = "certificate"
+      expect = "error"
+      properties { path = "/srv/pki/old/none.crt" csr = "/srv/pki/old/none.csr" private_key = "/srv/pki/old/leaf.key" }
+    }
+
+    step "gone_key" {
+      description = "Delete a file with private_key"
+      resource = "private_key"
+      properties { path = "/srv/pki/old/gone.key" ensure = :absent }
+    }
+
+    step "never_key" {
+      description = "Deleting a file that is not there changes nothing with private_key"
+      resource = "private_key"
+      expect = "already_configured"
+      properties { path = "/srv/pki/old/never.key" ensure = :absent }
+    }
+
+    step "gone_csr" {
+      description = "Delete a file with csr"
+      resource = "csr"
+      properties { path = "/srv/pki/old/gone.csr" ensure = :absent }
+    }
+
+    step "never_csr" {
+      description = "Deleting a file that is not there changes nothing with csr"
+      resource = "csr"
+      expect = "already_configured"
+      properties { path = "/srv/pki/old/never.csr" ensure = :absent }
+    }
+
+    step "gone_crt" {
+      description = "Delete a file with certificate"
+      resource = "certificate"
+      properties { path = "/srv/pki/old/gone.crt" ensure = :absent }
+    }
+
+    step "never_crt" {
+      description = "Deleting a file that is not there changes nothing with certificate"
+      resource = "certificate"
+      expect = "already_configured"
+      properties { path = "/srv/pki/old/never.crt" ensure = :absent }
+    }
+  }
+
+  test "missing_openssl" {
+    description = "Without openssl, making a key is an error and removing one works"
+    image = "debian:12"
+    setup = "! command -v openssl && touch /srv/gone.key"
+
+    step "present" {
+      description = "There is nothing to make a key with"
+      resource = "private_key"
+      expect = "error"
+      properties { path = "/srv/new.key" }
+    }
+
+    step "absent" {
+      description = "Deleting a key needs no openssl"
+      resource = "private_key"
+      properties { path = "/srv/gone.key" ensure = :absent }
     }
   }
 }
