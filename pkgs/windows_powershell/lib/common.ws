@@ -11,6 +11,7 @@ use time
 use http
 use regex
 use json
+use stamp
 
 fn param_str(params: Value, key: string, fallback: string) -> string {
     if let Some(v) = params.get(key) { if let Some(s) = v.as_string() { return s } }
@@ -291,12 +292,20 @@ fn version_chars(label: string, value: string) -> Result[unit, string] {
 // The default stamp is per target: two steps that update different editions,
 // scopes or module sets must not share one window. `parts` names the target;
 // lists in it should already be sorted.
-fn stamp_path(params: Value, base: string, parts: List[string]) -> string {
+//
+// `file` is the stamp file, or "" for a record in the registry named `name`
+// (lib/stamp.ws), the default on Windows.
+struct Stamp {
+    file: string,
+    name: string,
+}
+
+fn stamp_of(params: Value, base: string, parts: List[string]) -> Stamp {
     let explicit = param_str(params, "stamp_path", "")
-    if explicit != "" { return explicit }
-    let tag = hash::sha256(parts.join("|")).slice(0, 12)
-    let dir = if sys::family() == "windows" { "C:/ProgramData/config-weave" } else { "/var/lib/config-weave" }
-    dir + "/" + base + "-" + tag
+    if explicit != "" { return Stamp { file: explicit, name: "" } }
+    let name = base + "-" + hash::sha256(parts.join("|")).slice(0, 12)
+    if sys::family() == "windows" { return Stamp { file: "", name: name } }
+    Stamp { file: "/var/lib/config-weave/" + name, name: name }
 }
 
 fn sorted(items: List[string]) -> List[string] {
@@ -306,20 +315,22 @@ fn sorted(items: List[string]) -> List[string] {
 }
 
 // A `duration` param arrives as base nanoseconds.
-fn stamp_fresh(stamp: string, params: Value) -> Result[bool, string] {
-    if !fs::is_file(stamp) { return Ok(false) }
+fn stamp_fresh(s: Stamp, params: Value) -> Result[bool, string] {
     let max_age = param_int(params, "max_age", 24 * 3600 * 1000000000) / 1000000000
+    if s.file == "" { return stamp::fresh(s.name, max_age) }
+    if !fs::is_file(s.file) { return Ok(false) }
     let modified = 0
-    if let Some(m) = fs::metadata(stamp)?.get("modified") { modified = m.as_int().unwrap_or(0) }
+    if let Some(m) = fs::metadata(s.file)?.get("modified") { modified = m.as_int().unwrap_or(0) }
     Ok(time::now_millis() / 1000 - modified <= max_age)
 }
 
 // Rewriting the stamp truncates it and so refreshes its mtime, which is what
 // advances the window — no separate touch is needed.
-fn touch_stamp(stamp: string, label: string) -> Result[unit, string] {
-    let parent = path::parent(stamp)
+fn touch_stamp(s: Stamp, label: string) -> Result[unit, string] {
+    if s.file == "" { return stamp::touch(s.name) }
+    let parent = path::parent(s.file)
     if parent != "" { fs::mkdir(parent)? }
-    fs::write(stamp, label + "\n")
+    fs::write(s.file, label + "\n")
 }
 
 // ---------------------------------------------------------------------

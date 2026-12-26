@@ -1289,7 +1289,7 @@ package "windows_powershell" {
       symbol "pwsh_preview"       { description = "The preview install" }
       symbol "windows_powershell" { description = "Windows PowerShell 5.1" }
     }
-    param "stamp_path" { description = "File whose modification time records the last run; empty uses a path under the config-weave state directory named for the edition, scope, names and prerelease, so steps that update different things keep separate windows" type = "string" default = "" }
+    param "stamp_path" { description = "File whose modification time records the last run. Anyone who can write the file can postpone the next run, so choose a directory only administrators can write to; empty keeps the time in the registry on Windows (HKLM\\SOFTWARE\\config-weave\\update-stamps, or HKCU for a run that is not elevated) and in a file under /var/lib/config-weave elsewhere, named for the edition, scope, names and prerelease, so steps that update different things keep separate windows" type = "string" default = "" }
   }
 
   // Update-Help reports an error for every module without downloadable help,
@@ -1330,7 +1330,7 @@ package "windows_powershell" {
       symbol "pwsh_preview"       { description = "The preview install" }
       symbol "windows_powershell" { description = "Windows PowerShell 5.1" }
     }
-    param "stamp_path" { description = "File whose modification time records the last run; empty uses a path under the config-weave state directory named for the edition, scope, modules, culture and source, so steps that refresh different help keep separate windows" type = "string" default = "" }
+    param "stamp_path" { description = "File whose modification time records the last run. Anyone who can write the file can postpone the next run, so choose a directory only administrators can write to; empty keeps the time in the registry on Windows (HKLM\\SOFTWARE\\config-weave\\update-stamps, or HKCU for a run that is not elevated) and in a file under /var/lib/config-weave elsewhere, named for the edition, scope, modules, culture and source, so steps that refresh different help keep separate windows" type = "string" default = "" }
   }
 
   // ---------------------------------------------------------------------
@@ -2648,7 +2648,7 @@ package "windows_powershell" {
     // folder; cfghome's Documents\PowerShell is a junction onto a directory
     // holding a powershell.config.json; and linkhome's all-hosts profile and
     // configuration file are file symlinks.
-    setup = "mkdir C:\\weave-ps\\protected\\WindowsPowerShell 2>NUL & echo # protected>C:\\weave-ps\\protected\\WindowsPowerShell\\profile.ps1 & mkdir C:\\weave-ps\\junchome 2>NUL & mklink /J C:\\weave-ps\\junchome\\Documents C:\\weave-ps\\protected & mkdir C:\\weave-ps\\protectedcfg 2>NUL & echo {\"CwSecret\":1}>C:\\weave-ps\\protectedcfg\\powershell.config.json & mkdir C:\\weave-ps\\cfghome\\Documents 2>NUL & mklink /J C:\\weave-ps\\cfghome\\Documents\\PowerShell C:\\weave-ps\\protectedcfg & echo # secret>C:\\weave-ps\\secret.ps1 & echo {\"CwSecret\":1}>C:\\weave-ps\\secret.config.json & mkdir C:\\weave-ps\\linkhome\\Documents\\WindowsPowerShell 2>NUL & mkdir C:\\weave-ps\\linkhome\\Documents\\PowerShell 2>NUL & mklink C:\\weave-ps\\linkhome\\Documents\\WindowsPowerShell\\profile.ps1 C:\\weave-ps\\secret.ps1 & mklink C:\\weave-ps\\linkhome\\Documents\\PowerShell\\powershell.config.json C:\\weave-ps\\secret.config.json & mkdir C:\\weave-ps 2>NUL & mkdir C:\\weave-ps\\home 2>NUL & mkdir C:\\weave-ps\\feed 2>NUL & reg add HKCU\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore /v ExecutionPolicy /t REG_SZ /d Restricted /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging /v EnableModuleLogging /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v Microsoft.PowerShell.Utility /t REG_SZ /d Microsoft.PowerShell.Utility /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v PSReadLine /t REG_SZ /d PSReadLine /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v CwExtra /t REG_SZ /d CwExtra /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging /v EnableModuleLogging /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging\\ModuleNames /v CwSeeded /t REG_SZ /d CwSeeded /f & exit 0"
+    setup = "mkdir C:\\weave-ps\\protected\\WindowsPowerShell 2>NUL & echo # protected>C:\\weave-ps\\protected\\WindowsPowerShell\\profile.ps1 & mkdir C:\\weave-ps\\junchome 2>NUL & mklink /J C:\\weave-ps\\junchome\\Documents C:\\weave-ps\\protected & mkdir C:\\weave-ps\\protectedcfg 2>NUL & echo {\"CwSecret\":1}>C:\\weave-ps\\protectedcfg\\powershell.config.json & mkdir C:\\weave-ps\\cfghome\\Documents 2>NUL & mklink /J C:\\weave-ps\\cfghome\\Documents\\PowerShell C:\\weave-ps\\protectedcfg & echo # secret>C:\\weave-ps\\secret.ps1 & echo {\"CwSecret\":1}>C:\\weave-ps\\secret.config.json & mkdir C:\\weave-ps\\linkhome\\Documents\\WindowsPowerShell 2>NUL & mkdir C:\\weave-ps\\linkhome\\Documents\\PowerShell 2>NUL & mklink C:\\weave-ps\\linkhome\\Documents\\WindowsPowerShell\\profile.ps1 C:\\weave-ps\\secret.ps1 & mklink C:\\weave-ps\\linkhome\\Documents\\PowerShell\\powershell.config.json C:\\weave-ps\\secret.config.json & mkdir C:\\weave-ps 2>NUL & mkdir C:\\weave-ps\\home 2>NUL & mkdir C:\\weave-ps\\feed 2>NUL & reg add HKCU\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore /v ExecutionPolicy /t REG_SZ /d Restricted /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging /v EnableModuleLogging /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v Microsoft.PowerShell.Utility /t REG_SZ /d Microsoft.PowerShell.Utility /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v PSReadLine /t REG_SZ /d PSReadLine /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v CwExtra /t REG_SZ /d CwExtra /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging /v EnableModuleLogging /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging\\ModuleNames /v CwSeeded /t REG_SZ /d CwSeeded /f & mkdir C:\\ProgramData\\config-weave 2>NUL & echo stamp>C:\\ProgramData\\config-weave\\powershell-help-updated-d963a1c70e38 & powershell -NoProfile -Command $k='HKLM:\\SOFTWARE\\config-weave\\update-stamps'; if (-not (Test-Path $k)) { $null = New-Item -Force -Path $k }; $null = New-ItemProperty -Force -Path $k -Name powershell-help-updated-61ca45146976 -PropertyType QWord -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) & exit 0"
     verify = "tests/windows_verify.ws"
 
     step "user_execution_policy" {
@@ -2894,6 +2894,23 @@ package "windows_powershell" {
       resource = "repository"
       expect = "already_configured"
       properties { name = "cw-no-such-repo" ensure = :absent edition = :windows_powershell }
+    }
+
+    // Setup stamped both windows: one in the registry, where the stamp is
+    // kept, and one with a file where older releases kept it. Neither
+    // source_path exists, so a refresh fails.
+    step "help_window_fresh" {
+      description = "A refresh recorded in the registry within max_age needs no run"
+      resource = "help_updated"
+      expect = "already_configured"
+      properties { modules = ["Microsoft.PowerShell.Management"] source_path = "C:\\weave-ps\\no-help-registry" edition = :windows_powershell }
+    }
+
+    step "help_stamp_file_ignored" {
+      description = "A stamp file does not count as a refresh, so the refresh runs and fails"
+      resource = "help_updated"
+      expect = "error"
+      properties { modules = ["Microsoft.PowerShell.Management"] source_path = "C:\\weave-ps\\no-help-file" edition = :windows_powershell }
     }
 
     // Windows Server's default is RemoteSigned. A probe that bypassed the

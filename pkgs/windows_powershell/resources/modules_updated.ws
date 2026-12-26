@@ -2,8 +2,8 @@ use value
 use common
 use psget
 
-fn stamp(params: Value) -> string {
-    common::stamp_path(params, "powershell-modules-updated", [
+fn stamp_for(params: Value) -> common::Stamp {
+    common::stamp_of(params, "powershell-modules-updated", [
         common::resolved_edition(common::param_str(params, "edition", "auto")),
         common::param_str(params, "scope", "current_user"),
         common::sorted(common::param_list(params, "names")).join(","),
@@ -12,7 +12,7 @@ fn stamp(params: Value) -> string {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    if common::stamp_fresh(stamp(params), params)? { return Ok(CheckResult::AlreadyConfigured) }
+    if common::stamp_fresh(stamp_for(params), params)? { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -44,6 +44,6 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
 
     let out = common::run_ps_streaming(edition, script, 1800)?
     if !out.success { return Err(common::failure("updating modules", out)) }
-    common::touch_stamp(stamp(params), "powershell-modules")?
+    common::touch_stamp(stamp_for(params), "powershell-modules")?
     Ok(ApplyResult::Success)
 }
