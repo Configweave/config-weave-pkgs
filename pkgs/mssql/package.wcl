@@ -752,7 +752,7 @@ SETUP
     step "login" {
       description = "Reset a login's password, enabled state, default database, policy and roles"
       resource = "login"
-      properties { name = "cw_login" auth = :sql password = "N3w!Passw0rd12" check_policy = false server_roles = "dbcreator" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+      properties { name = "cw_login" auth = :sql password = "N3w!Passw0rd12$(SQLCMDUSER)" check_policy = false server_roles = "dbcreator" sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
     }
 
     step "database" {
@@ -798,6 +798,17 @@ SETUP
       description = "Disable CDC on a seeded database"
       resource = "database_cdc"
       properties { database = "cw_cdc_off" ensure = :absent sql_user = "sa" sql_password = "Str0ng!Passw0rd" }
+    }
+
+    step "token_job" {
+      description = "Store an Agent token literally in a new job step"
+      resource = "agent_job"
+      properties {
+        name = "cw_token_job"
+        command = "SELECT N'$(ESCAPE_SQUOTE(JOBNAME))'"
+        sql_user = "sa"
+        sql_password = "Str0ng!Passw0rd"
+      }
     }
 
     step "job" {
