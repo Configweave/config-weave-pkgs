@@ -279,7 +279,10 @@ fn as_apply(params: Value) -> Result[unit, string] {
     let svc = ssas::service_name(inst)
     if !ini.is_empty() || common::restart_pending(svc)? {
         common::restart_wanted(svc)?
-        if !ini.is_empty() { xmlfile::write_values(ssas::ini_path(inst)?, ini.map(|d| [d[1], d[2]]))? }
+        if !ini.is_empty() {
+            xmlfile::write_values(ssas::ini_path(inst)?, ini.map(|d| [d[1], d[2]]))?
+            ()
+        }
         ssas::restart(inst)?
     }
     ssas::add_admins(inst, ssas::missing_admins(inst, as_sysadmin_accounts(params))?)
