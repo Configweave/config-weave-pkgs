@@ -106,6 +106,10 @@ fn lsa_type() -> string {
 // functions, so the defaults of Windows are equal on both sides. A time in UTC
 // reads back as local time with an offset, so CwText compares the instant.
 // Triggers are a set, and actions run in their order.
+//
+// Setting DaysOfMonth or WeeksOfMonth clears RunOnLast..., so that comes last.
+// A lost value would be lost on both sides and look equal, so Set-CwWanted
+// reads the numbers and flags back.
 fn definition() -> string {
     "$drift = New-Object System.Collections.Generic.List[string]\n" +
     "$unknown = New-Object System.Collections.Generic.List[string]\n" +
@@ -119,7 +123,12 @@ fn definition() -> string {
     "    $d.Triggers.Clear()\n" +
     "    foreach ($w in $spec.triggers) {{\n" +
     "      $t = $d.Triggers.Create($w.type)\n" +
-    "      foreach ($p in $w.props.PSObject.Properties) {{ $t.($p.Name) = $p.Value }}\n" +
+    "      foreach ($p in @($w.props.PSObject.Properties | Sort-Object {{ $_.Name -like 'RunOnLast*' }})) {{ $t.($p.Name) = $p.Value }}\n" +
+    "      foreach ($p in $w.props.PSObject.Properties) {{\n" +
+    "        $got = $t.($p.Name)\n" +
+    "        if ($p.Value -is [bool]) {{ $kept = [bool]$got -eq $p.Value }} elseif ($p.Value -is [string]) {{ $kept = $true }} else {{ $kept = ($got -band $p.Value) -eq $p.Value }}\n" +
+    "        if (-not $kept) {{ throw ('Task Scheduler took ' + $p.Name + ' = ' + $p.Value + ' as ' + $got) }}\n" +
+    "      }}\n" +
     "      if ($w.repeat_every -ne '') {{ $t.Repetition.Interval = $w.repeat_every }}\n" +
     "      if ($w.repeat_for -ne '') {{ $t.Repetition.Duration = $w.repeat_for }}\n" +
     "      if ($w.user -ne '') {{\n" +
