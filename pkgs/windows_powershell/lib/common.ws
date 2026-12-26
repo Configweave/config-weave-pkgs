@@ -315,7 +315,8 @@ fn sorted(items: List[string]) -> List[string] {
 }
 
 // A `duration` param arrives as base nanoseconds.
-fn stamp_fresh(s: Stamp, params: Value) -> Result[bool, string] {
+fn stamp_fresh(params: Value, base: string, parts: List[string]) -> Result[bool, string] {
+    let s = stamp_of(params, base, parts)
     let max_age = param_int(params, "max_age", 24 * 3600 * 1000000000) / 1000000000
     if s.file == "" { return stamp::fresh(s.name, max_age) }
     if !fs::is_file(s.file) { return Ok(false) }
@@ -326,7 +327,8 @@ fn stamp_fresh(s: Stamp, params: Value) -> Result[bool, string] {
 
 // Rewriting the stamp truncates it and so refreshes its mtime, which is what
 // advances the window — no separate touch is needed.
-fn touch_stamp(s: Stamp, label: string) -> Result[unit, string] {
+fn touch_stamp(params: Value, base: string, parts: List[string], label: string) -> Result[unit, string] {
+    let s = stamp_of(params, base, parts)
     if s.file == "" { return stamp::touch(s.name) }
     let parent = path::parent(s.file)
     if parent != "" { fs::mkdir(parent)? }

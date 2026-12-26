@@ -3,18 +3,21 @@ use common
 
 fn edition(params: Value) -> string { common::param_str(params, "edition", "auto") }
 
-fn stamp_for(params: Value) -> common::Stamp {
-    common::stamp_of(params, "powershell-help-updated", [
+fn stamp_base() -> string { "powershell-help-updated" }
+
+// What this window covers, so another target has a window of its own.
+fn stamp_parts(params: Value) -> List[string] {
+    [
         common::resolved_edition(edition(params)),
         common::param_str(params, "scope", "all_users"),
         common::sorted(common::param_list(params, "modules")).join(","),
         common::param_str(params, "ui_culture", ""),
         common::param_str(params, "source_path", "")
-    ])
+    ]
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    if common::stamp_fresh(stamp_for(params), params)? { return Ok(CheckResult::AlreadyConfigured) }
+    if common::stamp_fresh(params, stamp_base(), stamp_parts(params))? { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -50,6 +53,6 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let script = "$targets = " + targets + "\n$failed = @()\nUpdate-Help" + args + " -ErrorAction SilentlyContinue -ErrorVariable failed\nforeach ($e in $failed) {{ [Console]::Error.WriteLine([string]$e) }}\nif ($failed.Count -gt 0 -and $failed.Count -ge $targets.Count) {{ [Console]::Error.WriteLine(('Update-Help failed for every module: ' + $failed.Count + ' errors for ' + $targets.Count + ' modules')); exit 1 }}"
     let out = common::run_ps_streaming(ed, script, 1800)?
     if !out.success { return Err(common::failure("updating help", out)) }
-    common::touch_stamp(stamp_for(params), "powershell-help")?
+    common::touch_stamp(params, stamp_base(), stamp_parts(params), "powershell-help")?
     Ok(ApplyResult::Success)
 }
