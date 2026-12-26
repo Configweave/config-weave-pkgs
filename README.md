@@ -781,8 +781,11 @@ Behaviour worth knowing before writing a playbook:
   self-signed certificates (issuer equal to subject) and, when it replaces
   one — renewal, or changed `dns_names` or `key_length` — moves every https
   binding on the old thumbprint to the new certificate before deleting the
-  old one. `certificate` refuses to remove by subject when more than one
-  certificate matches, and checks a `sha256` when given.
+  old one. `certificate` does not count an expired certificate when it is
+  identified by `subject`: it imports the PFX beside it, and fails when that
+  has expired too. `renew_before` (default `0s`) imports a newer PFX before
+  the expiry. It refuses to remove by subject when more than one certificate
+  matches, expired ones included, and checks a `sha256` when given.
 - **URL Rewrite conditions** are `"input|pattern"` strings with an optional
   last field of flags: `"{REQUEST_FILENAME}||isFile,negate"`. The pattern
   runs to the flags field, so a regex alternation keeps its `|`.

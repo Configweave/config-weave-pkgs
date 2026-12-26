@@ -13,7 +13,10 @@ fn verify(facts: Value) -> Result[bool, string] {
         "T ($e.Count -eq 2 -and $e[0].NotAfter -lt $now) 'the expired certificate was left in the store'; " +
         "T ($e[-1].NotAfter -gt $now.AddDays(200) -and $e[-1].HasPrivateKey) 'the new certificate was imported with its key'; " +
         "$b = @(Get-ChildItem IIS:\\SslBindings | Where-Object {{ [string]$_.Port -eq '8443' }}); " +
-        "T ($b.Count -eq 1 -and [string]$b[0].Thumbprint -eq $e[-1].Thumbprint) 'port 8443 serves the new certificate'",
+        "T ($b.Count -eq 1 -and [string]$b[0].Thumbprint -eq $e[-1].Thumbprint) 'port 8443 serves the new certificate'; " +
+        "foreach ($n in 'weave-due.local', 'weave-url.local') {{ $d = @(C $n); " +
+        "T ($d.Count -eq 2 -and $d[-1].NotAfter -gt $now.AddDays(200) -and $d[-1].HasPrivateKey) ($n + ' was renewed') }}; " +
+        "T (@(C 'weave-same.local').Count -eq 1) 'weave-same.local was left alone'",
         Value::Null)?
     if !out.success { return Err("certificate checks failed: " + out.stderr.trim()) }
     let failed: List[string] = []
