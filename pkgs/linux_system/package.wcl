@@ -87,11 +87,48 @@ package "linux_system" {
     param "mount" { description = "Also manage the live mount: when :present the mount point is created if missing and mounted (check fails while it is not mounted); when :absent it is unmounted first. false leaves /proc/mounts alone" type = "bool" default = false }
   }
 
+  test "cron_job_busybox" {
+    description = "BusyBox reads user crontabs. Keep unrelated entries when updating and removing jobs"
+    image = "alpine:3.20"
+    group = "system"
+    setup = "printf '# keep\\n# config-weave: old\\n0 * * * * false\\n# config-weave: change\\n0 * * * * false\\n1 * * * * true\\n' | crontab -u root -"
+    verify = "tests/cron_job_busybox_verify.ws"
+
+    step "add" {
+      description = "Create a non-root crontab"
+      resource = "cron_job"
+      properties { name = "new" user = "nobody" schedule = "*/5 * * * *" command = "/bin/true" }
+    }
+    step "update" {
+      description = "Replace a marked job"
+      resource = "cron_job"
+      properties { name = "change" schedule = "2 * * * *" command = "/bin/true" }
+    }
+    step "remove" {
+      description = "Remove only the named job"
+      resource = "cron_job"
+      properties { name = "old" ensure = :absent }
+    }
+  }
+
+  test "cron_job_missing" {
+    description = "A cron.d directory alone cannot run jobs"
+    image = "debian:12"
+    group = "system"
+    setup = "mkdir -p /etc/cron.d && ! command -v cron && ! command -v crond"
+    step "missing" {
+      description = "Require an installed daemon"
+      resource = "cron_job"
+      expect = "error"
+      properties { name = "new" schedule = "* * * * *" command = "/bin/true" }
+    }
+  }
+
   test "cron_job_converge" {
     description = "cron_job writes, updates and removes cron.d entries and rejects names and fields cron would misread"
     image = "debian:12"
     group = "system"
-    setup = "echo placeholder > /etc/cron.d/cw-rm-job && printf '# config-weave: cw-update-job\\n0 * * * * root /bin/false\\n' > /etc/cron.d/cw-update-job"
+    setup = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cron && echo placeholder > /etc/cron.d/cw-rm-job && printf '# config-weave: cw-update-job\\n0 * * * * root /bin/false\\n' > /etc/cron.d/cw-update-job"
     verify = "tests/cron_job_verify.ws"
 
     step "add" {
