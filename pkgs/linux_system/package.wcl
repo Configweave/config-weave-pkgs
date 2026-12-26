@@ -289,6 +289,58 @@ SH
     }
   }
 
+  // Swap entries have no mount point: field 2 is none (or swap) in each of
+  // them. Nothing here turns swap on, so the devices need not exist.
+  test "fstab_swap_entries" {
+    description = "fstab_mount keeps several swap entries apart by their spec"
+    image = "debian:12"
+    group = "system"
+    setup = <<'SH'
+printf '/dev/cw-other none swap sw 0 0\n' >> /etc/fstab
+printf '/dev/cw-opts none swap sw 0 0\n' >> /etc/fstab
+printf '/dev/cw-gone none swap sw 0 0\n' >> /etc/fstab
+printf '/dev/cw-word swap swap sw 0 0\n/dev/cw-word none swap sw 0 0\n' >> /etc/fstab
+printf '/dev/cw-all1 swap swap sw 0 0\n/dev/cw-all2 swap swap sw 0 0\n' >> /etc/fstab
+SH
+    verify = "tests/fstab_swap_verify.ws"
+
+    step "first" {
+      description = "Add a swap entry"
+      resource = "fstab_mount"
+      properties { spec = "/dev/cw-new1" mountpoint = "none" fstype = "swap" options = "sw" }
+    }
+
+    step "second" {
+      description = "Add a second swap entry, for a file with a space in its name"
+      resource = "fstab_mount"
+      properties { spec = "/cw swap" mountpoint = "none" fstype = "swap" options = "sw" }
+    }
+
+    step "opts" {
+      description = "Change the options of one swap entry"
+      resource = "fstab_mount"
+      properties { spec = "/dev/cw-opts" mountpoint = "none" fstype = "swap" options = "sw,pri=5" }
+    }
+
+    step "word" {
+      description = "none and swap are the same: two entries for one device collapse into one"
+      resource = "fstab_mount"
+      properties { spec = "/dev/cw-word" mountpoint = "none" fstype = "swap" options = "sw" }
+    }
+
+    step "gone" {
+      description = "Remove one swap entry by its spec"
+      resource = "fstab_mount"
+      properties { spec = "/dev/cw-gone" mountpoint = "none" ensure = :absent }
+    }
+
+    step "all_of_a_word" {
+      description = "Without a spec, remove every entry whose mount point is that word"
+      resource = "fstab_mount"
+      properties { mountpoint = "swap" ensure = :absent }
+    }
+  }
+
   // vmlab containers have their own kernel, so /proc/sys is writable.
   test "sysctl_converge" {
     description = "sysctl sets multi-value and slash-separated keys and removes a drop-in"

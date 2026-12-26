@@ -890,6 +890,77 @@ SETUP
     }
   }
 
+  // Every step edits the one file, and no step has requires, so config-weave
+  // may start them all at once. tests/shared_file_verify.ws checks that each
+  // edit is in the file.
+  test "one_file_many_edits" {
+    description = "Steps of all three editing resources on one file, without requires, all take effect"
+    image = "debian:12"
+    group = "files"
+    setup = "mkdir -p /tmp/cw-shared && printf 'keep\\nmode=old\\ndrop\\n' > /tmp/cw-shared/app.conf"
+    verify = "tests/shared_file_verify.ws"
+
+    step "line_1" {
+      description = "Append line 1"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line1" }
+    }
+
+    step "line_2" {
+      description = "Append line 2"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line2" }
+    }
+
+    step "line_3" {
+      description = "Append line 3"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line3" }
+    }
+
+    step "line_4" {
+      description = "Append line 4"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line4" }
+    }
+
+    step "line_5" {
+      description = "Append line 5"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line5" }
+    }
+
+    step "line_6" {
+      description = "Append line 6"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line6" }
+    }
+
+    step "line_gone" {
+      description = "Remove a line"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "drop" ensure = :absent }
+    }
+
+    step "block_a" {
+      description = "Append a block"
+      resource = "block_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" block = "a1\na2" marker_label = "a" }
+    }
+
+    step "block_b" {
+      description = "Append a block with another label"
+      resource = "block_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" block = "b1" marker_label = "b" }
+    }
+
+    step "substitute" {
+      description = "Replace a value"
+      resource = "file_substitution"
+      properties { path = "/tmp/cw-shared/app.conf" pattern = "mode=old" replacement = "mode=new" }
+    }
+  }
+
   test "line_invalid_input" {
     description = "line_in_file rejects bad lines and paths, directories and non-UTF-8 files, and leaves them untouched"
     image = "debian:12"
