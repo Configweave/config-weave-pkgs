@@ -517,4 +517,186 @@ package "linux_network" {
       properties { zone = "cw-no-such-zone" port = "1234/tcp" ensure = :absent }
     }
   }
+
+  // The tests from here on have an earlier step that brings what a rule
+  // needs. Every step is checked before the first one is applied, so check
+  // meets a host without it. Setup takes a program away and the first step
+  // brings it back.
+  test "nftables_new" {
+    description = "The nftables resources wait in check for nftables that an earlier step installs"
+    template = "x86_64/ubuntu-24.04"
+    setup = "command -v nft >/dev/null || (apt-get update -qq && apt-get install -y -qq nftables >/dev/null); mv /usr/sbin/nft /usr/sbin/nft.cw"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/sbin/nft" run = "mv /usr/sbin/nft.cw /usr/sbin/nft" }
+    }
+
+    step "table" {
+      description = "Create a table"
+      resource = "nftables_table"
+      requires = ["tool"]
+      properties { name = "cwnew" }
+    }
+
+    step "chain" {
+      description = "Create a chain in it"
+      resource = "nftables_chain"
+      requires = ["table"]
+      properties { table = "cwnew" name = "input" type = :filter hook = :input priority = 0 policy = :accept }
+    }
+
+    step "rule" {
+      description = "Add a rule to it"
+      resource = "nftables_rule"
+      requires = ["chain"]
+      properties { table = "cwnew" chain = "input" rule = "tcp dport 2222 accept" }
+    }
+
+    step "saved" {
+      description = "Save the ruleset"
+      resource = "nftables_saved"
+      requires = ["rule"]
+    }
+  }
+
+  test "nftables_new_unit" {
+    description = "nftables_saved waits in check for the service that an earlier step brings"
+    template = "x86_64/ubuntu-24.04"
+    setup = "command -v nft >/dev/null || (apt-get update -qq && apt-get install -y -qq nftables >/dev/null); systemctl disable -q nftables; mv /usr/lib/systemd/system/nftables.service /root/ && systemctl daemon-reload"
+
+    step "unit" {
+      description = "The missing service arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/lib/systemd/system/nftables.service" run = "mv /root/nftables.service /usr/lib/systemd/system/ && systemctl daemon-reload" }
+    }
+
+    step "saved" {
+      description = "Save the ruleset"
+      resource = "nftables_saved"
+      requires = ["unit"]
+    }
+  }
+
+  test "ufw_new" {
+    description = "ufw_rule waits in check for a ufw that an earlier step installs"
+    image = "debian:12"
+    setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw >/dev/null) && update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null && mv /usr/sbin/ufw /usr/sbin/ufw.cw"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/sbin/ufw" run = "mv /usr/sbin/ufw.cw /usr/sbin/ufw" }
+    }
+
+    step "port" {
+      description = "Allow a port"
+      resource = "ufw_rule"
+      requires = ["tool"]
+      properties { port = "9090/tcp" }
+    }
+
+    step "source" {
+      description = "Allow a port from a network"
+      resource = "ufw_rule"
+      requires = ["tool"]
+      properties { port = "9091/tcp" from = "10.0.0.1/8" }
+    }
+  }
+
+  test "missing_firewall" {
+    description = "Without a firewall program, applying a rule is an error"
+    image = "debian:12"
+    setup = "! command -v nft && ! command -v ufw && ! command -v firewall-cmd"
+
+    step "table" {
+      description = "There is no nft"
+      resource = "nftables_table"
+      expect = "error"
+      properties { name = "cwnew" }
+    }
+
+    step "chain" {
+      description = "There is no nft for a chain"
+      resource = "nftables_chain"
+      expect = "error"
+      properties { table = "cwnew" name = "input" }
+    }
+
+    step "rule" {
+      description = "There is no nft for a rule"
+      resource = "nftables_rule"
+      expect = "error"
+      properties { table = "cwnew" chain = "input" rule = "accept" }
+    }
+
+    step "ufw" {
+      description = "There is no ufw"
+      resource = "ufw_rule"
+      expect = "error"
+      properties { port = "9090/tcp" }
+    }
+
+    step "firewalld" {
+      description = "There is no firewall-cmd"
+      resource = "firewalld_rule"
+      expect = "error"
+      properties { port = "9090/tcp" }
+    }
+  }
+
+  test "firewalld_new" {
+    description = "firewalld_rule waits in check for a daemon that an earlier step starts"
+    template = "x86_64/fedora-44"
+    group = "firewalld-new"
+    setup = "dnf install -y -q firewalld && systemctl stop firewalld"
+
+    step "daemon" {
+      description = "Start firewalld"
+      resource = "weave.execute"
+      properties { check = "firewall-cmd --state" run = "systemctl start firewalld" }
+    }
+
+    step "port" {
+      description = "Allow a port"
+      resource = "firewalld_rule"
+      requires = ["daemon"]
+      properties { port = "8443/tcp" }
+    }
+  }
+
+  test "firewalld_new_zone" {
+    description = "firewalld_rule waits in check for a zone and a service that an earlier step makes"
+    template = "x86_64/fedora-44"
+    group = "firewalld-new"
+    setup = "dnf install -y -q firewalld && systemctl start firewalld"
+
+    step "definitions" {
+      description = "Make a zone and a service"
+      resource = "weave.execute"
+      properties { check = "firewall-cmd --info-zone=cwzone && firewall-cmd --info-service=cwservice" run = "firewall-cmd --permanent --new-zone=cwzone && firewall-cmd --permanent --new-service=cwservice && firewall-cmd --permanent --service=cwservice --add-port=9443/tcp && firewall-cmd --reload" }
+    }
+
+    step "in_zone" {
+      description = "Allow a port in the new zone"
+      resource = "firewalld_rule"
+      requires = ["definitions"]
+      properties { zone = "cwzone" port = "8443/tcp" }
+    }
+
+    step "service" {
+      description = "Allow the new service"
+      resource = "firewalld_rule"
+      requires = ["definitions"]
+      properties { service = "cwservice" }
+    }
+
+    step "never_service" {
+      description = "A service that no step makes is an error"
+      resource = "firewalld_rule"
+      expect = "error"
+      properties { service = "cw-no-such-service" }
+    }
+  }
 }

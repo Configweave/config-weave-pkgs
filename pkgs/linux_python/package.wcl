@@ -301,4 +301,60 @@ SETUP
       properties { name = "cw-sys" virtualenv = "/opt/cw/nopip" }
     }
   }
+
+  // Every step is checked before the first one is applied, so check meets an
+  // environment and a pip that an earlier step has yet to make.
+  test "pip_package_new_environment" {
+    description = "pip_package waits in check for a virtual environment or a pip that an earlier step makes"
+    image = "python:3.12-slim"
+    setup = <<'SETUP'
+set -e
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+w=/srv/cw-wheels
+mkdir -p "$w"
+python3 - "$w" <<'PY'
+import base64, hashlib, sys, zipfile
+out = sys.argv[1]
+def mk(name, ver, requires=()):
+    mod = name.replace("-", "_")
+    di = "%s-%s.dist-info" % (mod, ver)
+    files = [
+        ("%s/__init__.py" % mod, "__version__ = %r\n" % ver),
+        ("%s/METADATA" % di, "Metadata-Version: 2.1\nName: %s\nVersion: %s\n%s" % (name, ver, "".join("Requires-Dist: %s\n" % r for r in requires))),
+        ("%s/WHEEL" % di, "Wheel-Version: 1.0\nGenerator: config-weave-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"),
+    ]
+    rec = []
+    with zipfile.ZipFile("%s/%s-%s-py3-none-any.whl" % (out, mod, ver), "w") as z:
+        for path, text in files:
+            data = text.encode()
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+            rec.append("%s,sha256=%s,%d" % (path, digest, len(data)))
+            z.writestr(path, data)
+        rec.append("%s/RECORD,," % di)
+        z.writestr("%s/RECORD" % di, "\n".join(rec) + "\n")
+mk("cw-fresh", "1.0")
+PY
+printf '[global]\nno-index = true\nfind-links = /srv/cw-wheels\n' > /etc/pip.conf
+SETUP
+
+    step "environments" {
+      description = "Make a virtual environment and a pip"
+      resource = "weave.execute"
+      properties { check = "test -d /opt/cw/new && test -e /opt/cw/pip" run = "mkdir -p /opt/cw && python3 -m venv /opt/cw/new && ln -s $(command -v pip3) /opt/cw/pip" }
+    }
+
+    step "virtualenv" {
+      description = "Install into the new virtual environment"
+      resource = "pip_package"
+      requires = ["environments"]
+      properties { name = "cw-fresh" virtualenv = "/opt/cw/new" }
+    }
+
+    step "executable" {
+      description = "Install with the new pip"
+      resource = "pip_package"
+      requires = ["environments"]
+      properties { name = "cw-fresh" executable = "/opt/cw/pip" }
+    }
+  }
 }

@@ -201,4 +201,49 @@ RC
       properties { name = "cw-dis" runlevel = "../init.d" enabled = :enabled }
     }
   }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // host where an earlier step has yet to install OpenRC. Setup takes a
+  // program away and the first step brings it back.
+  test "new_openrc" {
+    description = "service waits in check for an OpenRC that an earlier step installs"
+    image = "alpine:3.23"
+    setup = "apk add -q openrc >/dev/null 2>&1 && mkdir -p /run/openrc && touch /run/openrc/softlevel && mv /sbin/rc-update /sbin/rc-update.cw"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /sbin/rc-update" run = "mv /sbin/rc-update.cw /sbin/rc-update" }
+    }
+
+    step "service" {
+      description = "Install and enable a service"
+      resource = "service"
+      requires = ["tool"]
+      properties {
+        name = "cw-new"
+        enabled = :enabled
+        script = <<'RC'
+#!/sbin/openrc-run
+command=/bin/sleep
+command_args=3600
+command_background=true
+pidfile=/run/cw-new.pid
+RC
+      }
+    }
+  }
+
+  test "missing_openrc" {
+    description = "Without OpenRC, applying a service is an error"
+    image = "debian:12"
+    setup = "! command -v rc-update"
+
+    step "service" {
+      description = "There is no OpenRC"
+      resource = "service"
+      expect = "error"
+      properties { name = "cw-new" script = "#!/sbin/openrc-run\n" }
+    }
+  }
 }

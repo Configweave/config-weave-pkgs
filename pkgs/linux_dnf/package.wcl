@@ -452,4 +452,60 @@ SETUP
       }
     }
   }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // plugin that an earlier step has yet to install.
+  test "hold_new_plugin" {
+    description = "hold waits in check for dnf5's versionlock plugin that an earlier step installs"
+    image = "fedora:44"
+    memory = "2GiB"
+    setup = "! rpm -q dnf5-plugins >/dev/null || dnf -y -q remove dnf5-plugins >/dev/null"
+
+    step "plugin" {
+      description = "Install the plugin"
+      resource = "package"
+      properties { name = "dnf5-plugins" }
+    }
+
+    step "hold" {
+      description = "Lock a package with the new plugin"
+      resource = "hold"
+      requires = ["plugin"]
+      properties { name = "tzdata" }
+    }
+  }
+
+  test "hold_new_plugin_dnf4" {
+    description = "hold waits in check for dnf4's versionlock plugin that an earlier step installs"
+    image = "rockylinux:9"
+    memory = "2GiB"
+    setup = "! rpm -q python3-dnf-plugin-versionlock >/dev/null || dnf -y -q remove python3-dnf-plugin-versionlock >/dev/null"
+
+    step "plugin" {
+      description = "Install the plugin"
+      resource = "package"
+      properties { name = "python3-dnf-plugin-versionlock" }
+    }
+
+    step "hold" {
+      description = "Lock a package with the new plugin"
+      resource = "hold"
+      requires = ["plugin"]
+      properties { name = "tzdata" }
+    }
+  }
+
+  test "hold_no_plugin" {
+    description = "Without the versionlock plugin, applying a hold is an error"
+    image = "fedora:44"
+    memory = "2GiB"
+    setup = "! rpm -q dnf5-plugins >/dev/null || dnf -y -q remove dnf5-plugins >/dev/null"
+
+    step "hold" {
+      description = "There is nothing to lock with"
+      resource = "hold"
+      expect = "error"
+      properties { name = "tzdata" }
+    }
+  }
 }

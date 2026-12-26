@@ -433,4 +433,72 @@ SETUP
       properties { dest = "/srv" ensure = :absent }
     }
   }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // host where an earlier step has yet to install Subversion. Setup takes the
+  // programs away and the first step brings them back.
+  test "checkout_new_svn" {
+    description = "checkout waits in check for a Subversion that an earlier step installs"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+apt-get update -qq && apt-get install -y -qq subversion >/dev/null
+B=/srv/cw-new
+mkdir -p "$B/init/trunk" && echo one > "$B/init/trunk/file.txt"
+svnadmin create "$B/repo"
+svn import -q -m r1 "$B/init" "file://$B/repo"
+svn checkout -q "file://$B/repo/trunk" "$B/behind"
+svn checkout -q "file://$B/repo/trunk" "$B/remove"
+svn mkdir -q -m r2 "file://$B/repo/trunk/new"
+mv /usr/bin/svn /usr/bin/svn.cw
+mv /usr/bin/svnversion /usr/bin/svnversion.cw
+SETUP
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/bin/svn && test -e /usr/bin/svnversion" run = "mv /usr/bin/svn.cw /usr/bin/svn && mv /usr/bin/svnversion.cw /usr/bin/svnversion" }
+    }
+
+    step "checkout" {
+      description = "Check out a repository"
+      resource = "checkout"
+      requires = ["tool"]
+      properties { dest = "/srv/cw-new/fresh" repo = "file:///srv/cw-new/repo/trunk" }
+    }
+
+    step "update" {
+      description = "Update a working copy"
+      resource = "checkout"
+      requires = ["tool"]
+      properties { dest = "/srv/cw-new/behind" repo = "file:///srv/cw-new/repo/trunk" }
+    }
+
+    step "remove" {
+      description = "Remove a working copy"
+      resource = "checkout"
+      requires = ["tool"]
+      properties { dest = "/srv/cw-new/remove" ensure = :absent }
+    }
+
+    step "gone" {
+      description = "A working copy that is gone needs no svn"
+      resource = "checkout"
+      expect = "already_configured"
+      properties { dest = "/srv/cw-new/gone" ensure = :absent }
+    }
+  }
+
+  test "checkout_no_svn" {
+    description = "Without svn, applying a checkout is an error"
+    image = "debian:12"
+    setup = "! command -v svn"
+
+    step "checkout" {
+      description = "There is no svn to check out with"
+      resource = "checkout"
+      expect = "error"
+      properties { dest = "/srv/cw-new/fresh" repo = "file:///srv/cw-new/repo/trunk" }
+    }
+  }
 }

@@ -465,4 +465,97 @@ SH
       properties { name = "Mars/Olympus_Mons" }
     }
   }
+
+  // The tests from here on have an earlier step that brings what a resource
+  // needs. Every step is checked before the first one is applied, so check
+  // meets a host without it. Setup takes a program away and the first step
+  // brings it back.
+  test "sysctl_new_tool" {
+    description = "sysctl waits in check for a sysctl program that an earlier step installs"
+    image = "debian:12"
+    setup = "mv $(command -v sysctl) /root/sysctl"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/sbin/sysctl" run = "mv /root/sysctl /usr/sbin/sysctl" }
+    }
+
+    step "value" {
+      description = "Set a value"
+      resource = "sysctl"
+      requires = ["tool"]
+      properties { key = "net.ipv4.ip_forward" value = "1" }
+    }
+  }
+
+  // The keys of a network interface exist only while the interface does.
+  test "sysctl_new_key" {
+    description = "sysctl waits in check for a key that comes with a network interface, and fails in apply when nothing brings the key"
+    image = "alpine:3.20"
+
+    step "interface" {
+      description = "Make a network interface"
+      resource = "weave.execute"
+      properties { check = "test -d /proc/sys/net/ipv4/conf/cw.new" run = "for t in dummy bridge veth ifb; do ip link add cw.new type $t && exit 0; done; exit 1" }
+    }
+
+    step "value" {
+      description = "Set a value of the interface"
+      resource = "sysctl"
+      requires = ["interface"]
+      properties { key = "net/ipv4/conf/cw.new/forwarding" value = "1" }
+    }
+
+    step "never" {
+      description = "A key that nothing brings is an error"
+      resource = "sysctl"
+      expect = "error"
+      properties { key = "net.ipv4.conf.cwnever.forwarding" value = "1" }
+    }
+  }
+
+  test "locale_new_tool" {
+    description = "locale waits in check for a locale-gen that an earlier step installs"
+    image = "debian:12"
+    setup = "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq locales >/dev/null && mv /usr/sbin/locale-gen /usr/sbin/locale-gen.cw && mv /usr/bin/localedef /usr/bin/localedef.cw"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/sbin/locale-gen && test -e /usr/bin/localedef" run = "mv /usr/sbin/locale-gen.cw /usr/sbin/locale-gen && mv /usr/bin/localedef.cw /usr/bin/localedef" }
+    }
+
+    step "locale" {
+      description = "Enable and generate a locale"
+      resource = "locale"
+      requires = ["tool"]
+      properties { name = "en_AU.UTF-8" }
+    }
+  }
+
+  test "cron_job_new_user" {
+    description = "On BusyBox, cron_job waits in check for a user that an earlier step makes, and fails in apply when nothing makes the user"
+    image = "alpine:3.20"
+
+    step "user" {
+      description = "Make a user"
+      resource = "weave.execute"
+      properties { check = "id cwcron" run = "adduser -D cwcron" }
+    }
+
+    step "job" {
+      description = "Give the new user a job"
+      resource = "cron_job"
+      requires = ["user"]
+      properties { name = "new" user = "cwcron" schedule = "*/5 * * * *" command = "/bin/true" }
+    }
+
+    step "never" {
+      description = "A user that no step makes is an error"
+      resource = "cron_job"
+      expect = "error"
+      properties { name = "new" user = "cwnever" schedule = "*/5 * * * *" command = "/bin/true" }
+    }
+  }
 }

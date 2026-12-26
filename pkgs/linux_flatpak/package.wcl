@@ -264,4 +264,70 @@ SETUP
       properties { id = "org.example.CwNeverInstalled" ensure = :absent }
     }
   }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // host where an earlier step has yet to install flatpak. Setup takes the
+  // program away and the first step brings it back, which needs no network.
+  test "new_flatpak" {
+    description = "remote and package wait in check for a flatpak that an earlier step installs"
+    image = "fedora:44"
+    memory = "2GiB"
+    setup = <<'SETUP'
+set -e
+command -v flatpak >/dev/null || dnf -y -q install flatpak >/dev/null
+r=/srv/cw-flatpak
+rm -rf "$r" /tmp/cwb && mkdir -p /tmp/cwb/rt/files /tmp/cwb/rt/usr/bin
+printf '[Runtime]\nname=org.cw.Platform\nruntime=org.cw.Platform/x86_64/1\nsdk=org.cw.Platform/x86_64/1\n' > /tmp/cwb/rt/metadata
+cp /usr/bin/true /tmp/cwb/rt/usr/bin/
+flatpak build-export --runtime --no-update-summary "$r" /tmp/cwb/rt 1 >/dev/null
+for app in Hello Other Gone; do
+  a=/tmp/cwb/$app && mkdir -p "$a/files/bin" "$a/export"
+  printf '#!/bin/sh\necho %s\n' "$app" > "$a/files/bin/cw" && chmod +x "$a/files/bin/cw"
+  printf '[Application]\nname=org.cw.%s\nruntime=org.cw.Platform/x86_64/1\ncommand=cw\n' "$app" > "$a/metadata"
+  flatpak build-export --no-update-summary "$r" "$a" stable >/dev/null
+done
+flatpak build-update-repo "$r" >/dev/null
+mv /usr/bin/flatpak /usr/bin/flatpak.cw
+SETUP
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/bin/flatpak" run = "mv /usr/bin/flatpak.cw /usr/bin/flatpak" }
+    }
+
+    step "remote" {
+      description = "Add a remote"
+      resource = "remote"
+      requires = ["tool"]
+      properties { name = "cw" url = "file:///srv/cw-flatpak" gpg_verify = false }
+    }
+
+    step "app" {
+      description = "Install an app from it"
+      resource = "package"
+      requires = ["remote"]
+      properties { id = "org.cw.Hello" remote = "cw" }
+    }
+  }
+
+  test "missing_flatpak" {
+    description = "Without flatpak, applying a remote or a package is an error"
+    image = "fedora:44"
+    setup = "! command -v flatpak"
+
+    step "remote" {
+      description = "There is no flatpak to add a remote with"
+      resource = "remote"
+      expect = "error"
+      properties { name = "cw" url = "file:///srv/cw-flatpak" gpg_verify = false }
+    }
+
+    step "app" {
+      description = "There is no flatpak to install with"
+      resource = "package"
+      expect = "error"
+      properties { id = "org.cw.Hello" remote = "cw" }
+    }
+  }
 }

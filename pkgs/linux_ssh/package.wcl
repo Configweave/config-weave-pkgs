@@ -435,4 +435,47 @@ package "linux_ssh" {
       properties { key = "../../../tmp/x" value = "y" }
     }
   }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // user that an earlier step has yet to make.
+  test "authorized_key_new_user" {
+    description = "authorized_key waits in check for a user that an earlier step makes, and fails in apply when nothing makes the user"
+    image = "debian:12"
+    // cwnew2 has its key file in place already; only the owner is wrong.
+    setup = "mkdir -p /srv/cwnew2/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewUserKeyNumberTwo x' > /srv/cwnew2/.ssh/authorized_keys && chmod 700 /srv/cwnew2/.ssh && chmod 600 /srv/cwnew2/.ssh/authorized_keys"
+
+    step "users" {
+      description = "Make the users"
+      resource = "weave.execute"
+      properties { check = "id cwnew1 && id cwnew2" run = "useradd -m cwnew1 && useradd -d /srv/cwnew2 cwnew2" }
+    }
+
+    step "key" {
+      description = "Give the new user a key"
+      resource = "authorized_key"
+      requires = ["users"]
+      properties { user = "cwnew1" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewUserKeyNumberOne x" }
+    }
+
+    step "key_home" {
+      description = "The same with the home directory given and the key already in it"
+      resource = "authorized_key"
+      requires = ["users"]
+      properties { user = "cwnew2" home = "/srv/cwnew2" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewUserKeyNumberTwo x" }
+    }
+
+    step "never" {
+      description = "A user that no step makes is an error"
+      resource = "authorized_key"
+      expect = "error"
+      properties { user = "cwnever" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewUserKeyNumberOne x" }
+    }
+
+    step "never_home" {
+      description = "The same with the home directory given"
+      resource = "authorized_key"
+      expect = "error"
+      properties { user = "cwnever" home = "/srv/cwnever" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewUserKeyNumberOne x" }
+    }
+  }
 }
