@@ -719,7 +719,12 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   `modules_updated` and `help_updated` — the package-manager shape.
   PowerShell has two generations of these cmdlets, so `provider` defaults to
   `:auto` and prefers PSResourceGet when it can be imported, falling back to
-  the PowerShellGet v2 a stock Windows Server ships. `trust_repository` is
+  the PowerShellGet v2 a stock Windows Server ships. The `version` of
+  `module` and `script_resource` is what `Install-PSResource -Version`
+  takes, not the npm syntax above: an exact version, a NuGet range
+  (`[1.0.0, 3.0.0)`) or a wildcard (`2.*`). An installed version outside the
+  range is drift. PowerShellGet v2 cannot install a range, so there the step
+  fails when no installed version satisfies it. `trust_repository` is
   off by default, so an untrusted repository fails rather than being
   trusted silently. `module_from_path` is the manual install: a directory,
   zip or nupkg, local or fetched, copied into the `<Name>/<Version>/` layout
