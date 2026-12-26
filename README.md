@@ -417,8 +417,10 @@ Keys, known hosts and ssh/sshd configuration. 4 resources:
   600, both owned by the user. A symlink at `authorized_keys` is an error,
   never read through or replaced, and so is one at `.ssh` when `:present`.
 - `known_host` — one `known_hosts` entry, with `ensure`. `name` makes the
-  step own a host: a new key of the same type replaces the old one, and
-  `:absent` with only `name` removes every plain entry for that host. The
+  step rotate keys of the same type and marker for one host and port.
+  A bare `name` takes its port from the first matching host in `key`.
+  With `:absent` and no `key`, a bare name removes only port 22 entries.
+  Use `[host]:2222` to select port 2222 explicitly. The
   default file is in the passwd home of the user config-weave runs as, not
   `$HOME`. In a home, `.ssh` and the file belong to the home's owner. A
   symlink at the file is an error, never read through or replaced, and so is
