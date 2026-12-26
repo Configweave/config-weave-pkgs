@@ -156,7 +156,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let w = want(params)?
-    // No mode/owner/group params: install keeps the old file's owner,
+    // No mode/owner/group params: write_edited keeps the old file's owner,
     // group and mode (of the target when path is a symlink), and writes
     // through a symlink at path.
     if !fs::is_file(w.path) {
@@ -164,17 +164,13 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         if !w.create { return Err("'" + w.path + "' does not exist and create is false") }
         log::info("creating " + w.path)
         fs::mkdir(path::parent(w.path))?
-        let tmp = common::tmp_sibling(w.path)
-        fs::write(tmp, common::join_lines(wanted_block(w)))?
-        common::install_edited(tmp, w.path, params)?
+        common::write_edited(w.path, common::join_lines(wanted_block(w)))?
         return Ok(ApplyResult::Success)
     }
     let next = edited(common::split_lines(common::read_text(w.path, "block_in_file")?), w)?
     if let Some(lines) = next {
         log::info("editing " + w.path)
-        let tmp = common::tmp_sibling(w.path)
-        fs::write(tmp, common::join_lines(lines))?
-        common::install_edited(tmp, w.path, params)?
+        common::write_edited(w.path, common::join_lines(lines))?
     }
     Ok(ApplyResult::Success)
 }

@@ -16,13 +16,13 @@ fn rule(p: string, want: string) -> Result[unit, string] {
 
 fn verify(facts: Value) -> Result[bool, string] {
     rule("/etc/sudoers.d/cwmode", "cwmode ALL=(ALL:ALL) ALL\n")?
-    rule("/etc/sudoers.d/john_doe", "john.doe ALL=(ALL:ALL) NOPASSWD: ALL\n")?
+    rule("/etc/sudoers.d/john^doe", "john.doe ALL=(ALL:ALL) NOPASSWD: ALL\n")?
     rule("/etc/sudoers.d/%cwadmins", "%cwadmins ALL=(ALL:ALL) /usr/bin/id\n")?
     rule("/etc/sudoers.d/cwnoval", "cwnoval ALL=(ALL:ALL) /usr/bin/id\n")?
     // the rejected update left the live rule alone and no temp file behind
     rule("/etc/sudoers.d/cwkeep", "cwkeep ALL=(ALL:ALL) ALL\n")?
     if fs::exists("/etc/sudoers.d/.cwkeep.cw-tmp") { return Err("temp drop-in left behind") }
-    for n in ["cwinject", "cwempty", "john.doe"] {
+    for n in ["cwinject", "cwempty", "john.doe", "john_doe"] {
         if fs::exists("/etc/sudoers.d/" + n) { return Err("/etc/sudoers.d/" + n + " was written") }
     }
     if fs::glob("/etc/sudoers.d/cw *")?.len() > 0 { return Err("a drop-in with a spaced name was written") }

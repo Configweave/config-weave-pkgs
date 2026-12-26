@@ -133,9 +133,13 @@ extensions into Visual Studio and VS Code.
 Files, lines, blocks, regex substitutions, directories, links, archives and
 modes. 9 resources and 2 gatherers:
 
-- `file` — exact `content`, or fetched from `url`. Writes go to a temp file
-  beside the target and are renamed into place, keeping the old file's owner
-  and mode unless `mode`/`owner`/`group` say otherwise. A download is
+- `file` — exact `content`, or fetched from `url`. Writes go to a new temp
+  file beside the target, which gets its owner, group and mode before it is
+  renamed into place, so other users cannot read content that `mode` closes
+  to them, and a step that fails leaves the old file, or no file. The old
+  file's owner, group and mode (those of the target, when `path` is a
+  symlink) are kept unless `mode`/`owner`/`group` say otherwise. A download
+  goes to a private directory `.<name>.cw-tmp` beside the target, is
   verified against `size` and `sha256` before it replaces anything, and a
   failed or short download is retried (`retries`, default 3), so an
   interrupted run never leaves a file that `check` accepts. `size` is
@@ -346,7 +350,15 @@ Local users, groups and per-user sudo rules. 3 resources:
   user's primary group, so remove the user first with `requires`.
 - `sudoers_user` — one rule, `<user> ALL=(ALL:ALL) [NOPASSWD: ]<commands>`,
   in `/etc/sudoers.d/<user>`, owned by root with mode 0440. A dotted user
-  (`john.doe`) gets `john_doe`, since sudo skips file names with a dot.
+  (`john.doe`) gets `john^doe`, since sudo skips file names with a dot and
+  no account name contains `^`: each user has a file of their own. Earlier
+  versions used `john_doe`, also the file of the user `john_doe`. A step for
+  `john.doe` finds its rule there by the name in it, and moves it to the new
+  file or removes it. A `:present` step for `john_doe` moves that rule to
+  `john^doe` before it writes its own, and an `:absent` step for `john_doe`
+  leaves it alone. A file edited by hand, where the rule of `john.doe` stands
+  next to a rule of `john_doe` or after any other rule, is an error for the
+  user whose step would lose a rule: split it by hand.
   The rule is checked with `visudo -cf` under a name sudo ignores and only
   then renamed into place, so an invalid rule never goes live. `user` may be
   `%group`.
