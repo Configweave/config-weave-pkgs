@@ -150,9 +150,24 @@ fn kernel_parts(disk: string) -> Result[List[KernelPart], string] {
     Ok(out)
 }
 
+// Every device of the mounted btrfs that this device belongs to, or only the
+// device itself.
+fn btrfs_devices(name: string) -> Result[List[string], string] {
+    let top = "/sys/fs/btrfs"
+    if fs::is_dir(top) {
+        for id in fs::list_dir(top)? {
+            let dir = top + "/" + id + "/devices"
+            if fs::lexists(dir + "/" + name) { return fs::list_dir(dir) }
+        }
+    }
+    Ok([name])
+}
+
 // Where a device is mounted, or "". A file system such as btrfs reports a
-// device number of its own (major 0), so there the source is compared.
+// device number of its own (major 0), so there the source is compared, which
+// is only one device of a btrfs that has more.
 fn mounted_at(name: string) -> Result[string, string] {
+    let devices = btrfs_devices(name)?
     let dev = fs::read(sysdir(name) + "/dev")?.trim()
     for l in fs::read("/proc/self/mountinfo")?.split("\n") {
         let f = l.split(" ")
@@ -163,7 +178,7 @@ fn mounted_at(name: string) -> Result[string, string] {
             let tail = l.split(" - ").get(1).unwrap_or("").split(" ")
             let src = decode(tail.get(1).unwrap_or(""))
             if src.starts_with("/dev/") {
-                if let Ok(n) = kernel_name(src) { if n == name { return Ok(at) } }
+                if let Ok(n) = kernel_name(src) { if devices.contains(n) { return Ok(at) } }
             }
         }
     }
