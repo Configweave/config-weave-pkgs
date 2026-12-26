@@ -123,7 +123,7 @@ Windows packages (`windows_installers`, `windows_packages`, `windows_features`,
 `windows_registry`, `windows_updates`, `windows_domain`, `windows_sysprep`,
 `windows_account`,
 `windows_service`, `windows_network`, `windows_share`, `windows_files`,
-`windows_storage`, `windows_environment`,
+`windows_storage`, `windows_environment`, `windows_task`,
 `windows_defender`, `windows_iis`, `windows_powershell`) and the
 cross-platform `mssql` package round out the library.
 `visual_studio` installs Visual Studio itself and `vsix` installs
@@ -1136,6 +1136,55 @@ binary or account.
 its arguments in one unquoted string. Split it:
 `path = "C:\\svc\\app.exe"` and `arguments = "-k foo"`. A `path` that does
 not exist and contains ` -` or ` /` is rejected with that hint.
+
+### `windows_task`
+
+Scheduled tasks and the folders that hold them:
+
+- `task`: a task with its `triggers`, `actions`, account, conditions and
+  settings, or `ensure = :absent`, which stops the running instances first.
+- `folder`: a folder with its parents, or `ensure = :absent`. A folder that
+  still holds tasks or folders is not removed. `task` creates the folder it
+  needs.
+
+`triggers` and `actions` are lists of maps, and each replaces the whole list
+of the task:
+
+```
+step "backup" {
+  resource = "windows_task.task"
+  properties {
+    name = "Backup"
+    folder = "\\Contoso"
+    user = "CONTOSO\\svc-backup"
+    password = secret("...")
+    password_revision = "1"
+    actions = [{ path: "C:\\Program Files\\Backup\\backup.exe", arguments: "--full" }]
+    triggers = [
+      { type: "daily", at: "02:00", random_delay: "15min" },
+      { type: "event", log: "System", query: "*[System[(EventID=1074)]]" }
+    ]
+    time_limit = 2h
+  }
+}
+```
+
+- The trigger types are `once`, `daily`, `weekly`, `monthly`, `startup`,
+  `logon` and `event`. The docs of the param list the keys of each. A
+  duration inside a map is a string (`"15min"`), because WCL has no units
+  there.
+- A param that is left out keeps what the task has. So a step with only
+  `enabled = false` disables a task of Windows or of an installer.
+- `user` is compared by SID. A new task runs as SYSTEM when it is empty.
+  `logon_type` is `:password`, `:s4u` or `:interactive` for an ordinary
+  account. The first two grant the account `SeBatchLogonRight`, which it needs
+  to start the task.
+- The password reaches PowerShell through the environment, never a command
+  line or a log. Windows cannot report it back, so bump `password_revision`
+  whenever it changes. Windows also needs the password for every other change
+  of the task except `enabled`, so keep it in the step.
+- The arguments of an action are readable to administrators and stored as
+  text. Put no password in them.
 
 ### `windows_features`
 

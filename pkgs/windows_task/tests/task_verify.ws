@@ -9,14 +9,14 @@ fn verify(facts: Value) -> Result[bool, string] {
         "$bad = New-Object System.Collections.Generic.List[string]\n" +
         "function Same($what, $have, $want) {{ if ([string]$have -cne [string]$want) {{ $bad.Add($what + ' is [' + $have + '], wanted [' + $want + ']') }} }}\n" +
         "function Read($path) {{\n" +
-        "  $o = & schtasks.exe /query /xml /tn $path 2>&1\n" +
+        "  $o = & cmd.exe /c ('schtasks.exe /query /xml /tn \"' + $path + '\" 2>nul')\n" +
         "  if ($LASTEXITCODE -ne 0) {{ $bad.Add($path + ' does not exist'); return $null }}\n" +
         "  return ([xml]($o -join \"`n\")).Task\n" +
         "}}\n" +
         "function Run($path, $name, $who) {{\n" +
         "  $file = 'C:\\cw task\\' + $name + '.txt'\n" +
         "  Remove-Item -Force -ErrorAction SilentlyContinue $file\n" +
-        "  $null = & schtasks.exe /run /tn $path 2>&1\n" +
+        "  $null = & cmd.exe /c ('schtasks.exe /run /tn \"' + $path + '\" 2>nul')\n" +
         "  if ($LASTEXITCODE -ne 0) {{ $bad.Add($path + ' does not start'); return }}\n" +
         "  for ($i = 0; $i -lt 60 -and -not ((Test-Path $file) -and (Get-Item $file).Length -gt 0); $i++) {{ Start-Sleep -Milliseconds 500 }}\n" +
         "  if (Test-Path $file) {{ Same ($path + ' ran as') ([IO.File]::ReadAllText($file).Trim()) $who }} else {{ $bad.Add($path + ' wrote nothing') }}\n" +
@@ -89,10 +89,10 @@ fn verify(facts: Value) -> Result[bool, string] {
         "$x = Read '\\cwseed\\group'\n" +
         "Same 'group' ($x.RegistrationInfo.Description + ' ' + (Sid $x.Principals.Principal.GroupId)) 'changed S-1-5-32-545'\n" +
         "\n" +
-        "$null = & schtasks.exe /query /tn '\\cwseed\\gone' 2>$null\n" +
+        "$null = & cmd.exe /c 'schtasks.exe /query /tn \\cwseed\\gone 2>nul'\n" +
         "if ($LASTEXITCODE -eq 0) {{ $bad.Add('gone is still there') }}\n" +
         "if (Get-CimInstance Win32_Process -Filter \"Name='ping.exe'\" | Where-Object {{ $_.CommandLine -like '*127.0.0.99*' }}) {{ $bad.Add('the program of gone still runs') }}\n" +
-        "$null = & schtasks.exe /query /tn '\\wrong' 2>$null\n" +
+        "$null = & cmd.exe /c 'schtasks.exe /query /tn \\wrong 2>nul'\n" +
         "if ($LASTEXITCODE -eq 0) {{ $bad.Add('a refused step made a task') }}\n" +
         "\n" +
         "$r = Get-Item 'HKLM:\\SOFTWARE\\ConfigWeave\\windows_task'\n" +

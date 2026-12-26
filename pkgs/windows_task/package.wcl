@@ -336,4 +336,35 @@ package "windows_task" {
       properties { path = "\\" ensure = :absent }
     }
   }
+
+  test "probe" {
+    description = "probe"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('H4sIAAAAAAAC/6VXe3PaRhD/X59ih9AIGqQIbNwGN5kSPxKmtmEsGk8mZJqLdMA14o45HcZM6n727t4JAXGYpK0fzEm3z98+eQQx52kOZsrB8NzkoMawFDJVy/wPw/JPIVwvJL6VCYex0sBZMrWUoVc901rpbmKEkgPNx1xzonoOfmzU3PeqqdD0dNIZJUsgYb737laJ9H3tii+DnuEzsJ/D1ZzDqdA8MUqvIDhXGuUQe917BEMyDZmBJYlaSDRxqYXhZDLKVwszXxiYonLvMYiEJVke8jvHDk8nmkkD/o9x0AzawUEraB+2O7V+r1476dUvffgL+gsTXC2yzENVy6kKk1kKv0g24y+cHodNoRvPzIAmRAQ+qIIyNHfGe9frh+ci4+87nRti7GbZkN+ZWoUsGRWiKw2o/IpnNhPwAj5UNtiMfvi7SXI+VD7oD7JS97zxQlpsoeuU16qkrAHVOcvzpdJpHT57gD/VnCcLTcifKHnLtRmqILavYqOFnGw4IOjmg4wJSZYVQFsRYgy1V9wEFyph2e851xBcoTKwKiHYijTE6KM02Qp1GSEXHK3AJNrLOlirXlt5bxXyLOfIuJUP38lfRwH3XgEJ+MnSJhb4N7dI2m4vI502/e17rQwz3FH0s9RRIYmHAvWtsBlL+vsf/8QEhOBEzYpjnEx5ush4GDvCkiNE3yVS1OpeVStlUEJ5hSieqyzluuaP/LqHNWNLplYdg5BkT44F5zfoxGdzs3LHMWagT0gaLIA1LFZ2eIICDC9kVscYf4nECAMkzKDkkvqhBZVRdVwhynsynaf77CyM2s45aguozVI0oMw8rbCiZnhierKYYR7keE6mTE7oepFb4nW24TFTEyXLPN0xADEfYuhqUd1dMrpMQ5dleeH25jYcMDMlksKG9evu2hC6K60qk7owjqB9vLaUDHFZWCDn3Ayv+UTkhmsy65SPhRRkSll26M/RfifXccHkxE6SajE2HWBSYffQUOKG9TiZEP+6oTCZQiZmwoS20aH6OaQKuw5yAilGYQKdm2uhsKusGvaJLcwUmzEx28ck4XmOcnLTgFxRx1rBbJEblMdWoUfBBJcBvrXMt10ZvaZWiQ948osgzRkaWqumBe5pgYpmhEVPjlXYdcqxs9us2Ut3yvNEi7lNp+dOx5oW+wX2jkkeDgq3kODwweXZHVY8sQ/FjF8QSCRnMGxfPhR0JtnHzGX4mGFvcQTG5dTQoV4mVatwzoSxYdq8xEikTJMRfiuKmkHUCqKDYXTYidqd6Mj37sG/6J90LyA+u37TOznzXayh7cqKasmmcgFuncyyDRg9W6OgsNBOO4Na9/j4HP+PX3br5Tl+687XdN5MqqM6NgcsAEyBHDOhg/OJGTuObJqgxpxmcoMayzrT8jnPMkRkJ+bE7UJ+07s67d/Eo3iFImYHrRHOpCIHniag+WxvGnwzKs1WtI7LHth/LmE/5RlbObaDKIr9/xGtKKCANYfRQSeK8M9GK34bD88uN2FCBI2aTDLEkLllYimwmzAEEvtzCuV8tPNdyWwF0u1FCj5ySEVus2sHVCcQgXsIoVO7ZzZBk8yZaLWYd9wqQXsVc28atqYnnIq6iGi6KaMd/Zb+q+o/b6JHeGKNyUTMWRa+IpZeale0rYXIP94lu6B+ZpcyrEqcHs4d93lIxruRitYXDRPNKfDcBXJ7c5IKMoXNV8OU5TuOlAN6axkq1iV/c1tiumeeI6zVT9xmxevfLi47o7h/PrzpXp+NcFiPxeSGs1s+2l5tfY8GRECNtjbEjTawE4aE1Ou7q4lbVYu1lO5xfHxxPdBqjptXub1uhBXrzHrKjtb2B29YtsD3TZy7e9YVEm7da/k2Z5TkNmUkLXXLKS5im26AkVe3nPbS3SxBHhQ2R44iSwIJB0dRBM3WT2GEv8+eleB+WTb/2UenddvDckfZbpeWrB7iN4xaMTypFGpVgVGMMCkFBJmBowgCqgoXKdpS0RA78MirbyynJOXJE7ujUvMI4owjWMGlwC6JC6WSWORtRON+Kxn+pQq7tk21WmJPWH9XIc+wbaR2jOek2Qe7GNCQd+sGuK0PpvhEX7A4TEWacmkFlDH82rJWLIu+kLlI+fe0gLJ5v3YqsM8ajaH5Sqv8B4FGCQoSDgAA'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    verify = "tests/probe_verify.ws"
+    step "triggers" {
+      description = "Create a task with a trigger of every type, in a new folder"
+      resource = "task"
+      properties {
+        name = "triggers"
+        folder = "\\cwnew\\deep"
+        description = "every \"trigger\" & type"
+        start_when_available = true
+        actions = [{ path: "C:\\cw task\\who.cmd", arguments: "triggers" }]
+        triggers = [
+          { type: "once", at: "2040-01-31T03:00", random_delay: "30min" },
+          { type: "daily", at: "03:00", every_days: 2, repeat_every: "15min", repeat_for: "8h" },
+          { type: "weekly", at: "2030-01-01T04:30:15", weekdays: ["friday", "monday"], every_weeks: 3, until: "2041-01-01T00:00" },
+          { type: "monthly", at: "05:00", days: [1, 31, "last"], months: [1, 12] },
+          { type: "monthly", at: "06:00Z", weekdays: ["sunday"], weeks: [2, "last"], enabled: false },
+          { type: "startup", delay: "90s" },
+          { type: "logon" },
+          { type: "logon", user: ".\\cwtask", repeat_every: "1h" },
+          { type: "event", log: "System", query: "*[System[Provider[@Name='User32'] and (EventID=1074) and (Level>0)]]" }
+        ]
+      }
+    }
+
+  }
 }
