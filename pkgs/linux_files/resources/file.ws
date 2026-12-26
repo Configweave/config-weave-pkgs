@@ -74,17 +74,17 @@ fn download_opts(size: int, sha: string, retries: int) -> Value {
 // is only ever a finished, verified download, and no other user can read it
 // before it has its mode. An interrupted run leaves at most that directory,
 // which the next attempt deletes before it starts.
-fn download(url: string, p: string, a: common::Attrs, opts: Value) -> Result[unit, string] {
+fn download(url: string, p: string, params: Value, opts: Value) -> Result[unit, string] {
     let dir = common::tmp_sibling(p)
     common::private_dir(dir)?
-    let done = fetch(url, path::join(dir, "download"), p, a, opts)
+    let done = fetch(url, path::join(dir, "download"), p, params, opts)
     fs::delete_dir(dir).unwrap_or(())
     done
 }
 
-fn fetch(url: string, tmp: string, p: string, a: common::Attrs, opts: Value) -> Result[unit, string] {
+fn fetch(url: string, tmp: string, p: string, params: Value, opts: Value) -> Result[unit, string] {
     http::download(url, tmp, opts)?
-    common::install_tmp(tmp, p, a)
+    common::install_tmp(tmp, p, common::attrs(params)?)
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
@@ -132,7 +132,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         // keeps a metadata-only fix (mode/owner) from re-downloading.
         if !fs::is_file(p) || !passes(p, size, want)? {
             log::info("fetching " + url + " -> " + p)
-            download(url, p, a, download_opts(size, want, retries))?
+            download(url, p, params, download_opts(size, want, retries))?
         } else {
             common::apply_attrs(p, a)?
         }
