@@ -108,7 +108,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     already(m, key(), "no group to remove", gone("cwvg"))?
 
     // --- data is refused, and always while mounted --------------------------------
-    sh(m, "printf 'label: gpt\\nsize=1GiB\\nsize=1GiB\\n' | sfdisk -q " + d1 + " && udevadm settle && mkfs.ext4 -q " + p1 + " && mkdir -p /mnt/cw && mount " + p1 + " /mnt/cw")?
+    sh(m, "printf 'label: gpt\\nsize=1GiB, name=cw-pv1\\nsize=1GiB\\n' | sfdisk -q " + d1 + " && udevadm settle && mkfs.ext4 -q " + p1 + " && mkdir -p /mnt/cw && mount " + p1 + " /mnt/cw")?
     refused(m, key(), "a disk with partitions", group("cwvg", [d1], true), "disk with partitions")?
     refused(m, key(), "a mounted device", group("cwvg", [p1], true), "mounted at /mnt/cw")?
     sh(m, "umount /mnt/cw")?
@@ -118,9 +118,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     // --- create, add a device, keep one that is not listed ------------------------
     converge(m, key(), "create", group("cwvg", [p1], true))?
     expect_devices(m, "cwvg", [p1])?
-    sh(m, "ln -s " + p1 + " /dev/cw-link")?
-    already(m, key(), "the same device by two names", group("cwvg", ["/dev/cw-link", p1], false))?
-    sh(m, "rm /dev/cw-link")?
+    already(m, key(), "the same device by two names", group("cwvg", ["/dev/disk/by-partlabel/cw-pv1", p1], false))?
     converge(m, key(), "add two devices", group("cwvg", [p1, p2, d2], false))?
     expect_devices(m, "cwvg", [p1, p2, d2])?
     already(m, key(), "a device that is not listed stays", group("cwvg", [p1], false))?
