@@ -185,6 +185,27 @@ fn mounted_at(name: string) -> Result[string, string] {
     Ok("")
 }
 
+// The active LVM volume group that a device is a physical volume of, or "".
+// The kernel lists only the volumes that have blocks on the device itself as
+// its holders, so a device whose blocks are all free has none.
+fn active_group(name: string) -> Result[string, string] {
+    let active: List[string] = []
+    for d in fs::list_dir("/sys/class/block")? {
+        if !d.starts_with("dm-") || !fs::exists(sysdir(d) + "/dm/uuid") { continue }
+        // "LVM-", the 32 characters of the group and those of the volume
+        let id = fs::read(sysdir(d) + "/dm/uuid")?.trim()
+        if id.starts_with("LVM-") && id.len() >= 36 { active.push(id.slice(4, 36)) }
+    }
+    if active.len() == 0 || !sh("command -v pvs")?.success { return Ok("") }
+    for l in output("pvs", "pvs --noheadings --separator '|' -o pv_name,vg_name,vg_uuid")?.split("\n") {
+        let f = l.trim().split("|")
+        let p = f.get(0).unwrap_or("")
+        if !p.starts_with("/dev/") || !active.contains(f.get(2).unwrap_or("").replace("-", "")) { continue }
+        if kernel_name(p)? == name { return Ok(f.get(1).unwrap_or("")) }
+    }
+    Ok("")
+}
+
 // Why a device must not be written to, or "". A disk is in use when one of
 // its partitions is.
 fn in_use(name: string) -> Result[string, string] {
@@ -193,6 +214,8 @@ fn in_use(name: string) -> Result[string, string] {
     for s in active_swaps()? {
         if s.starts_with("/dev/") && kernel_name(s)? == name { return Ok(node(name) + " is active swap") }
     }
+    let group = active_group(name)?
+    if group != "" { return Ok(node(name) + " is a physical volume of the active volume group " + group) }
     let holders = sysdir(name) + "/holders"
     if fs::is_dir(holders) {
         let h = fs::list_dir(holders)?
