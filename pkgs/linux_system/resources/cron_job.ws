@@ -4,9 +4,16 @@ use path
 use common
 use shell
 
-// Prefer a standalone daemon over a BusyBox applet. A cron.d directory
-// can be installed by other packages even when no daemon is installed.
+// Prefer a cron.d reader over a BusyBox applet. Other packages can
+// create the directory even when no reader is installed.
 fn cron_backend() -> Result[string, string] {
+    for lib in ["/usr/lib", "/lib"] {
+        let generator = lib + "/systemd/system-generators/systemd-crontab-generator"
+        if fs::is_file(generator) {
+            let executable = shell::bash("test -x " + generator, Value::Null)?
+            if executable.success { return Ok("cron.d") }
+        }
+    }
     let backend = "missing"
     for daemon in ["cron", "crond"] {
         let found = shell::bash("PATH=$PATH:/usr/sbin:/sbin; command -v " + daemon, Value::Null)?
@@ -149,7 +156,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         return Ok(ApplyResult::Success)
     }
     validate_entry(params)?
-    if backend == "missing" { return Err("cron_job requires cron or crond to be installed") }
+    if backend == "missing" { return Err("cron_job requires cron, crond or systemd-cron to be installed") }
     fs::mkdir(path::parent(p))?
     common::write_atomic(p, desired(params, name, false) + "\n")?
     Ok(ApplyResult::Success)

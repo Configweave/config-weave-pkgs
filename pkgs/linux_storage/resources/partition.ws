@@ -323,8 +323,9 @@ fn delete(p: Plan, number: int) -> Result[unit, string] {
     tell_kernel(p, number, false)
 }
 
+// The "--" is there for an old name that starts with a hyphen.
 fn set_name(disk: string, number: int, name: string) -> Result[unit, string] {
-    sfdisk("setting the partition name", "--part-label " + common::q(common::node(disk)) + " " + str(number) + " " + common::q(name), "")
+    sfdisk("setting the partition name", "--part-label -- " + common::q(common::node(disk)) + " " + str(number) + " " + common::q(name), "")
 }
 
 // `kind` and `name` are what the partition gets when the step sets none: ""

@@ -150,9 +150,24 @@ fn kernel_parts(disk: string) -> Result[List[KernelPart], string] {
     Ok(out)
 }
 
+// Every device of the mounted btrfs that this device belongs to, or only the
+// device itself.
+fn btrfs_devices(name: string) -> Result[List[string], string] {
+    let top = "/sys/fs/btrfs"
+    if fs::is_dir(top) {
+        for id in fs::list_dir(top)? {
+            let dir = top + "/" + id + "/devices"
+            if fs::lexists(dir + "/" + name) { return fs::list_dir(dir) }
+        }
+    }
+    Ok([name])
+}
+
 // Where a device is mounted, or "". A file system such as btrfs reports a
-// device number of its own (major 0), so there the source is compared.
+// device number of its own (major 0), so there the source is compared, which
+// is only one device of a btrfs that has more.
 fn mounted_at(name: string) -> Result[string, string] {
+    let devices = btrfs_devices(name)?
     let dev = fs::read(sysdir(name) + "/dev")?.trim()
     for l in fs::read("/proc/self/mountinfo")?.split("\n") {
         let f = l.split(" ")
@@ -163,9 +178,30 @@ fn mounted_at(name: string) -> Result[string, string] {
             let tail = l.split(" - ").get(1).unwrap_or("").split(" ")
             let src = decode(tail.get(1).unwrap_or(""))
             if src.starts_with("/dev/") {
-                if let Ok(n) = kernel_name(src) { if n == name { return Ok(at) } }
+                if let Ok(n) = kernel_name(src) { if devices.contains(n) { return Ok(at) } }
             }
         }
+    }
+    Ok("")
+}
+
+// The active LVM volume group that a device is a physical volume of, or "".
+// The kernel lists only the volumes that have blocks on the device itself as
+// its holders, so a device whose blocks are all free has none.
+fn active_group(name: string) -> Result[string, string] {
+    let active: List[string] = []
+    for d in fs::list_dir("/sys/class/block")? {
+        if !d.starts_with("dm-") || !fs::exists(sysdir(d) + "/dm/uuid") { continue }
+        // "LVM-", the 32 characters of the group and those of the volume
+        let id = fs::read(sysdir(d) + "/dm/uuid")?.trim()
+        if id.starts_with("LVM-") && id.len() >= 36 { active.push(id.slice(4, 36)) }
+    }
+    if active.len() == 0 || !sh("command -v pvs")?.success { return Ok("") }
+    for l in output("pvs", "pvs --noheadings --separator '|' -o pv_name,vg_name,vg_uuid")?.split("\n") {
+        let f = l.trim().split("|")
+        let p = f.get(0).unwrap_or("")
+        if !p.starts_with("/dev/") || !active.contains(f.get(2).unwrap_or("").replace("-", "")) { continue }
+        if kernel_name(p)? == name { return Ok(f.get(1).unwrap_or("")) }
     }
     Ok("")
 }
@@ -178,6 +214,8 @@ fn in_use(name: string) -> Result[string, string] {
     for s in active_swaps()? {
         if s.starts_with("/dev/") && kernel_name(s)? == name { return Ok(node(name) + " is active swap") }
     }
+    let group = active_group(name)?
+    if group != "" { return Ok(node(name) + " is a physical volume of the active volume group " + group) }
     let holders = sysdir(name) + "/holders"
     if fs::is_dir(holders) {
         let h = fs::list_dir(holders)?
@@ -201,6 +239,14 @@ fn signatures(name: string) -> Result[List[string], string] {
         if t != "" && !out.contains(t) { out.push(t) }
     }
     Ok(out)
+}
+
+// One value that blkid reads from the device itself, not from its cache.
+// "" when it has none, or when it finds more than one file system.
+fn probe(name: string, tag: string) -> Result[string, string] {
+    let out = sh("blkid -p -o value -s " + tag + " -- " + q(node(name)))?
+    if !out.success && out.code != 2 && out.code != 8 { return Err(cmd_err("blkid " + node(name), out)) }
+    Ok(out.stdout.trim())
 }
 
 // wipefs opens the device exclusively, so the kernel refuses here when

@@ -50,7 +50,7 @@ package "windows_environment" {
   }
 
   resource "path_entry" {
-    description = "Ensure one directory is an entry of PATH, or is not. A new entry goes to the end, and an entry that is already there stays in its place. The other entries keep their text and their order. Entries are equal in any case, with / or \\, with or without quotes and trailing backslashes; %NAME% references are compared as written, not expanded"
+    description = "Ensure one directory is an entry of PATH, or is not. Both modes reject a path made up of slashes or backslashes alone. A new entry goes at the end. If PATH ends in ';', the new entry goes directly after it, filling the final empty entry. Other entries keep their text and order. Matching ignores case, leading and trailing spaces, quotes and trailing backslashes, and treats / and \\ alike. %NAME% references are compared as written, not expanded"
     script = "resources/path_entry.ws"
     // Every step reads and rewrites the same value.
     concurrency = "exclusive"
@@ -274,6 +274,20 @@ package "windows_environment" {
       description = "Add an entry for the account config-weave runs as"
       resource = "path_entry"
       properties { path = "C:\\CwOwn" scope = :user }
+    }
+
+    step "slashes_absent_refused" {
+      description = "Removing a backslash must fail and leave the empty user PATH entry intact"
+      resource = "path_entry"
+      expect = "error"
+      properties { path = "\\" ensure = :absent scope = :user user = "S-1-5-20" }
+    }
+
+    step "slashes_present_refused" {
+      description = "A UNC prefix alone is not a directory"
+      resource = "path_entry"
+      expect = "error"
+      properties { path = "\\\\" ensure = :present }
     }
 
     step "relative_refused" {

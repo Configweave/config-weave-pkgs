@@ -101,7 +101,8 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
   other unit type, with masking, and `unit_file` for the file alone).
 - `linux_accounts`: users, groups and per-user sudo rules.
 - `linux_ssh`: authorized keys, known hosts and ssh/sshd config drop-ins.
-- `linux_certs`: trusted CA certificates in the system trust store.
+- `linux_certs`: trusted CA certificates in the system trust store, and
+  private keys, certificate requests and certificates.
 - `git`: global and system git config — typed resources per section
   (`user`, `core`, `commit`, `push`, `pull`, `fetch`, `merge`, `diff`,
   `rebase`, `init`, `status`, `log`, `color`), plus `alias`,
@@ -115,7 +116,8 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
 - `linux_system`: sysctl, hostname, timezone, locales, cron and fstab.
 - `linux_network`: hosts entries, firewalld/ufw rules and nftables
   tables/chains/rules, saved over a reboot.
-- `linux_storage`: partitions, file systems and swap files on data disks.
+- `linux_storage`: partitions, LVM volume groups and logical volumes, file
+  systems and swap files on data disks.
 - `linux_kde`: KDE Plasma KConfig entries.
 - `linux_python`: Python distributions installed with pip, in an existing
   virtual environment or through a chosen pip.
@@ -243,12 +245,19 @@ Core system settings. 6 resources:
   that exists (Debian, Ubuntu, Arch), and uses `localedef` elsewhere (RHEL,
   Fedora: needs `glibc-locale-source` or a `glibc-langpack-*`). With
   neither, it errors. `:absent` comments the line out.
-- `cron_job` needs `cron` or `crond` when applying `:present`. Without either,
+- `cron_job` needs `cron`, `crond` or `systemd-cron` when applying `:present`.
+  It detects `systemd-cron` by its executable `systemd-crontab-generator`.
+  Without any of these,
   check reports `not_configured` for a valid job so an earlier step can
   install cron. Apply fails if cron is still missing. Removal with `:absent`
-  still deletes a stale `/etc/cron.d/<name>` file. Start the daemon
-  separately. Names must match `[A-Za-z0-9_-]+`. Standalone cron uses one
-  `/etc/cron.d/<name>` file per job. Escape a literal `%` as `\%` there.
+  still deletes a stale `/etc/cron.d/<name>` file. Start the scheduler
+  separately. Names must match `[A-Za-z0-9_-]+`. Debian cron, Cronie
+  (`crond`) and systemd-cron use one `/etc/cron.d/<name>` file per job
+  with a user field. With Debian cron, Cronie or systemd-cron 2.4.0 or later,
+  escape a literal `%` as `\%`. Older systemd-cron versions, including the
+  one on Debian 12, pass the command unchanged to the shell. Other standalone
+  `cron` or `crond` programs must accept this format. dcron and fcron
+  are unsupported.
   With only BusyBox cron (as on Alpine), the resource uses `crontab` to
   manage the line after `# config-weave: <name>` in the selected user's
   table. BusyBox passes the command unchanged to the shell. Use the same
@@ -459,7 +468,7 @@ letters and digits only, and line breaks in any value are rejected.
 ### `linux_certs`
 
 The system trust store of Debian, Ubuntu, RHEL, Fedora, SUSE, Arch and
-Alpine. 1 resource:
+Alpine, and keys and certificates made on the host. 4 resources:
 
 - `ca_certificate` — one CA certificate, given as PEM in `content`, that the
   system trusts, with `ensure`. It writes `<name>.crt` to the distribution's
@@ -468,11 +477,33 @@ Alpine. 1 resource:
   certificate in the generated bundle. A new `content` under the same `name`
   replaces the old certificate, which is then no longer trusted. `:absent`
   removes `<name>.crt`; a copy that the distribution ships stays trusted.
+  When the file is gone already but the directory changed after the bundle was
+  generated, `:absent` updates the store too, because the certificate can still
+  be trusted. With `content` it does so only when the bundle has that
+  certificate.
   `content` holds exactly one certificate, and a damaged one is an error.
   When the tool fails or leaves the certificate out, the old file is put back
   and the step fails.
+- `private_key` — an unencrypted RSA, ECDSA or Ed25519 key, mode 0600 unless
+  `mode` says otherwise, with `ensure`. A new key has its owner, group and mode
+  before it gets its name. A key of another type or size is an error, unless
+  `allow_replace = true` lets a new key take its place.
+- `csr` — a certificate request for a key, with subject, `dns_names`,
+  `ip_addresses`, usages and `ca`, with `ensure`. A changed key or parameter
+  makes a new request.
+- `certificate` — a certificate for a request, self-signed (`private_key`) or
+  signed by a CA whose key is on the host (`ca_certificate` and
+  `ca_private_key`), with `ensure`. It is replaced when it expires within
+  `renew_before` (30 days by default), when the request or the issuer changes,
+  or when its signature does not verify.
 
-The `ca-certificates` package must be installed, for example by a package
+The last three run `openssl` (1.1.1 or later), which must be installed. They
+take no passphrase, so every key they read must be unencrypted. A CA signs
+every name that a request asks for: keep the request file writable by trusted
+users only. A request for a CA certificate can only be self-signed. A service
+must be reloaded to use a new certificate.
+
+For `ca_certificate`, the `ca-certificates` package must be installed, for example by a package
 step that the `ca_certificate` step `requires`. Debian and Alpine do not
 check that the certificate is a CA certificate; the other distributions
 leave out one that is not, which is an error. A program that is already
@@ -562,28 +593,44 @@ step "data-mount" {
   changed in place, also while mounted (not on vfat, and on xfs not to a
   label with a space). `mkfs_options` count only when the device is
   formatted. `:absent` wipes every signature.
+- `lvm_volume_group` — the group `name` with `devices` (partitions or whole
+  disks) as physical volumes. A listed device that is not in the group is
+  added, and a physical volume whose device got larger grows with it. One that
+  is not listed stays: nothing is ever taken out of a group. `:absent` leaves
+  the devices blank and is refused while the group holds logical volumes.
+- `lvm_logical_volume` — the volume `name` in `volume_group`, active at
+  `/dev/<volume_group>/<name>`. `size` is rounded up to whole extents; without
+  one a new volume takes all free space. A larger `size` grows the volume and
+  its ext2, ext3, ext4, xfs or btrfs file system, mounted or not
+  (`grow_filesystem = false` leaves the file system alone). A smaller one is
+  refused unless `allow_shrink = true`: then the file system gets smaller
+  first (ext only while not mounted, xfs never), and the step fails when its
+  data does not fit. `:absent` needs `allow_reformat = true`, and is refused
+  while the volume is in use or has snapshots.
 - `swap_file` — a file of `size` at `path`, owned by root with mode 0600 and
-  active. Another `size` turns it off and makes it again. It writes no fstab
-  entry: add `linux_system.fstab_mount` with `spec` = the path,
-  `mountpoint = "none"` and `fstype = "swap"`.
+  active. Another `size` makes it again, and a write that fails leaves the old
+  swap active: the new file is written first, and without room for both the
+  old one is resized. It writes no fstab entry: add `linux_system.fstab_mount`
+  with `spec` = the path, `mountpoint = "none"` and `fstype = "swap"`.
 
 The safety rules are fixed. A disk, partition or file that holds data is
 refused, by `check` too, unless the step sets `allow_reformat = true`; that
 covers every change above that destroys data, and `ensure = :absent` (a swap
-file is not data). A new partition table on a disk that holds partitions with
-other numbers also needs `allow_clear_other_partitions = true`, and the error
-names them. A device that is mounted, active swap, or held by LVM, RAID or
+file and a volume group without logical volumes are not data). A new partition
+table on a disk that holds partitions with other numbers also needs
+`allow_clear_other_partitions = true`, and the error names them. A device that is mounted, active swap, or held by LVM, RAID or
 dm-crypt is refused whatever the step allows, so the system disk cannot be
-cleared.
+cleared. That covers each device of a mounted btrfs and each physical volume
+of a volume group with an active logical volume.
 
 "Holds data" means a signature that `wipefs` finds. Data without one, such as
 plain dm-crypt, looks blank. Name disks by `/dev/disk/by-id`, because
 `/dev/sdb` can be another disk after a reboot.
 
 The tools are util-linux (`sfdisk`, `partx`, `wipefs`, `blkid`; on Debian and
-Ubuntu `sfdisk` is in the package `fdisk`) and, per file system, `e2fsprogs`,
-`xfsprogs`, `btrfs-progs` or `dosfstools`. A missing one is an error before
-anything is changed.
+Ubuntu `sfdisk` is in the package `fdisk`), `lvm2` for the two LVM resources
+and, per file system, `e2fsprogs`, `xfsprogs`, `btrfs-progs` or `dosfstools`.
+A missing one is an error before anything is changed.
 
 ### `linux_kde`
 
@@ -1016,10 +1063,12 @@ Environment variables, for the machine or for one user:
   (`kind = :auto`) a value with a `%NAME%` reference is stored as
   `REG_EXPAND_SZ` and any other as `REG_SZ`. PATH is refused, because one
   step would replace the entries of everything else.
-- `path_entry`: one directory in PATH, or `ensure = :absent`. A new entry
-  goes to the end, and one that is already there stays in its place. The
-  other entries keep their text and their order. Entries are equal in any
-  case, with `/` or `\`, with or without quotes and trailing backslashes.
+- `path_entry`: one directory in PATH, or `ensure = :absent`. Both modes
+  reject a path made up of slashes or backslashes alone. A new entry goes
+  at the end. If PATH ends in `;`, the new entry goes directly after it,
+  filling the final empty entry. Other entries keep their text and order.
+  Matching ignores case, leading and trailing spaces, quotes and trailing
+  backslashes, and treats `/` and `\` alike.
   `%NAME%` references are compared as written, not expanded.
 
 `scope = :machine` is the default. `scope = :user` is the account
@@ -1745,6 +1794,17 @@ resource that creates something takes `ensure = :absent`.
   and compatibility level.
 - `database_user`: login mapping (repairs orphaned users), default schema and
   roles.
+- `server_role`, `database_role`: a user-defined role with its owner and
+  members. Members that are not listed stay. `ensure = :absent` takes the
+  members out and drops the role.
+- `permission`: `GRANT`, `GRANT ... WITH GRANT OPTION` or `DENY` for a login,
+  user or role on the server, a database, a schema or an object, chosen with
+  `scope`. It compares the entry on that securable itself, not rights from a
+  role or a wider scope. `ensure = :absent` revokes a grant and a deny alike,
+  whoever made them. A grant option that the principal used is taken away only
+  with `cascade = true`, because SQL Server revokes what it granted too.
+  Permissions on single columns are not compared, but SQL Server drops them
+  when the same permission is granted on the whole table.
 - `database_cdc`, `cdc_table`: Change Data Capture at the database and table
   level.
 - `tcp`: the TCP/IP protocol and static port (registry on Windows,
@@ -1818,8 +1878,8 @@ are not compared on an existing instance. With `config_file` no engine
 sub-feature is compared. Database Mail cannot read back an
 SMTP password, so bump `password_revision` to push a new one.
 
-Tests: seven container tests (`config_converges`, `reconcile`, `replication`,
-`replication_absent`, `availability_group`, `server_certificate`,
+Tests: eight container tests (`config_converges`, `reconcile`, `permissions`,
+`replication`, `replication_absent`, `availability_group`, `server_certificate`,
 `server_certificate_go_sqlcmd`) run against the official 2022 image, and two
 (`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
 and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing

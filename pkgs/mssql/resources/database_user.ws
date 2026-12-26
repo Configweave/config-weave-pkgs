@@ -8,10 +8,6 @@ fn role_member_predicate(role: string, user: string) -> string {
         "JOIN sys.database_principals m ON m.principal_id = rm.member_principal_id AND m.name = " + common::tsql_lit(user) + ")"
 }
 
-fn db_exists(params: Value, db: string) -> Result[bool, string] {
-    Ok(common::run_scalar(params, "SELECT CASE WHEN DB_ID(" + common::tsql_lit(db) + ") IS NULL THEN '0' ELSE '1' END;")? == "1")
-}
-
 fn user_exists(params: Value, db: string, name: string) -> Result[bool, string] {
     let r = common::run_scalar(params, "USE " + common::tsql_id(db) + "; SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.database_principals WHERE name = " +
         common::tsql_lit(name) + ") THEN '1' ELSE '0' END;")?
@@ -24,7 +20,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     let present = common::want_present(params)?
     // The database may not exist yet during a check-only run (its creation is a
     // separate, earlier step); report not-configured rather than erroring.
-    if !db_exists(params, db)? {
+    if !common::db_exists(params, db)? {
         if present { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
@@ -54,7 +50,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let uid = common::tsql_id(name)
     let use_db = "USE " + common::tsql_id(db) + "; "
     if !common::want_present(params)? {
-        if !db_exists(params, db)? { return Ok(ApplyResult::Success) }
+        if !common::db_exists(params, db)? { return Ok(ApplyResult::Success) }
         // DROP USER fails while the user owns a schema; that error surfaces as is.
         common::run_exec(params, use_db + "IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name = " + common::tsql_lit(name) + ") " +
             "DROP USER " + uid + ";")?

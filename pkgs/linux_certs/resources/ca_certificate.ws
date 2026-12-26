@@ -144,6 +144,29 @@ fn file_current(p: string, text: string) -> bool {
     if let Ok(have) = fs::read(p) { have == text } else { false }
 }
 
+// Whether something in the directory for local certificates was added or
+// deleted after the bundle was generated. A deleted file leaves no other
+// trace: it is why a certificate can be trusted with no file of its own.
+// busybox compares whole seconds, so a change in the second of the update
+// itself is not seen there.
+fn behind(store: Store) -> Result[bool, string] {
+    Ok(shell::bash("[ " + common::q(store.anchors) + " -nt " + common::q(store.bundle) + " ]", Value::Null)?.success)
+}
+
+// Whether the removal of a certificate whose file is gone still has to reach
+// the bundle. With the certificate known, a bundle without it needs nothing.
+// A bundle that is up to date and still has it took it from elsewhere, such
+// as the distribution's own list, and that copy stays.
+fn removal_pending(store: Store, body: string) -> Result[bool, string] {
+    if !fs::is_file(store.bundle) || !behind(store)? { return Ok(false) }
+    if body == "" { return Ok(true) }
+    in_bundle(store, body)
+}
+
+// The certificate that :absent was told about, or "": content is optional
+// there, and a damaged one was never an error.
+fn removed_body(params: Value) -> string { cert_body(params).unwrap_or("") }
+
 fn update(store: Store) -> Result[unit, string] {
     if let Some(tool) = tool_path(store.tool) {
         let out = shell::bash("umask 022; PATH=\"$PATH:/usr/sbin:/usr/bin:/sbin:/bin\" " + tool + store.args, Value::Null)?
@@ -165,7 +188,16 @@ fn write(p: string, data: List[int]) -> Result[unit, string] {
 // succeeds.
 fn refresh(store: Store, body: string) -> Result[unit, string] {
     update(store)?
-    if body != "" && !in_bundle(store, body)? {
+    if body == "" {
+        // A tool that found nothing to change can leave the old bundle in
+        // place, which is now up to date all the same.
+        if fs::is_file(store.bundle) && behind(store)? {
+            let out = shell::bash("touch -- " + common::q(store.bundle), Value::Null)?
+            if !out.success { return Err(common::cmd_err("touch " + store.bundle, out)) }
+        }
+        return Ok(())
+    }
+    if !in_bundle(store, body)? {
         return Err(store.tool + " did not put the certificate into " + store.bundle + "; is it a CA certificate (basic constraints CA:TRUE)?")
     }
     Ok(())
@@ -178,7 +210,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     if let Some(store) = find_store() {
         let p = cert_path(store, name)
         if !present {
-            if fs::lexists(p) { return Ok(CheckResult::NotConfigured) }
+            if fs::lexists(p) || removal_pending(store, removed_body(params))? { return Ok(CheckResult::NotConfigured) }
             return Ok(CheckResult::AlreadyConfigured)
         }
         if !file_current(p, pem(body)) || !in_bundle(store, body)? { return Ok(CheckResult::NotConfigured) }
@@ -194,7 +226,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let body = if present { cert_body(params)? } else { "" }
     if let Some(store) = find_store() {
         let p = cert_path(store, name)
-        if !present && !fs::lexists(p) { return Ok(ApplyResult::Success) }
+        if !present && !fs::lexists(p) && !removal_pending(store, removed_body(params))? { return Ok(ApplyResult::Success) }
         let had = fs::is_file(p)
         let old: List[int] = if had { fs::read_bytes(p)? } else { [] }
         if present {
@@ -203,7 +235,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
             write(p, encoding::utf8(pem(body)))?
         } else {
             log::info("removing " + p)
-            fs::delete(p)?
+            if fs::lexists(p) { fs::delete(p)? }
         }
         if let Err(e) = refresh(store, body) {
             // Back to the old file, so that the next check does not take a
