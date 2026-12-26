@@ -147,11 +147,13 @@ fn coll_filter(spec: CollectionSpec) -> string {
 fn probe(params: Value, spec: CollectionSpec) -> Result[string, string] {
     let get_coll = if spec.collection == "" { "$s.GetCollection()" } else { "$s.GetCollection(" + common::ps_q(spec.collection) + ")" }
     let tests: List[string] = []
+    let at: List[List[string]] = []
     let keys = ""
     for r in key_rows(params, spec) {
         let a = r.get(0).unwrap_or("")
         let v = r.get(2).unwrap_or("")
         common::xp(v)?
+        at.push([a, v])
         tests.push("[string]$_.GetAttributeValue(" + common::ps_q(a) + ") -eq " + common::ps_q(v))
         keys = keys + "$o[" + common::ps_q("__key_" + a) + "]=[string]$m[-1].GetAttributeValue(" + common::ps_q(a) + "); "
     }
@@ -171,8 +173,7 @@ fn probe(params: Value, spec: CollectionSpec) -> Result[string, string] {
     // No top-level `return`: PowerShell -Command treats one as a script-level
     // exit and the caller sees a failure with nothing on stderr.
     common::ps_out(
-        "$s = CwRead {{ Get-WebConfiguration" + spec.scope + " -Filter " +
-        common::ps_q(spec.section) + " }}; " +
+        "$s = " + common::read(params, spec.scope, spec.section, coll_filter(spec), at) + "; " +
         "if ($null -eq $s) {{ 'ABSENT' }} else {{ " +
         "$m = @(" + get_coll + " | Where-Object {{ " + tests.join(" -and ") + " }}); " +
         "if ($m.Count -eq 0) {{ 'ABSENT' }} else {{ " +

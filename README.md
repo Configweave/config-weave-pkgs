@@ -934,7 +934,9 @@ Behaviour worth knowing before writing a playbook:
   rewrite or tracing rule, or any other collection entry fails with the
   message of IIS, also with `ensure = :absent`. A site or directory that does
   not exist, or a section whose module is not installed, does count as
-  absent.
+  absent. So does an element of a site whose physical directory does not
+  exist, unless `applicationHost.config` holds it for that site: IIS cannot
+  remove it there until the directory is back, so that is an error.
 - **Secrets stay off the command line.** Passwords (app pool,
   anonymous authentication, virtual directory, PFX import, central
   certificate store) reach PowerShell through the environment and are
