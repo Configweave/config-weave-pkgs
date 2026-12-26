@@ -1,6 +1,5 @@
 use value
 use registry
-use env
 use common
 
 // Reporting Services plumbing: the report server's WMI provider and the
@@ -103,12 +102,6 @@ fn urls_for(st: Value, app: string) -> List[string] {
         }
     }
     out
-}
-
-// Whether `server` (host[\instance][,port]) names this machine.
-fn is_local_server(server: string) -> bool {
-    let host = server.split("\\").get(0).unwrap_or("").split(",").get(0).unwrap_or("").trim().to_lower()
-    host == "" || host == "localhost" || host == "." || host == "(local)" || host == "127.0.0.1" || host == env::hostname().to_lower()
 }
 
 // Runs `body` against the instance's configuration object; `env` carries the

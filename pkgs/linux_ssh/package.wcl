@@ -24,7 +24,7 @@ package "linux_ssh" {
     script = "resources/known_host.ws"
     // read-modify-write on a shared known_hosts file
     concurrency = "exclusive"
-    param "name" { description = "Host name whose entries this step owns. When :present, a plain entry for this host with the same marker and key type but another key is replaced (key rotation); other key types are kept. When :absent without `key`, every plain entry naming this host is removed" type = "string" default = "" }
+    param "name" { description = "Host whose entries this step manages. A bare `host` uses the first matching token in the host list of `key`, so a key for `[host]:2222` rotates only that port. An explicit `[host]:2222` always matches that exact token. When :present, a matching entry with the same marker and key type is replaced on rotation. Other key types are kept. When :absent without `key`, a bare name removes only entries listing the bare host (port 22). Specify `[host]:2222` to remove entries on port 2222" type = "string" default = "" }
     param "key" { description = "Full known_hosts line: [@cert-authority|@revoked] hosts type base64 [comment]. Required when :present; when :absent, the entry with this host list and key is removed" type = "string" default = "" }
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -185,11 +185,25 @@ package "linux_ssh" {
 
   // No step sets `home` for root: the default must come from root's passwd
   // entry, since the guest agent runs with HOME=/.
+  test "known_host_port_rotation" {
+    description = "A bare name rotates the key on the port in the host list"
+    image = "debian:12"
+    group = "ssh"
+    setup = "printf '[cw-port.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldPortKey\\n' > /tmp/cw-port-hosts"
+    verify = "tests/known_host_port_rotation.ws"
+
+    step "rotate_port" {
+      description = "Replace the old key even when the matching host follows an alias"
+      resource = "known_host"
+      properties { path = "/tmp/cw-port-hosts" name = "cw-port.example" key = "[alias.example]:2222,[cw-port.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewPortKey" }
+    }
+  }
+
   test "known_host_converges" {
     description = "known_host adds, rotates and removes entries, in the right home and with the home owner's ownership"
     image = "debian:12"
     group = "ssh"
-    setup = "(id cwkh >/dev/null 2>&1 || useradd -m -g users cwkh) && mkdir -p /root/.ssh && printf 'cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldRotatedHostKey\\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\\ncw-gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneHostKeyBlob1\\ncw-gone.example,10.0.0.9 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABGoneRsaBlob1\\ncw-bykey.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemoveByKeyBlob old comment\\n' > /root/.ssh/known_hosts && printf 'cw-secret.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey\\n' > /root/cw-secret-hosts && chmod 600 /root/cw-secret-hosts && mkdir -p /home/cwkhl/.ssh /home/cwkhd/.ssh && ln -sfn /root/cw-secret-hosts /home/cwkhl/.ssh/known_hosts && ln -sfn /root/cw-nowhere-hosts /home/cwkhd/.ssh/known_hosts && (id cwkhp >/dev/null 2>&1 || useradd -m -g users cwkhp) && (id cwkho >/dev/null 2>&1 || useradd -m -g users cwkho) && mkdir -p /root/cw-protected-kh /home/cwkho/dotssh && chmod 700 /root/cw-protected-kh && printf 'cw-prot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey\\n' > /root/cw-protected-kh/known_hosts && printf 'cw-own.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway\\ncw-stay.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays\\n' > /home/cwkho/dotssh/known_hosts && ln -sfn /root/cw-protected-kh /home/cwkhp/.ssh && ln -sfn dotssh /home/cwkho/.ssh && chown -h cwkhp:users /home/cwkhp/.ssh && chown -hR cwkho:users /home/cwkho/dotssh /home/cwkho/.ssh"
+    setup = "(id cwkh >/dev/null 2>&1 || useradd -m -g users cwkh) && mkdir -p /root/.ssh && printf 'cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldRotatedHostKey\\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\\n[cw-gone.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepPortKey\\ncw-gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneHostKeyBlob1\\ncw-gone.example,10.0.0.9 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABGoneRsaBlob1\\ncw-bykey.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemoveByKeyBlob old comment\\n' > /root/.ssh/known_hosts && printf 'cw-secret.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey\\n' > /root/cw-secret-hosts && chmod 600 /root/cw-secret-hosts && mkdir -p /home/cwkhl/.ssh /home/cwkhd/.ssh && ln -sfn /root/cw-secret-hosts /home/cwkhl/.ssh/known_hosts && ln -sfn /root/cw-nowhere-hosts /home/cwkhd/.ssh/known_hosts && (id cwkhp >/dev/null 2>&1 || useradd -m -g users cwkhp) && (id cwkho >/dev/null 2>&1 || useradd -m -g users cwkho) && mkdir -p /root/cw-protected-kh /home/cwkho/dotssh && chmod 700 /root/cw-protected-kh && printf 'cw-prot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey\\n' > /root/cw-protected-kh/known_hosts && printf 'cw-own.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway\\ncw-stay.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays\\n' > /home/cwkho/dotssh/known_hosts && ln -sfn /root/cw-protected-kh /home/cwkhp/.ssh && ln -sfn dotssh /home/cwkho/.ssh && chown -h cwkhp:users /home/cwkhp/.ssh && chown -hR cwkho:users /home/cwkho/dotssh /home/cwkho/.ssh"
     verify = "tests/known_host_verify.ws"
 
     step "default_home" {
@@ -204,8 +218,20 @@ package "linux_ssh" {
       properties { name = "cw-rot.example" key = "cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewRotatedHostKey" }
     }
 
+    step "alternate_port" {
+      description = "The same host and key type on port 2222 coexist with the rotated key on port 22"
+      resource = "known_host"
+      properties { name = "[cw-rot.example]:2222" key = "[cw-rot.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlternatePortKey" }
+    }
+
+    step "bare_alternate_port" {
+      description = "The same bare name manages port 2200 alongside ports 22 and 2222"
+      resource = "known_host"
+      properties { name = "cw-rot.example" key = "[cw-rot.example]:2200 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBarePortKey" }
+    }
+
     step "rm_name" {
-      description = "Removing by name drops every plain entry for the host"
+      description = "Removing by name drops every plain entry for the host on port 22"
       resource = "known_host"
       properties { name = "cw-gone.example" ensure = :absent }
     }

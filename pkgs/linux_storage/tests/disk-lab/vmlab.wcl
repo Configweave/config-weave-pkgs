@@ -1,0 +1,29 @@
+// vmlab lab for the linux_storage scenarios `data_disks` and `swap_files`:
+// two servers, each with two blank data disks besides its system disk. The
+// drivers tell the data disks apart by their sizes.
+
+import <vmlab.wcl>
+
+lab "cw-linux-storage" {
+
+  // Keep the guest agent the templates sealed.
+  agent_update = false
+
+  vm "ubuntu01" {
+    template = "x86_64/ubuntu-24.04"
+    cpus     = 2
+    memory   = 2GiB
+    nic { nat = true }
+    disk "data1" { size = 4GiB }
+    disk "data2" { size = 3GiB }
+  }
+
+  vm "fedora01" {
+    template = "x86_64/fedora-44"
+    cpus     = 2
+    memory   = 2GiB
+    nic { nat = true }
+    disk "data1" { size = 4GiB }
+    disk "data2" { size = 3GiB }
+  }
+}

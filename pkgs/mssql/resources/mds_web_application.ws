@@ -21,6 +21,7 @@ struct Want {
     server: string,
     url: string,
     dir: string,
+    trust: Value,
 }
 
 // The IIS role services Microsoft lists as MDS prerequisites on Windows Server.
@@ -60,7 +61,8 @@ fn want(params: Value) -> Result[Want, string] {
     let url = if url0 != "" { url0 } else { "http://" + env::hostname() + ":" + str(port) }
     let dir = mds::locate("mds_web_application", common::param_str(params, "mds_version", ""))?
     Ok(Want { site: site, port: port, pool: pool, identity: identity, password: common::param_str(params, "password", ""),
-        database: database, server: server, url: url, dir: dir })
+        database: database, server: server, url: url, dir: dir,
+        trust: params.get("trust_server_certificate").unwrap_or(Value::Null) })
 }
 
 // The site's state as IIS, web.config and the local MDS_ServiceAccounts
@@ -133,7 +135,7 @@ fn exec_ok(w: Want) -> Result[bool, string] {
         "JOIN " + db + ".sys.database_principals r ON r.principal_id = rm.role_principal_id " +
         "JOIN " + db + ".sys.database_principals u ON u.principal_id = rm.member_principal_id " +
         "WHERE r.name = N'mds_exec' AND u.sid = SUSER_SID(" + common::tsql_lit(w.identity) + ")) THEN 1 ELSE 0 END;"
-    Ok(common::run_scalar(Value::Map(#{ "server": Value::String(w.server) }), q)? == "1")
+    Ok(common::run_scalar(Value::Map(#{ "server": Value::String(w.server), "trust_server_certificate": w.trust }), q)? == "1")
 }
 
 fn revision(site: string) -> Result[string, string] {

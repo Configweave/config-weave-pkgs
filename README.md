@@ -115,6 +115,7 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
 - `linux_system`: sysctl, hostname, timezone, locales, cron and fstab.
 - `linux_network`: hosts entries, firewalld/ufw rules and nftables
   tables/chains/rules, saved over a reboot.
+- `linux_storage`: partitions, file systems and swap files on data disks.
 - `linux_kde`: KDE Plasma KConfig entries.
 - `linux_python`: Python distributions installed with pip, in an existing
   virtual environment or through a chosen pip.
@@ -417,8 +418,10 @@ Keys, known hosts and ssh/sshd configuration. 4 resources:
   600, both owned by the user. A symlink at `authorized_keys` is an error,
   never read through or replaced, and so is one at `.ssh` when `:present`.
 - `known_host` — one `known_hosts` entry, with `ensure`. `name` makes the
-  step own a host: a new key of the same type replaces the old one, and
-  `:absent` with only `name` removes every plain entry for that host. The
+  step rotate keys of the same type and marker for one host and port.
+  A bare `name` takes its port from the first matching host in `key`.
+  With `:absent` and no `key`, a bare name removes only port 22 entries.
+  Use `[host]:2222` to select port 2222 explicitly. The
   default file is in the passwd home of the user config-weave runs as, not
   `$HOME`. In a home, `.ssh` and the file belong to the home's owner. A
   symlink at the file is an error, never read through or replaced, and so is
@@ -506,6 +509,68 @@ Hosts entries and firewall rules. 7 resources:
   firewalld, ufw or Docker manages rules. The service is not started and the
   running rules are not touched. `ensure = :absent` disables the service and
   leaves the file. Needs systemd.
+
+### `linux_storage`
+
+Brings a data disk into use. Mounts and fstab entries stay with
+`linux_system.fstab_mount`:
+
+```wcl
+step "data-partition" {
+  description = "One partition on the data disk"
+  resource = "linux_storage.partition"
+  properties { disk = "/dev/disk/by-id/scsi-0DATA" number = 1 name = "data" }
+}
+
+step "data-filesystem" {
+  description = "Format it"
+  resource = "linux_storage.filesystem"
+  requires = ["data-partition"]
+  properties { device = "/dev/disk/by-partlabel/data" file_system = :xfs label = "data" }
+}
+
+step "data-mount" {
+  description = "Mount it now and at boot"
+  resource = "linux_system.fstab_mount"
+  requires = ["data-filesystem"]
+  properties { spec = "LABEL=data" mountpoint = "/srv/data" fstype = "xfs" mount = true }
+}
+```
+
+- `partition` — one partition, found by its `number` on `disk`. A blank disk
+  gets a partition table first (`partition_style`, `:gpt` or `:mbr`; on MBR
+  only primary partitions). A new partition takes the first free space that
+  holds `size`, or the largest free space without one, and never touches the
+  others, so it also works beside mounted partitions. `type` and `name` are
+  changed in place. Another `size` means making the partition again: it is
+  not grown or shrunk with its data, but it keeps its type and name when the
+  step sets none.
+- `filesystem` — `:ext4`, `:xfs`, `:btrfs` or `:vfat` on `device`. `label` is
+  changed in place, also while mounted (not on vfat, and on xfs not to a
+  label with a space). `mkfs_options` count only when the device is
+  formatted. `:absent` wipes every signature.
+- `swap_file` — a file of `size` at `path`, owned by root with mode 0600 and
+  active. Another `size` turns it off and makes it again. It writes no fstab
+  entry: add `linux_system.fstab_mount` with `spec` = the path,
+  `mountpoint = "none"` and `fstype = "swap"`.
+
+The safety rules are fixed. A disk, partition or file that holds data is
+refused, by `check` too, unless the step sets `allow_reformat = true`; that
+covers every change above that destroys data, and `ensure = :absent` (a swap
+file is not data). A new partition table on a disk that holds partitions with
+other numbers also needs `allow_clear_other_partitions = true`, and the error
+names them. A device that is mounted, active swap, or held by LVM, RAID or
+dm-crypt is refused whatever the step allows, so the system disk cannot be
+cleared.
+
+"Holds data" means a signature that `wipefs` finds. Data without one, such as
+plain dm-crypt, looks blank. Name disks by `/dev/disk/by-id`, because
+`/dev/sdb` can be another disk after a reboot.
+
+The tools are util-linux (`sfdisk`, `partx`, `wipefs`, `blkid`; on Debian and
+Ubuntu `sfdisk` is in the package `fdisk`) and, per file system, `e2fsprogs`,
+`xfsprogs`, `btrfs-progs` or `dosfstools`. A missing one is an error before
+anything is changed.
 
 ### `linux_kde`
 
@@ -858,7 +923,8 @@ Behaviour worth knowing before writing a playbook:
   certificate store) reach PowerShell through the environment and are
   masked in the log. Write-only passwords are compared where IIS hands them
   back decrypted; the central certificate store keeps a salted hash of what
-  it last wrote.
+  it last wrote, in a registry key that only SYSTEM and Administrators can
+  read, until the store is disabled.
 - **Certificates.** `binding` checks both the configured certificate hash
   and the HTTP.sys binding. `self_signed_certificate` only ever matches
   self-signed certificates (issuer equal to subject) and, when it replaces
@@ -1675,10 +1741,30 @@ authentication. `sql_password` reaches `sqlcmd` through `SQLCMDPASSWORD`, and
 batches go in on stdin, so neither appears on a command line.
 The package disables `sqlcmd` variable substitution with `-x` so SQL Server
 receives literal `$(...)` text in login passwords and Agent job commands.
-`trust_server_certificate` defaults to true for a local engine's self-signed
-certificate; set it false for a remote server with a CA-issued one. Every
-T-SQL resource needs `sqlcmd`, so run `instance` first or install the tools
-yourself.
+Every T-SQL resource needs `sqlcmd`, so run `instance` first or install the
+tools yourself.
+
+`trust_server_certificate = true` accepts the server certificate without
+validating it (`sqlcmd -C`), and `false` validates it over an encrypted
+connection (`sqlcmd -N`). When it is omitted, the certificate is trusted only
+if `server` names this machine: empty, `(local)`, `localhost`, a loopback
+address or the machine's own host name (on Windows also with its domain).
+`reporting_services_config` applies this to `database_server`.
+`mds_database` and `mds_web_application` take the param too, for the queries
+they run through `sqlcmd`.
+
+**Breaking changes in the defaults.** An explicit value in the playbook always
+wins.
+
+- `login`: `check_policy` now defaults to true (it was false), as in SQL
+  Server itself. A SQL login that omits it gets the password policy, also when
+  the login exists already, and a password that the policy refuses is an
+  error. `check_policy = false` gives the old behaviour.
+- `trust_server_certificate`: the certificate of another server is now
+  validated (it was always trusted). `trust_server_certificate = true` gives
+  the old behaviour, for example for a remote engine with a self-signed
+  certificate. An explicit `false` is now also enforced by go-sqlcmd and the
+  ODBC `sqlcmd` before version 18, which did not validate without `-N`.
 
 **Not changed in place.** These differences are reported as errors, never
 ignored:
@@ -1707,19 +1793,19 @@ are not compared on an existing instance. With `config_file` no engine
 sub-feature is compared. Database Mail cannot read back an
 SMTP password, so bump `password_revision` to push a new one.
 
-Tests: five container tests (`config_converges`, `reconcile`, `replication`,
-`replication_absent`, `availability_group`) run against the official 2022
-image, and two (`linux_restart_fails`, `linux_restart_retried`) with a
-stand-in `mssql-conf` and `systemctl`. Three Ubuntu 24.04 VM tests cover the
-Linux install, a missing `sqlcmd` and removal. `win_tools_added` covers a
-missing `sqlcmd` on Windows, and the
-`analysis_services_setting` Windows VM test edits two seeded `msmdsrv.ini`
-files and compares them byte for byte. The `win_install` vmlab scenario
-covers the Windows install, instance reconcile, TCP restart and availability
-group; `win_bi` covers Analysis Services, Reporting Services and Master Data
-Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
-`win_reconcile` covers failed restarts, added features and a missing
-`sqlcmd` on an existing engine. Two scenarios need no SQL Server media:
+Tests: seven container tests (`config_converges`, `reconcile`, `replication`,
+`replication_absent`, `availability_group`, `server_certificate`,
+`server_certificate_go_sqlcmd`) run against the official 2022 image, and two
+(`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
+and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing
+`sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows,
+and the `analysis_services_setting` Windows VM test edits two seeded
+`msmdsrv.ini` files and compares them byte for byte. The `win_install` vmlab
+scenario covers the Windows install, instance reconcile, TCP restart and
+availability group; `win_bi` covers Analysis Services, Reporting Services and
+Master Data Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
+`win_reconcile` covers failed restarts, added features and a missing `sqlcmd`
+on an existing engine. Two scenarios need no SQL Server media:
 `win_restart_retry` covers failed restarts with stand-in services, and
 `win_download_checks` what `instance` runs from a URL.
 
@@ -1798,6 +1884,11 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
   may also be a capability or file path, and `version` matches `VERSION`,
   `VERSION-RELEASE` or `EPOCH:VERSION-RELEASE` on any installed instance.
   apt treats a removed package whose conffiles remain (`rc`) as absent.
+  On apt, `:present` also accepts a name that an installed package provides
+  (`awk`, `mail-transport-agent`) when no package index offers a real package
+  of that name and `version` is empty. `:absent` looks only for a package of
+  that exact name, as `apt-get remove` does; `remove_providers = true` also
+  removes every installed package that provides it.
 - `cache_updated` refreshes when its own stamp is older than `max_age`, or
   when the manager's sources changed since (`/etc/apt/sources.list*`,
   `keyrings` and `trusted.gpg.d`; `/etc/yum.repos.d`; `/etc/zypp/repos.d`).
@@ -1820,7 +1911,8 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
   `ensure = :absent` with that key as `content`.
 - apt `hold` (`apt-mark`), dnf `hold` (versionlock: needs dnf5-plugins,
   python3-dnf-plugin-versionlock or yum-plugin-versionlock) and zypper
-  `lock` (`addlock`) match names exactly.
+  `lock` (`addlock`) match names exactly. On apt, a name with the native
+  architecture (`bash:amd64`) is the same hold as the name without it.
 - apt `debconf_selection` pre-seeds an answer, compares its type, passes
   values through the environment (safe for `:password`), and with
   `:absent` unregisters the question.

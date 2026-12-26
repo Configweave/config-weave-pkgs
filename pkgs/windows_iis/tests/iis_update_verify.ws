@@ -41,6 +41,8 @@ fn config_checks() -> Result[List[string], string] {
         "T ((Get-Content -Raw C:\\weave-iis\\pipeline\\web.config) -match 'X-Weave-Pipeline') 'the header is in /pipeline/web.config'; " +
         "$ccs = Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\IIS\\CentralCertProvider; " +
         "T ($ccs.Enabled -eq 1 -and $ccs.CertStoreLocation -eq 'C:\\weave-iis\\ccs' -and $ccs.UserName -eq 'weave-ccs') 'the central certificate store is enabled'; " +
+        "$acl = (Get-Acl HKLM:\\SOFTWARE\\ConfigWeave\\windows_iis).Sddl; " +
+        "T ($acl -match 'D:P' -and @([regex]::Matches($acl, '\\([^)]*\\)') | Where-Object {{ $_.Value -notmatch ';(SY|BA)\\)$' }}).Count -eq 0) ('only SYSTEM and Administrators can read the recorded hash: ' + $acl); " +
         "T ([string](Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter \"system.applicationHost/sites/site[@name='weave-site']\" -Name id).Value -eq '42') 'weave-site is id 42'",
         Value::Null)?
     if !out.success { return Err("config checks failed: " + out.stderr.trim()) }
