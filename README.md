@@ -1008,10 +1008,12 @@ Environment variables, for the machine or for one user:
   (`kind = :auto`) a value with a `%NAME%` reference is stored as
   `REG_EXPAND_SZ` and any other as `REG_SZ`. PATH is refused, because one
   step would replace the entries of everything else.
-- `path_entry`: one directory in PATH, or `ensure = :absent`. A new entry
-  goes to the end, and one that is already there stays in its place. The
-  other entries keep their text and their order. Entries are equal in any
-  case, with `/` or `\`, with or without quotes and trailing backslashes.
+- `path_entry`: one directory in PATH, or `ensure = :absent`. Both modes
+  reject a path made up of slashes or backslashes alone. A new entry goes
+  at the end. If PATH ends in `;`, the new entry goes directly after it,
+  filling the final empty entry. Other entries keep their text and order.
+  Matching ignores case, leading and trailing spaces, quotes and trailing
+  backslashes, and treats `/` and `\` alike.
   `%NAME%` references are compared as written, not expanded.
 
 `scope = :machine` is the default. `scope = :user` is the account
