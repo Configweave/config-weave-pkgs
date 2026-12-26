@@ -130,6 +130,68 @@ package "linux_systemd" {
     }
   }
 
+  // Links at the unit's path. A masked unit must end in our own error, which
+  // `expect` cannot tell from any other: verify reads the message.
+  test "unit_file_links_converge" {
+    description = "A masked unit is an error, and any other link is replaced by a real file without touching its target"
+    image = "debian:12"
+    setup = <<'SH'
+set -e
+E=/etc/systemd/system
+V=/usr/lib/systemd/system
+mkdir -p $E/cw-part.service.d $V
+printf 'vendor\n' > $V/cw-vendor.timer
+printf '[Unit]\nDescription=same\n' > $V/cw-same.timer
+ln -s /dev/null $E/cw-masked.timer
+ln -s ../../../dev/null $E/cw-relmask.timer
+ln -s /dev/null $E/cw-part.service.d/x.conf
+ln -s $V/cw-vendor.timer $E/cw-alias.timer
+ln -s $V/cw-nowhere.timer $E/cw-dangling.timer
+ln -s $V/cw-same.timer $E/cw-same.timer
+SH
+    verify = "tests/unit_file_links_verify.ws"
+
+    step "masked" {
+      description = "Write a unit that is masked"
+      resource = "unit_file"
+      expect = "error"
+      properties { name = "cw-masked.timer" content = "[Unit]\nDescription=x\n" }
+    }
+
+    step "masked_relative" {
+      description = "Write a unit that is masked by a relative link"
+      resource = "unit_file"
+      expect = "error"
+      properties { name = "cw-relmask.timer" content = "[Unit]\nDescription=x\n" }
+    }
+
+    step "masked_dropin" {
+      description = "Write a drop-in that is masked"
+      resource = "unit_file"
+      expect = "error"
+      properties { name = "cw-part.service.d/x.conf" content = "[Service]\nEnvironment=CW=1\n" }
+    }
+
+    step "alias" {
+      description = "Replace a link to a vendor unit"
+      resource = "unit_file"
+      properties { name = "cw-alias.timer" content = "[Unit]\nDescription=ours\n" }
+    }
+
+    step "dangling" {
+      description = "Replace a link whose target is missing"
+      resource = "unit_file"
+      properties { name = "cw-dangling.timer" content = "[Unit]\nDescription=ours\n" }
+    }
+
+    step "same" {
+      description = "A link to a file with the wanted content is left alone"
+      resource = "unit_file"
+      expect = "already_configured"
+      properties { name = "cw-same.timer" content = "[Unit]\nDescription=same\n" }
+    }
+  }
+
   // `service` needs live systemd — covered by vmlab. Seeded units run
   // `sleep`; cw-change's and cw-stale's PIDs at seeding time are kept in
   // /run so verify can tell a restart happened.
@@ -272,6 +334,82 @@ UNIT
       description = "Remove a timer unit file and reload systemd"
       resource = "unit_file"
       properties { name = "cw-old.timer" ensure = :absent daemon_reload = true }
+    }
+  }
+
+  // cw-loop and cw-loopgone crash at once and wait ten minutes for their next
+  // start, cw-starting never reports ready, and cw-stopping's ExecStop ends
+  // only once somebody else asks systemd to stop it, so each unit holds its
+  // state until its step acts.
+  test "service_states_converge" {
+    description = "Services that are starting, waiting for a restart or stopping are not taken for stopped, a masked unit is an error, and an alias link is replaced"
+    template = "x86_64/ubuntu-24.04"
+    setup = <<'SH'
+set -e
+E=/etc/systemd/system
+L=/usr/lib/systemd/system
+for u in cw-loop cw-loopgone; do
+printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/false\nRestart=always\nRestartSec=600\n' > $E/$u.service
+done
+printf '[Service]\nType=notify\nTimeoutStartSec=infinity\nExecStart=/bin/sleep 3600\n' > $E/cw-starting.service
+cat > /usr/local/bin/cw-stopping-wait <<'EOS'
+#!/bin/sh
+sleep 3
+until pgrep -f '[s]ystemctl stop .*cw-stopping' >/dev/null; do sleep 1; done
+EOS
+chmod 755 /usr/local/bin/cw-stopping-wait
+printf '[Service]\nTimeoutStopSec=infinity\nExecStart=/bin/sleep 3600\nExecStop=/usr/local/bin/cw-stopping-wait\n' > $E/cw-stopping.service
+printf '[Service]\nExecStart=/bin/sleep 3600\n' > $L/cw-real.service
+cp $L/cw-real.service /run/cw-real.seeded
+ln -s $L/cw-real.service $E/cw-alias.service
+ln -s /dev/null $E/cw-masked.service
+systemctl daemon-reload
+systemctl start cw-real cw-stopping
+systemctl start --no-block cw-loop cw-loopgone cw-starting
+systemctl stop --no-block cw-stopping
+sleep 2
+for u in cw-loop=activating cw-loopgone=activating cw-starting=activating cw-stopping=deactivating; do
+got=$(systemctl show -p ActiveState --value ${u%=*})
+[ "$got" = "${u#*=}" ] || { echo "${u%=*} is $got" >&2; exit 1; }
+done
+SH
+    verify = "tests/service_states_verify.ws"
+
+    step "stop_loop" {
+      description = "Stop a service that waits for its next restart"
+      resource = "service"
+      properties { name = "cw-loop" state = :stopped }
+    }
+
+    step "remove_loop" {
+      description = "Remove a service that waits for its next restart"
+      resource = "service"
+      properties { name = "cw-loopgone" ensure = :absent }
+    }
+
+    step "stop_starting" {
+      description = "Stop a service that has not finished starting"
+      resource = "service"
+      properties { name = "cw-starting" state = :stopped }
+    }
+
+    step "stop_stopping" {
+      description = "Wait for a service that is still stopping"
+      resource = "service"
+      properties { name = "cw-stopping" state = :stopped }
+    }
+
+    step "masked" {
+      description = "Write the unit of a masked service"
+      resource = "service"
+      expect = "error"
+      properties { name = "cw-masked" unit = "[Service]\nExecStart=/bin/sleep 3600\n" }
+    }
+
+    step "alias" {
+      description = "Replace an alias link by a unit of its own"
+      resource = "service"
+      properties { name = "cw-alias" state = :running unit = "[Service]\nExecStart=/bin/sleep 7200\n" }
     }
   }
 }
