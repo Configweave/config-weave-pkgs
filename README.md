@@ -580,16 +580,15 @@ step "data-mount" {
 - `swap_file` — a file of `size` at `path`, owned by root with mode 0600 and
   active. Another `size` makes it again, and a write that fails leaves the old
   swap active: the new file is written first, and without room for both the
-  old one is resized. It writes no fstab
-  entry: add `linux_system.fstab_mount` with `spec` = the path,
-  `mountpoint = "none"` and `fstype = "swap"`.
+  old one is resized. It writes no fstab entry: add `linux_system.fstab_mount`
+  with `spec` = the path, `mountpoint = "none"` and `fstype = "swap"`.
 
 The safety rules are fixed. A disk, partition or file that holds data is
 refused, by `check` too, unless the step sets `allow_reformat = true`; that
 covers every change above that destroys data, and `ensure = :absent` (a swap
-file and a volume group without logical volumes are not data). A new partition table on a disk that holds partitions with
-other numbers also needs `allow_clear_other_partitions = true`, and the error
-names them. A device that is mounted, active swap, or held by LVM, RAID or
+file and a volume group without logical volumes are not data). A new partition
+table on a disk that holds partitions with other numbers also needs
+`allow_clear_other_partitions = true`, and the error names them. A device that is mounted, active swap, or held by LVM, RAID or
 dm-crypt is refused whatever the step allows, so the system disk cannot be
 cleared. That covers each device of a mounted btrfs and each physical volume
 of a volume group with an active logical volume.
@@ -600,9 +599,8 @@ plain dm-crypt, looks blank. Name disks by `/dev/disk/by-id`, because
 
 The tools are util-linux (`sfdisk`, `partx`, `wipefs`, `blkid`; on Debian and
 Ubuntu `sfdisk` is in the package `fdisk`), `lvm2` for the two LVM resources
-and, per file system, `e2fsprogs`,
-`xfsprogs`, `btrfs-progs` or `dosfstools`. A missing one is an error before
-anything is changed.
+and, per file system, `e2fsprogs`, `xfsprogs`, `btrfs-progs` or `dosfstools`.
+A missing one is an error before anything is changed.
 
 ### `linux_kde`
 
