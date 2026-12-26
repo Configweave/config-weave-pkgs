@@ -6,7 +6,7 @@ package "mssql" {
   // ---------------------------------------------------------------------------
 
   resource "instance" {
-    description = "Install, reconcile or uninstall a SQL Server instance (Windows setup.exe, Linux mssql-server + mssql-conf), with sqlcmd. On Windows the instance is found under the Instance Names key of each component its features install: SQL for the engine, OLAP for Analysis Services, RS for the Reporting Services feature of SQL Server 2016 and older; a component or an engine sub-feature that is missing from an existing instance is added with a setup run for the missing features alone. On an existing instance it compares and fixes security mode, TCP, default directories, sysadmin accounts and the sa password (Windows engine), the Analysis Services collation, log/temp/backup directories and server administrators (Windows AS), and the edition and sa password (Linux). Collation, the Windows edition, the Linux major version, the AS server mode and the AS data directory are not changed in place: a difference is reported as an error. A restart that fails after a setting was written is done again by the next run, although the setting is right by then (a mark under HKLM\\SOFTWARE\\config-weave\\mssql\\restart records it until the service has restarted). T-SQL comparisons connect with integrated auth on Windows (the account config-weave runs as must be sysadmin, which the default BUILTIN\\Administrators covers) and as sa on Linux"
+    description = "Install, reconcile or uninstall a SQL Server instance (Windows setup.exe, Linux mssql-server + mssql-conf), with sqlcmd. On Windows the instance is found under the Instance Names key of each component its features install: SQL for the engine, OLAP for Analysis Services, RS for the Reporting Services feature of SQL Server 2016 and older; a component or an engine sub-feature that is missing from an existing instance is added with a setup run for the missing features alone. On an existing instance it compares and fixes security mode, TCP, default directories, sysadmin accounts and the sa password (Windows engine), the Analysis Services collation, log/temp/backup directories and server administrators (Windows AS), and the edition and sa password (Linux). Collation, the Windows edition, the Linux major version, the AS server mode and the AS data directory are not changed in place: a difference is reported as an error. A restart that fails after a setting was written is done again by the next run, although the setting is right by then (a mark under HKLM\\SOFTWARE\\config-weave\\mssql\\restart records it until the service has restarted). SQL Server Agent, and any other dependent service that ran before a restart of the engine and does not start after it, is started by the next run, or that run fails with an error that names it; one that was stopped before the restart stays stopped. T-SQL comparisons connect with integrated auth on Windows (the account config-weave runs as must be sysadmin, which the default BUILTIN\\Administrators covers) and as sa on Linux"
     script = "resources/instance.ws"
     concurrency = "global"
     param "ensure" {
@@ -20,7 +20,7 @@ package "mssql" {
     param "setup_path"            { description = "Windows only: local path or HTTP(S) URL of SQL Server setup.exe (or an extracted media root); needed to install, and for ensure = :absent (runs the uninstall). A URL is downloaded to a temp directory, checked (see setup_sha256) and deleted after the run" type = "string" default = "" }
     param "setup_sha256"          { description = "Windows only: expected SHA-256 of the file at setup_path, checked before it runs. Empty = a file from a URL must carry a valid Microsoft Authenticode signature instead, and a local file is not checked. Set it for a URL that serves a repackaged setup" type = "string" default = "" }
     param "instance"              { description = "Instance name; MSSQLSERVER is the default instance. Letters, digits, _ and $" type = "string" default = "MSSQLSERVER" }
-    param "features"              { description = "Windows /FEATURES list, e.g. SQLENGINE,REPLICATION,FULLTEXT or AS. It must name at least one instance feature: SQLENGINE (or SQL, or an engine sub-feature), AS or RS. Each of those components is detected under its own Instance Names key, and one missing from an existing instance is installed with only its own features. On an existing engine the sub-features REPLICATION, FULLTEXT, DQ, POLYBASE and ADVANCEDANALYTICS are compared with what setup recorded in the instance's ConfigurationState key, and missing ones are installed, which needs setup_path; features that are installed but not listed stay. Not compared once their component exists: the parts of SQL (name them instead), other engine codes, and shared features (IS, MDS, ...). With config_file, no sub-feature is compared. With ensure = :absent, the features to remove" type = "string" default = "SQLENGINE" }
+    param "features"              { description = "Windows /FEATURES list, e.g. SQLENGINE,REPLICATION,FULLTEXT or AS. It must name at least one instance feature: SQLENGINE (or SQL, or an engine sub-feature), AS or RS. Each of those components is detected under its own Instance Names key, and one missing from an existing instance is installed with only its own features. On an existing engine the sub-features REPLICATION, FULLTEXT, DQ, POLYBASE and ADVANCEDANALYTICS are compared with what setup recorded in the instance's ConfigurationState key, and missing ones are installed, which needs setup_path. A feature that is still not recorded after setup succeeded is an error that names it and what setup recorded, and setup does not run for it again while that record stays the same (delete the key HKLM\\SOFTWARE\\config-weave\\mssql\\unrecorded\\<instance id> to try again); features that are installed but not listed stay. Not compared once their component exists: the parts of SQL (name them instead), other engine codes, and shared features (IS, MDS, ...). With config_file, no sub-feature is compared. With ensure = :absent, the features to remove" type = "string" default = "SQLENGINE" }
     param "edition"               { description = "Edition name (Developer, Express, Evaluation, Standard, Enterprise, EnterpriseCore, Web) or a 25-character product key. Compared on an existing instance: Linux changes it with mssql-conf set-edition (stopping the service), Windows reports a difference as an error because an edition upgrade needs setup.exe and a key. A product key is not compared" type = "string" default = "Developer" }
     param "security_mode" {
       description = "Windows authentication mode. Reconciled on an existing instance by setting LoginMode and restarting the engine. Linux engines are always mixed mode, so it has no effect there"
@@ -458,7 +458,7 @@ package "mssql" {
   // ---------------------------------------------------------------------------
 
   resource "tcp" {
-    description = "Configure the TCP/IP protocol and static port, clearing any dynamic port (registry on Windows, mssql-conf on Linux), then restart the engine. On Windows the services that depend on the engine and are running (SQL Server Agent) are stopped first and started again after it, and each stop and start waits up to 300s"
+    description = "Configure the TCP/IP protocol and static port, clearing any dynamic port (registry on Windows, mssql-conf on Linux), then restart the engine. On Windows the services that depend on the engine and are running (SQL Server Agent) are stopped first and started again after it, and each stop and start waits up to 300s. One that ran before the restart and does not start after it is started by the next run, or that run fails with an error that names it"
     script = "resources/tcp.ws"
     concurrency = "global"
     param "instance" { description = "Instance whose TCP protocol to configure (Windows; Linux has one instance)" type = "string" default = "MSSQLSERVER" }
@@ -611,7 +611,7 @@ package "mssql" {
   // ---------------------------------------------------------------------------
 
   resource "availability_group" {
-    description = "Enable Always On HADR (restarting the engine and waiting for it) and create an availability group with this server as its only replica, or drop the group. The mirroring endpoint's port, state and authentication and the replica's endpoint URL are compared and fixed in place; a different cluster type is an error, as it is fixed at creation. Joining more replicas is a scenario concern"
+    description = "Enable Always On HADR (restarting the engine and waiting for it) and create an availability group with this server as its only replica, or drop the group. The mirroring endpoint's port, state and authentication and the replica's endpoint URL are compared and fixed in place; a different cluster type is an error, as it is fixed at creation. Joining more replicas is a scenario concern. On Windows, SQL Server Agent is stopped for the restart and started again; when it does not start, the next run starts it, or fails with an error that names it"
     script = "resources/availability_group.ws"
     concurrency = "global"
     param "name" { description = "Availability group name" type = "string" required = true }
@@ -1118,9 +1118,6 @@ SETUP
     }
   }
 
-  // Setup leaves a distributor half-configured, as a failed
-  // sp_adddistpublisher would: the distributor and its database exist but
-  // the server is not registered as a publisher.
   test "permissions" {
     description = "Server and database roles and permissions on the server, a database, a schema and an object are created, changed and removed"
     image = "mcr.microsoft.com/mssql/server:2022-latest"
@@ -1387,6 +1384,9 @@ SETUP
     }
   }
 
+  // Setup leaves a distributor half-configured, as a failed
+  // sp_adddistpublisher would: the distributor and its database exist but
+  // the server is not registered as a publisher.
   test "replication" {
     description = "Finish a half-configured distributor and enable a database for publishing"
     image = "mcr.microsoft.com/mssql/server:2022-latest"
@@ -1711,9 +1711,9 @@ SETUP
     script = "tests/win_download_checks.ws"
   }
 
-  // Stand-in services, so it needs no SQL Server media.
+  // Stand-in services, sqlcmd and setup, so it needs no SQL Server media.
   scenario "win_restart_retry" {
-    description = "A service restart that failed after tcp or analysis_services_setting wrote its value is done by the next run"
+    description = "A service restart that failed after tcp or analysis_services_setting wrote its value is done by the next run, SQL Server Agent that did not start after a restart is started by it (tcp, instance, availability_group), and a feature that setup did not record is an error"
     lab = "tests/win-restart-lab"
     script = "tests/win_restart_retry.ws"
   }

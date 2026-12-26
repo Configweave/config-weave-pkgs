@@ -1752,9 +1752,10 @@ resource that creates something takes `ensure = :absent`.
   `RS` for the Reporting Services feature of 2016 and older), and a component
   missing from an existing instance is installed on its own, as is an engine
   sub-feature that is added to `features` later (`REPLICATION`, `FULLTEXT`,
-  `DQ`, `POLYBASE`, `ADVANCEDANALYTICS`). An existing engine without `sqlcmd`
-  gets it before anything is compared. Analysis
-  Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
+  `DQ`, `POLYBASE`, `ADVANCEDANALYTICS`). A sub-feature that
+  setup did not record although it succeeded is an error, and setup does not
+  run for it again while its record stays the same. An existing engine without
+  `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
   and `as_data_dir`/`as_log_dir`/`as_temp_dir`/`as_backup_dir`; an AS-only
   install gets no engine options. Linux derives the repository from
   `/etc/os-release` and sets the collation at `mssql-conf setup`. On an
@@ -1809,7 +1810,9 @@ resource that creates something takes `ensure = :absent`.
   level.
 - `tcp`: the TCP/IP protocol and static port (registry on Windows,
   `mssql-conf` on Linux), then an engine restart that brings SQL Server Agent,
-  and any other running service that depends on the engine, back.
+  and any other running service that depends on the engine, back. One that
+  does not start then is started by the next run, or that run fails with an
+  error; the restarts of `instance` and `availability_group` do the same.
 - `replication_distributor`, `replication_publisher`: a local distributor
   (retried until this server is registered as its publisher) and publishing
   databases.
@@ -1891,8 +1894,9 @@ availability group; `win_bi` covers Analysis Services, Reporting Services and
 Master Data Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
 `win_reconcile` covers failed restarts, added features and a missing `sqlcmd`
 on an existing engine. Two scenarios need no SQL Server media:
-`win_restart_retry` covers failed restarts with stand-in services, and
-`win_download_checks` what `instance` runs from a URL.
+`win_restart_retry` covers failed restarts, an Agent left stopped and a
+feature that setup did not record, with stand-ins for the services, `sqlcmd`
+and setup, and `win_download_checks` what `instance` runs from a URL.
 
 ## Development
 
