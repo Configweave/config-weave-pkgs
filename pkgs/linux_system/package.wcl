@@ -141,6 +141,24 @@ SH
     }
   }
 
+  test "cron_job_systemd" {
+    description = "Debian systemd-cron reads cron.d without a cron daemon"
+    image = "debian:12"
+    setup = <<'SH'
+set -e
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd-cron
+test -x /lib/systemd/system-generators/systemd-crontab-generator
+if command -v cron || command -v crond; then exit 1; fi
+SH
+    verify = "tests/cron_job_systemd_verify.ws"
+    step "add" {
+      description = "Write a system job with the user field"
+      resource = "cron_job"
+      properties { name = "cw-systemd" schedule = "5 * * * *" user = "nobody" command = "/bin/true" }
+    }
+  }
+
   test "cron_job_converge" {
     description = "cron_job writes, updates and removes cron.d entries and rejects names and fields cron would misread"
     image = "debian:12"
