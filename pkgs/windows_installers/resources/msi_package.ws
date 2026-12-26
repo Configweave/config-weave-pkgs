@@ -1,10 +1,14 @@
 use value
+use acl
+use env
 use fs
 use path
 use json
+use log
 use registry
 use common
 use vrange
+use workdir
 
 fn uninstall_roots() -> List[string] {
     [
@@ -84,6 +88,11 @@ fn validate(params: Value) -> Result[unit, string] {
 
 fn check(params: Value) -> Result[CheckResult, string] {
     validate(params)?
+    if !old_logs(params)?.is_empty() { return Ok(CheckResult::NotConfigured) }
+    installed_state(params)
+}
+
+fn installed_state(params: Value) -> Result[CheckResult, string] {
     let hit = found(params)?
     if !common::want_present(params)? {
         if hit.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
@@ -119,22 +128,59 @@ fn get_str(m: Value, key: string) -> string {
     ""
 }
 
-fn log_path(product_id: string) -> string {
-    path::join(path::join(common::cache_dir(), "logs"), product_id.replace("{{", "").replace("}}", "") + ".log")
+fn log_name(product_id: string) -> string { product_id.replace("{{", "").replace("}}", "") + ".log" }
+
+// The verbose log holds the value of every property, so only SYSTEM and
+// Administrators can read it.
+fn log_path(product_id: string) -> Result[string, string] {
+    Ok(path::join(workdir::private_dir("installers\\logs")?, log_name(product_id)))
 }
 
-// msiexec with a verbose log; a failure quotes the log's error lines,
-// since msiexec itself says nothing beyond the exit code. 3010, 1641 and
-// reboot_codes are RebootRequired; 0 and success_codes are Success, and so
-// are 1605 and 1614 (unknown or already uninstalled product) for /x.
+// The logs an older release left for this package in a directory every user
+// can read. They are drift, and apply deletes them. Each directory on the
+// way must belong to SYSTEM or Administrators and must not be a link
+// (acl::read refuses one); otherwise the logs are left alone with a warning.
+fn old_logs(params: Value) -> Result[List[string], string] {
+    let out: List[string] = []
+    // Only an elevated run can delete them.
+    if !env::is_elevated() { return Ok(out) }
+    let root = "C:\\ProgramData\\config-weave"
+    let logs = root + "\\installers\\logs"
+    for id in ids(params) {
+        let f = path::join(logs, log_name(id))
+        if fs::is_file(f) { out.push(f) }
+    }
+    if out.is_empty() { return Ok(out) }
+    for d in [root, root + "\\installers", logs] {
+        if !admin_owned(d) {
+            log::warn("msiexec logs of an older release are left in " + logs + ", because " + d + " does not belong to SYSTEM or Administrators; check and delete them by hand: " + out.join(", "))
+            return Ok([])
+        }
+    }
+    Ok(out)
+}
+
+fn admin_owned(p: string) -> bool {
+    if let Ok(a) = acl::read(p, Value::Null) {
+        let sid = get_str(a.get("owner").unwrap_or(Value::Null), "sid")
+        return sid == "S-1-5-18" || sid == "S-1-5-32-544"
+    }
+    false
+}
+
+// msiexec with a verbose log, deleted once msiexec succeeded. A failure
+// keeps it and quotes its error lines, since msiexec itself says nothing
+// beyond the exit code. 3010, 1641 and reboot_codes are RebootRequired; 0
+// and success_codes are Success, and so are 1605 and 1614 (unknown or
+// already uninstalled product) for /x.
 fn run_msiexec(params: Value, argline: string, product_id: string, removing: bool) -> Result[ApplyResult, string] {
-    let log = log_path(product_id)
-    fs::mkdir(path::parent(log))?
+    let log = log_path(product_id)?
     let out = common::start_process("msiexec.exe", argline + " /L*V \"" + log + "\"")?
     let res = common::outcome(params, out.code)?
-    if res == "reboot" { return Ok(ApplyResult::RebootRequired) }
-    if res == "success" { return Ok(ApplyResult::Success) }
-    if removing && (out.code == 1605 || out.code == 1614) { return Ok(ApplyResult::Success) }
+    if res != "fail" || (removing && (out.code == 1605 || out.code == 1614)) {
+        if fs::exists(log) { fs::delete(log)? }
+        return Ok(if res == "reboot" { ApplyResult::RebootRequired } else { ApplyResult::Success })
+    }
     let detail = common::run_ps(
         "if (Test-Path -LiteralPath $env:CW_LOG) {{ (Select-String -LiteralPath $env:CW_LOG -Pattern 'Error \\d+|Return value 3|error status' | Select-Object -Last 5 | ForEach-Object {{ $_.Line.Trim() }}) -join ' / ' }}",
         #{ "CW_LOG": Value::String(log) }
@@ -199,6 +245,11 @@ fn install(params: Value, hit: List[string]) -> Result[ApplyResult, string] {
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     validate(params)?
+    for f in old_logs(params)? {
+        log::info("deleting the msiexec log of an older release: " + f)
+        fs::delete(f)?
+    }
+    if installed_state(params)? == CheckResult::AlreadyConfigured { return Ok(ApplyResult::Success) }
     let hit = found(params)?
     if common::want_present(params)? { return install(params, hit) }
     // Nothing registered: nothing to remove. Otherwise remove the GUID that
