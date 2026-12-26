@@ -179,24 +179,31 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     if r.status != "error" || !r.message.contains("with a space") { return Err(vm + ", xfs label with a space, mounted: expected an error, got " + r.status + " (" + r.message + ")") }
     expect(m, "xfs", fs_of(p1), "xfs\ncwxfs3")?
     converge(m, part(), "another size", Value::Map(#{ "disk": s(d1), "number": Value::Int(2), "size": s("256MiB"), "allow_reformat": yes() }))?
-    expect_part(m, p2, "gpt 1025 256 " + linux)?
+    expect_part(m, p2, "gpt 1025 256 c12a7328-f81f-11d2-ba4b-00a0c93ec93b cw\\x20esp")?
     expect(m, "a partition that was made again is blank", "wipefs " + p2, "")?
     converge(m, part(), "remove a partition", Value::Map(#{ "disk": s(d1), "number": Value::Int(3), "ensure": s("absent"), "allow_reformat": yes() }))?
     expect(m, "partitions left", "sfdisk --dump " + d1 + " | grep -c '^/dev/'; test ! -e " + p3 + " && cat /mnt/cw1/file", "2\nkeep")?
     converge(m, part(), "a partition where a file system was", Value::Map(#{ "disk": s(d1), "number": Value::Int(3) }))?
     expect(m, "the new partition is blank", "wipefs " + p3, "")?
+    // a type this package has no symbol for, and a name it would not set
+    sh(m, "sfdisk -q --no-reread --part-type " + d1 + " 3 933AC7E1-2EB4-4F13-B844-0E14E2AEF915 && sfdisk -q --no-reread --part-label " + d1 + " 3 'cw \"q\" /x' && udevadm settle")?
+    converge(m, part(), "another size keeps any type and name", Value::Map(#{ "disk": s(d1), "number": Value::Int(3), "size": s("512MiB"), "allow_reformat": yes() }))?
+    expect(m, "type and name after another size", "sfdisk --part-type " + d1 + " 3; sfdisk --part-label " + d1 + " 3", "933AC7E1-2EB4-4F13-B844-0E14E2AEF915\ncw \"q\" /x")?
     sh(m, "umount /mnt/cw1")?
     converge(m, fsys(), "wipe a file system", Value::Map(#{ "device": s(p1), "ensure": s("absent"), "allow_reformat": yes() }))?
     expect(m, "the device is blank", "wipefs " + p1, "")?
 
     // --- another partition style clears the disk --------------------------------
-    refused(m, part(), "mbr over gpt", Value::Map(#{ "disk": s(d1), "number": Value::Int(1), "partition_style": s("mbr"), "allow_reformat": yes() }), "partition 2 (256 MiB), partition 3")?
+    refused(m, part(), "mbr over gpt", Value::Map(#{ "disk": s(d1), "number": Value::Int(1), "partition_style": s("mbr"), "allow_reformat": yes() }), "partition 2 ('cw esp', 256 MiB), partition 3")?
     expect(m, "the table is unchanged", "sfdisk --dump " + d1 + " | grep -c '^/dev/'", "3")?
     converge(m, part(), "mbr over gpt, allowed", Value::Map(#{ "disk": s(d1), "number": Value::Int(1), "size": s("1GiB"), "partition_style": s("mbr"), "allow_reformat": yes(), "allow_clear_other_partitions": yes() }))?
     expect_part(m, p1, "dos 1 1024 0x83")?
     expect(m, "only the new partition is left", "sfdisk --dump " + d1 + " | grep -c '^/dev/'; ls " + d1 + "?", "1\n" + p1)?
     converge(m, part(), "second MBR partition", Value::Map(#{ "disk": s(d1), "number": Value::Int(2), "partition_style": s("mbr"), "type": s("swap") }))?
     expect_part(m, p2, "dos 1025 3071 0x82")?
+    sh(m, "sfdisk -q --part-type " + d1 + " 2 e && udevadm settle")?
+    converge(m, part(), "another size on MBR", Value::Map(#{ "disk": s(d1), "number": Value::Int(2), "size": s("512MiB"), "partition_style": s("mbr"), "allow_reformat": yes() }))?
+    expect_part(m, p2, "dos 1025 512 0xe")?
 
     // --- a file system on a whole disk is data for partition -------------------
     converge(m, fsys(), "a whole disk", Value::Map(#{ "device": s(d2) }))?

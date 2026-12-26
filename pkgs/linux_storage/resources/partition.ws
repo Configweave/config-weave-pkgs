@@ -323,10 +323,24 @@ fn delete(p: Plan, number: int) -> Result[unit, string] {
     tell_kernel(p, number, false)
 }
 
-fn create(w: Want, p: Plan) -> Result[unit, string] {
-    let kind = type_id(if w.kind == "" { "linux" } else { w.kind }, w.style)
-    let line = "start=" + str(p.start) + ", size=" + str(p.size) + ", type=" + kind + (if w.name == "" { "" } else { ", name=\"" + w.name + "\"" })
+fn set_name(disk: string, number: int, name: string) -> Result[unit, string] {
+    sfdisk("setting the partition name", "--part-label " + common::q(common::node(disk)) + " " + str(number) + " " + common::q(name), "")
+}
+
+// `kind` and `name` are what the partition gets when the step sets none: ""
+// for a new partition, the old values for one that is made again. An old
+// name can hold characters that the sfdisk script cannot, a quote for
+// example, so such a name goes in as an argument afterwards.
+fn create(w: Want, p: Plan, kind: string, name: string) -> Result[unit, string] {
+    let k = if w.kind != "" { type_id(w.kind, w.style) } else if kind != "" { kind } else { type_id("linux", w.style) }
+    // On MBR a capital E is sfdisk's letter for an extended partition and a
+    // small e is the type 0x0e.
+    let id = if w.style == "dos" { k.to_lower() } else { k }
+    let n = if w.name != "" { w.name } else { name }
+    let plain = common::label_ok(n, 36)
+    let line = "start=" + str(p.start) + ", size=" + str(p.size) + ", type=" + id + (if plain { ", name=\"" + n + "\"" } else { "" })
     sfdisk("creating partition " + str(w.number), "-N " + str(w.number) + " " + common::q(common::node(p.disk)), line)?
+    if n != "" && !plain { set_name(p.disk, w.number, n)? }
     tell_kernel(p, w.number, true)
 }
 
@@ -343,18 +357,26 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         common::wipe(p.disk)?
         for k in old { tell_kernel(p, k.number, false)? }
         sfdisk("writing a new partition table", dev, "label: " + w.style)?
-        create(w, p)?
+        create(w, p, "", "")?
     } else if p.action == "recreate" {
+        let kind = ""
+        let name = ""
+        for old in read_table(p.disk, common::signatures(p.disk)?)?.parts {
+            if old.number == w.number {
+                kind = old.kind
+                name = old.name
+            }
+        }
         delete(p, w.number)?
-        create(w, p)?
+        create(w, p, kind, name)?
     } else if p.action == "remove" {
         delete(p, w.number)?
     } else if p.action == "change" {
         if w.kind != "" { sfdisk("setting the partition type", "--part-type " + dev + " " + str(w.number) + " " + type_id(w.kind, w.style), "")? }
-        if w.name != "" { sfdisk("setting the partition name", "--part-label " + dev + " " + str(w.number) + " " + common::q(w.name), "")? }
+        if w.name != "" { set_name(p.disk, w.number, w.name)? }
         common::settle()?
     } else {
-        create(w, p)?
+        create(w, p, "", "")?
     }
     Ok(ApplyResult::Success)
 }

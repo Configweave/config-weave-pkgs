@@ -543,7 +543,8 @@ step "data-mount" {
   holds `size`, or the largest free space without one, and never touches the
   others, so it also works beside mounted partitions. `type` and `name` are
   changed in place. Another `size` means making the partition again: it is
-  not grown or shrunk with its data.
+  not grown or shrunk with its data, but it keeps its type and name when the
+  step sets none.
 - `filesystem` — `:ext4`, `:xfs`, `:btrfs` or `:vfat` on `device`. `label` is
   changed in place, also while mounted (not on vfat, and on xfs not to a
   label with a space). `mkfs_options` count only when the device is

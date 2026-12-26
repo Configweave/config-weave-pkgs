@@ -29,7 +29,7 @@ package "linux_storage" {
     }
     param "size" { description = "Size as a whole number of MiB, GiB or TiB, such as 20GiB. A partition that differs by less than 1 MiB matches. Empty takes the largest free space for a new partition and accepts any size of an existing one" type = "string" default = "" }
     param "type" {
-      description = "Partition type. Without it a new partition gets :linux and an existing one keeps its type"
+      description = "Partition type. Without it a new partition gets :linux and an existing one keeps its type, also when it is made again with another size"
       type = "symbol"
 
       symbol "linux" { description = "Linux file system" }
@@ -38,7 +38,7 @@ package "linux_storage" {
       symbol "raid"  { description = "Linux RAID" }
       symbol "efi"   { description = "EFI system partition" }
     }
-    param "name" { description = "GPT partition name, at most 36 letters, digits, spaces, dots, underscores and hyphens, starting with a letter or digit. Empty leaves the name alone. An error on MBR" type = "string" default = "" }
+    param "name" { description = "GPT partition name, at most 36 letters, digits, spaces, dots, underscores and hyphens, starting with a letter or digit. Empty leaves the name alone, also when the partition is made again with another size. An error on MBR" type = "string" default = "" }
     param "partition_style" {
       description = "Partition table of the disk. Ignored by :absent"
       type = "symbol"
