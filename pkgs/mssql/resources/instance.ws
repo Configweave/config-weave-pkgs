@@ -536,7 +536,10 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
         // sqlcmd. A difference is an error, so it comes before any change;
         // an engine that waits for its restart is compared after that.
         win_install_tools(params)?
-        if !common::restart_pending(common::win_service_name(inst))? { sql_drift(params)? }
+        if !common::restart_pending(common::win_service_name(inst))? {
+            sql_drift(params)?
+            ()
+        }
     }
     let added = win_missing_features(params)?
     if !split[1].is_empty() || !added.is_empty() {
