@@ -63,7 +63,8 @@ fn rule_tokens(params: Value) -> Result[List[List[string]], string] {
         if from.contains("/") && !from.contains(":") {
             let script = "import ipaddress, sys; print(ipaddress.IPv4Network(sys.argv[1], strict=False))"
             let network = common::run("normalize ufw source " + from, "python3 -I -c " + common::q(script) + " " + common::q(from))?
-            shown.push(network.stdout.trim())
+            // ufw lists a single IPv4 host without its /32 prefix.
+            shown.push(network.stdout.trim().replace("/32", ""))
         } else {
             shown.push(from)
         }
