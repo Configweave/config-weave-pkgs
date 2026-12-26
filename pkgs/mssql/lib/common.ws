@@ -313,3 +313,27 @@ fn local_installer(src: string, name: string, sha256: string) -> Result[List[str
     }
     Ok([src, ""])
 }
+
+// local_installer for a Microsoft installer that runs as administrator. A
+// file from a URL is checked before it runs: against `sha256` (the value of
+// the param named `sha_param`) when that is set, otherwise it must carry a
+// valid Authenticode signature from Microsoft, which its published
+// installers and any unchanged mirror copy of them do. A local file is only
+// checked against `sha256`.
+fn microsoft_installer(src: string, name: string, sha256: string, sha_param: string) -> Result[List[string], string] {
+    let got = local_installer(src, name, sha256)?
+    if got[1] == "" || sha256.trim() != "" { return Ok(got) }
+    if let Err(e) = verify_microsoft_signature(got[0]) {
+        fs::delete_dir(got[1]).unwrap_or(())
+        return Err("not running the file from " + src + ": " + e + "; set '" + sha_param + "' to its SHA-256 to use it anyway")
+    }
+    Ok(got)
+}
+
+fn verify_microsoft_signature(file: string) -> Result[unit, string] {
+    ps("checking its signature",
+        "$s = Get-AuthenticodeSignature -LiteralPath " + ps_q(file) + "\n" +
+        "if ($s.Status -ne 'Valid') {{ throw ('its Authenticode signature is ' + $s.Status) }}\n" +
+        "if ($s.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {{ throw ('it is signed by ' + $s.SignerCertificate.Subject + ', not Microsoft') }}")?
+    Ok(())
+}
