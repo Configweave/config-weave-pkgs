@@ -171,8 +171,8 @@ fn probe(params: Value, spec: CollectionSpec) -> Result[string, string] {
     // No top-level `return`: PowerShell -Command treats one as a script-level
     // exit and the caller sees a failure with nothing on stderr.
     common::ps_out(
-        "$s = $null; try {{ $s = Get-WebConfiguration" + spec.scope + " -Filter " +
-        common::ps_q(spec.section) + " }} catch {{ }}; " +
+        "$s = CwRead {{ Get-WebConfiguration" + spec.scope + " -Filter " +
+        common::ps_q(spec.section) + " }}; " +
         "if ($null -eq $s) {{ 'ABSENT' }} else {{ " +
         "$m = @(" + get_coll + " | Where-Object {{ " + tests.join(" -and ") + " }}); " +
         "if ($m.Count -eq 0) {{ 'ABSENT' }} else {{ " +

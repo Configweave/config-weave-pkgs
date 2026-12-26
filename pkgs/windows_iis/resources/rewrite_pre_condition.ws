@@ -22,9 +22,9 @@ fn pre_name(params: Value) -> Result[string, string] {
 
 fn probe(params: Value) -> Result[string, string] {
     common::ps_out(
-        "$r = @(); try {{ $r = @(Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
+        "$r = @(CwRead {{ Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
         common::ps_q(pre_filter() + "/preCondition") + " | Where-Object {{ [string]$_.name -eq " +
-        common::ps_q(pre_name(params)?) + " }}) }} catch {{ }}; " +
+        common::ps_q(pre_name(params)?) + " }} }}); " +
         "if ($r.Count -eq 0) {{ 'ABSENT' }} else {{ $x = $r[0]; " +
         "[pscustomobject]@{{ name = [string]$x.name; logical_grouping = CwV($x.logicalGrouping); " +
         "pattern_syntax = CwV($x.patternSyntax); " +

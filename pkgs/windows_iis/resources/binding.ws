@@ -74,10 +74,10 @@ fn cert_store(params: Value) -> Result[string, string] {
 // PowerShell that leaves the binding element in $b (or $null), read from the
 // site's collection and matched exactly — case-insensitively, as IIS matches.
 fn find_binding(params: Value) -> Result[string, string] {
-    Ok("$b = $null; try {{ $b = @(Get-WebConfiguration -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter " +
+    Ok("$b = @(CwRead {{ Get-WebConfiguration -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter " +
         common::ps_q(site_filter(params)? + "/binding") + " | Where-Object {{ " +
         "[string]$_.protocol -eq " + common::ps_q(protocol(params)?) + " -and " +
-        "[string]$_.bindingInformation -eq " + common::ps_q(binding_information(params)) + " }})[0] }} catch {{ }}; ")
+        "[string]$_.bindingInformation -eq " + common::ps_q(binding_information(params)) + " }} }})[0]; ")
 }
 
 // PowerShell that sets $sni, $ccs and $ep for the HTTP.sys endpoint the

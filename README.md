@@ -678,7 +678,10 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
 - `psremoting` and `session_configuration` — the WinRM endpoints. Which
   endpoint `Enable-PSRemoting` registers depends on the PowerShell that runs
   it, so `edition` is what picks between `microsoft.powershell` and
-  `PowerShell.7` rather than a name the caller has to know.
+  `PowerShell.7` rather than a name the caller has to know. While WinRM is
+  stopped, `psremoting` with `ensure = :absent` reads and disables the
+  endpoints in the registry, so they stay disabled when the service starts,
+  and leaves the service as it is.
   `session_configuration` compares every setting on an existing endpoint —
   access mode, startup script, size limit, PSVersion, session type and the
   `.pssc` content — and re-registers one that drifted. PowerShell 7
@@ -812,6 +815,12 @@ Behaviour worth knowing before writing a playbook:
   another https binding uses the same endpoint. `global_module` refuses
   to unregister a module that a `<modules>` entry still names, and
   `application` refuses to remove a site's root application.
+- **An unreadable configuration is an error, not "absent".** When IIS cannot
+  parse a `web.config` or `applicationHost.config`, a step for a `binding`, a
+  rewrite or tracing rule, or any other collection entry fails with the
+  message of IIS, also with `ensure = :absent`. A site or directory that does
+  not exist, or a section whose module is not installed, does count as
+  absent.
 - **Secrets stay off the command line.** Passwords (app pool,
   anonymous authentication, virtual directory, PFX import, central
   certificate store) reach PowerShell through the environment and are
@@ -977,7 +986,11 @@ An existing share is reconciled in place, so open sessions and unmanaged
 settings survive. Only a changed `path` recreates the share, and that
 happens after every account has been resolved and the directory has been
 created. `ensure = :absent` removes the share and leaves its directory. It
-refuses administrative shares such as `ADMIN$`.
+refuses administrative shares such as `ADMIN$`. A failed query is an error,
+not an absent share. With the Server service disabled, a share that Windows
+still has stored is an error too, since it comes back with the service, and
+a share that is not stored counts as absent.
+
 ### `windows_updates`
 
 Windows Update itself, and the Group Policy values that steer it. 4 resources:
