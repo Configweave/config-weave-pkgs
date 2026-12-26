@@ -64,13 +64,11 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let w = want(params)?
     if !fs::is_file(w.path) { return Err(missing(w.path)) }
     if let Some(out) = substituted(w, common::read_text(w.path, "file_substitution")?)? {
-        // No mode/owner/group params: install keeps the old file's owner,
+        // No mode/owner/group params: write_edited keeps the old file's owner,
         // group and mode (of the target when path is a symlink), and
         // writes through a symlink at path.
         log::info("substituting in " + w.path)
-        let tmp = common::tmp_sibling(w.path)
-        fs::write(tmp, out)?
-        common::install_edited(tmp, w.path, params)?
+        common::write_edited(w.path, out)?
     }
     Ok(ApplyResult::Success)
 }

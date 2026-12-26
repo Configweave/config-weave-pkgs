@@ -47,9 +47,6 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let body = render(params)?
     log::info("rendering " + p)
     fs::mkdir(path::parent(p))?
-    let tmp = common::tmp_sibling(p)
-    fs::write(tmp, body)?
-    common::install_tmp(tmp, p, a)?
-    common::apply_attrs(p, a)?
+    common::write_file(p, body, a)?
     Ok(ApplyResult::Success)
 }

@@ -2,7 +2,7 @@ package "linux_files" {
   description = "Manage Linux filesystem state"
 
   resource "file" {
-    description = "Ensure a file exists with exact content or fetched from a URL, or is absent. Content is written to a temp file beside the target and renamed into place, keeping the old file's owner and mode unless mode/owner/group say otherwise; a symlink at path is written through. Content that is not valid UTF-8 counts as drift and is replaced. Check runs no shell command unless mode, owner or group is set."
+    description = "Ensure a file exists with exact content or fetched from a URL, or is absent. Content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes. Content that is not valid UTF-8 counts as drift and is replaced. Check runs no shell command unless mode, owner or group is set."
     script = "resources/file.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
@@ -15,7 +15,7 @@ package "linux_files" {
       symbol "absent"  { description = "Delete the file" }
     }
     param "content" { description = "Desired file content; mutually exclusive with url" type = "string" default = "" }
-    param "url" { description = "Optional HTTP(S) source URL; mutually exclusive with content. The file is downloaded to .<name>.cw-tmp beside the target, checked against size and sha256, and only then renamed into place, so an interrupted download never leaves a file at path. Without size or sha256 a file at path is never re-checked: a changed upstream file is not drift, so set sha256 (or size, for files too big to hash on every run) whenever the content matters" type = "string" default = "" }
+    param "url" { description = "Optional HTTP(S) source URL; mutually exclusive with content. The file is downloaded into a private directory .<name>.cw-tmp beside the target, checked against size and sha256, given its owner, group and mode, and only then renamed into place, so an interrupted download never leaves a file at path. Without size or sha256 a file at path is never re-checked: a changed upstream file is not drift, so set sha256 (or size, for files too big to hash on every run) whenever the content matters" type = "string" default = "" }
     param "sha256" { description = "Optional expected SHA-256 digest (url mode, 64 hex digits, any case). A mismatch on the existing file is drift; a mismatching download is an error, is not retried, and leaves the existing file untouched" type = "string" default = "" }
     param "size" { description = "Optional expected size in bytes (url mode); 0 leaves it unchecked. Compared on every check before the digest and costs nothing, so with size alone a large file is never hashed. A download that comes up short of it is retried; a longer one is an error and is not" type = "int" default = 0 }
     param "retries" { description = "How many times a download that fails (a transport error, an HTTP 5xx or 429, or a body shorter than its Content-Length or size) is retried, waiting 1 s, 2 s, 4 s, ... (at most 30 s) between attempts and resuming where the server allows it; 0 to 10" type = "int" default = 3 }
@@ -25,7 +25,7 @@ package "linux_files" {
   }
 
   resource "template" {
-    description = "Render a Tera template to a file with exact content, or ensure the file is absent. Rendered content is written to a temp file beside the target and renamed into place, keeping the old file's owner and mode unless mode/owner/group say otherwise; a symlink at path is written through. Existing content that differs, or is not valid UTF-8, is drift"
+    description = "Render a Tera template to a file with exact content, or ensure the file is absent. Rendered content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes. Existing content that differs, or is not valid UTF-8, is drift"
     script = "resources/template.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
@@ -538,6 +538,200 @@ TMPL
       properties { path = "/srv/perm.txt" mode = "0600" }
     }
   }
+  // Each step finds something at its temp name: a link to a file that no
+  // step manages, or the directory of an interrupted download.
+  test "stale_temp_converges" {
+    description = "Every resource that writes through a temp file replaces what is at the temp name and changes no other file"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+mkdir -p /srv/cw-stale
+printf 'other\n' > /srv/other.txt
+cd /srv/cw-stale
+printf 'a\n' > line.conf
+chown 65534:65534 line.conf
+chmod 600 line.conf
+printf 'a\n' > block.conf
+printf 'level=debug\n' > substitution.conf
+chown 65534:65534 substitution.conf
+chmod 640 substitution.conf
+for f in file.txt template.conf line.conf line-new.conf block.conf block-new.conf substitution.conf; do
+  ln -s /srv/other.txt ".$f.cw-tmp"
+done
+mkdir .directory.txt.cw-tmp
+printf 'part' > .directory.txt.cw-tmp/download.part
+SETUP
+    verify = "tests/private_verify.ws"
+
+    step "file" {
+      description = "file writes a new file"
+      resource = "file"
+      properties { path = "/srv/cw-stale/file.txt" content = "new\n" }
+    }
+
+    step "template" {
+      description = "template renders a new file"
+      resource = "template"
+      properties { path = "/srv/cw-stale/template.conf" template = "name={{ name }}\n" vars = { name: "cw" } }
+    }
+
+    step "line" {
+      description = "line_in_file edits a file, keeping its owner and mode"
+      resource = "line_in_file"
+      properties { path = "/srv/cw-stale/line.conf" line = "b" }
+    }
+
+    step "line_new" {
+      description = "line_in_file creates a file"
+      resource = "line_in_file"
+      properties { path = "/srv/cw-stale/line-new.conf" line = "b" }
+    }
+
+    step "block" {
+      description = "block_in_file edits a file"
+      resource = "block_in_file"
+      properties { path = "/srv/cw-stale/block.conf" block = "b" }
+    }
+
+    step "block_new" {
+      description = "block_in_file creates a file"
+      resource = "block_in_file"
+      properties { path = "/srv/cw-stale/block-new.conf" block = "b" }
+    }
+
+    step "substitution" {
+      description = "file_substitution edits a file, keeping its owner and mode"
+      resource = "file_substitution"
+      properties { path = "/srv/cw-stale/substitution.conf" pattern = "debug" replacement = "info" }
+    }
+
+    step "directory" {
+      description = "The directory of an interrupted download is removed"
+      resource = "file"
+      properties { path = "/srv/cw-stale/directory.txt" content = "new\n" }
+    }
+  }
+
+  // The setup puts a chown in place that logs the mode of the file it is
+  // given, and a server that runs as nobody, stops halfway through each
+  // download and logs which temp files it can read.
+  // tests/private_verify.ws checks both logs.
+  test "private_writes_converge" {
+    description = "file and template set owner, group and mode before the content is in place, and a step that fails on its owner leaves no new file"
+    image = "python:3.12-slim"
+    setup = <<'SETUP'
+set -e
+mkdir -p /srv/cw-private /srv/cw-targets /opt/real
+cd /srv/cw-private
+printf 'old\n' > bad-existing
+chown 65534:65534 bad-existing
+chmod 604 bad-existing
+printf 'old\n' > /srv/cw-targets/link-keep
+printf 'old\n' > /srv/cw-targets/link-download
+chown 65534:65534 /srv/cw-targets/link-keep /srv/cw-targets/link-download
+chmod 600 /srv/cw-targets/link-keep
+chmod 640 /srv/cw-targets/link-download
+for f in link-new link-keep link-download; do ln -s "/srv/cw-targets/$f" "$f"; done
+cat > /srv/server.py <<'PY'
+import glob, http.server, os, time
+log = open("/srv/server.log", "a", buffering=1)
+os.setgroups([])
+os.setgid(65534)
+os.setuid(65534)
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "8")
+        self.end_headers()
+        self.wfile.write(b"pay")
+        self.wfile.flush()
+        time.sleep(1)
+        for f in glob.glob("/srv/cw-private/.*cw-tmp*") + glob.glob("/srv/cw-private/.*cw-tmp*/*"):
+            if os.path.isfile(f) and os.access(f, os.R_OK):
+                log.write("can read " + f + "\n")
+        log.write("served\n")
+        self.wfile.write(b"load\n")
+http.server.ThreadingHTTPServer(("127.0.0.1", 8080), Handler).serve_forever()
+PY
+nohup python /srv/server.py >/srv/server.out 2>&1 &
+mv /usr/bin/chown /opt/real/chown
+cat > /usr/bin/chown <<'SH'
+#!/bin/sh
+for f; do :; done
+stat -c '%a %n' -- "$f" >> /srv/chown.log
+exec /opt/real/chown "$@"
+SH
+chmod 755 /usr/bin/chown
+rm -f /.vmlab/bin/chown
+sleep 1
+SETUP
+    verify = "tests/private_verify.ws"
+
+    step "file" {
+      description = "A new file with an owner and a closed mode"
+      resource = "file"
+      properties { path = "/srv/cw-private/file.txt" content = "secret\n" mode = "0600" owner = "1234" }
+    }
+
+    step "template" {
+      description = "A new rendered file with a group and a closed mode"
+      resource = "template"
+      properties { path = "/srv/cw-private/template.conf" template = "secret={{ name }}\n" vars = { name: "cw" } mode = "0640" group = "4321" }
+    }
+
+    step "download" {
+      description = "A download that other users cannot read while it runs"
+      resource = "file"
+      properties { path = "/srv/cw-private/download.txt" url = "http://127.0.0.1:8080/payload" size = 8 mode = "0600" owner = "1234" }
+    }
+
+    step "bad_file" {
+      description = "An owner that does not exist is an error and leaves no file"
+      resource = "file"
+      expect = "error"
+      properties { path = "/srv/cw-private/bad-file" content = "secret\n" mode = "0600" owner = "cw-no-such-user" }
+    }
+
+    step "bad_template" {
+      description = "The same for a template"
+      resource = "template"
+      expect = "error"
+      properties { path = "/srv/cw-private/bad-template" template = "secret\n" mode = "0600" owner = "cw-no-such-user" }
+    }
+
+    step "bad_download" {
+      description = "The same for a download"
+      resource = "file"
+      expect = "error"
+      properties { path = "/srv/cw-private/bad-download" url = "http://127.0.0.1:8080/payload" size = 8 mode = "0600" owner = "cw-no-such-user" }
+    }
+
+    step "bad_existing" {
+      description = "An existing file keeps its content, owner and mode when the new owner does not exist"
+      resource = "file"
+      expect = "error"
+      properties { path = "/srv/cw-private/bad-existing" content = "new\n" mode = "0600" owner = "cw-no-such-user" }
+    }
+
+    step "link_new" {
+      description = "A dangling symlink is written through and the new target gets the owner and mode"
+      resource = "file"
+      properties { path = "/srv/cw-private/link-new" content = "secret\n" mode = "0600" owner = "1234" }
+    }
+
+    step "link_keep" {
+      description = "The target of a symlink keeps its owner, group and mode when the step sets none"
+      resource = "file"
+      properties { path = "/srv/cw-private/link-keep" content = "new\n" }
+    }
+
+    step "link_download" {
+      description = "The same for a download through a symlink"
+      resource = "file"
+      properties { path = "/srv/cw-private/link-download" url = "http://127.0.0.1:8080/payload" sha256 = "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b" }
+    }
+  }
+
   // stat stands in for a host with no shell tools at all: it is deleted,
   // so a check or apply that shelled out to it would fail.
   // Seeds owners that no passwd entry names (numeric ids only). The symlink's
