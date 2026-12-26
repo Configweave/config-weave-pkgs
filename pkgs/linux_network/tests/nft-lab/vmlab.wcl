@@ -1,0 +1,25 @@
+// vmlab lab for the linux_network `nftables_reboot` scenario: one server
+// whose nftables.service loads /etc/nftables.conf (Ubuntu) and one whose
+// service loads /etc/sysconfig/nftables.conf (Fedora).
+
+import <vmlab.wcl>
+
+lab "cw-linux-network" {
+
+  // Keep the guest agent the templates sealed.
+  agent_update = false
+
+  vm "ubuntu01" {
+    template = "x86_64/ubuntu-24.04"
+    cpus     = 2
+    memory   = 2GiB
+    nic { nat = true }
+  }
+
+  vm "fedora01" {
+    template = "x86_64/fedora-44"
+    cpus     = 2
+    memory   = 2GiB
+    nic { nat = true }
+  }
+}
