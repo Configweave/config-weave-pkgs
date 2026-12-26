@@ -1517,6 +1517,8 @@ Every T-SQL resource takes `server`, `instance`, `sql_user`, `sql_password` and
 `trust_server_certificate`. Omit `sql_user` to use integrated (Windows)
 authentication. `sql_password` reaches `sqlcmd` through `SQLCMDPASSWORD`, and
 batches go in on stdin, so neither appears on a command line.
+The package disables `sqlcmd` variable substitution with `-x` so SQL Server
+receives literal `$(...)` text in login passwords and Agent job commands.
 `trust_server_certificate` defaults to true for a local engine's self-signed
 certificate; set it false for a remote server with a CA-issued one. Every
 T-SQL resource needs `sqlcmd`, so run `instance` first or install the tools

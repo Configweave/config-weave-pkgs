@@ -234,7 +234,7 @@ package "mssql" {
       symbol "windows" { description = "A Windows login (CREATE LOGIN ... FROM WINDOWS)" }
       symbol "sql"     { description = "A SQL login with a password" }
     }
-    param "password"                { description = "Password for SQL logins; compared with PWDCOMPARE and reset when it differs" type = "string" default = "" }
+    param "password"                { description = "Password for SQL logins, with $(...) treated literally. Compared with PWDCOMPARE and reset when it differs" type = "string" default = "" }
     param "default_database"        { description = "Default database for the login" type = "string" default = "master" }
     param "default_language"        { description = "Default language, e.g. us_english; empty = leave as is" type = "string" default = "" }
     param "enabled"                 { description = "Whether the login is enabled" type = "bool" default = true }
@@ -474,7 +474,7 @@ package "mssql" {
       symbol "present" { description = "Create and converge the job" }
       symbol "absent"  { description = "Delete the job" }
     }
-    param "command" { description = "Command for the job's single step (required when present)" type = "string" default = "" }
+    param "command" { description = "Command for the job's single step (required when present). Agent tokens such as $(ESCAPE_SQUOTE(JOBNAME)) are stored literally" type = "string" default = "" }
     param "subsystem" {
       description = "Job step subsystem"
       type = "symbol"
