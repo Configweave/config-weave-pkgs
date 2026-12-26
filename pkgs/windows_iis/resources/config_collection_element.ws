@@ -75,8 +75,10 @@ fn probe(params: Value) -> Result[string, string] {
     let coll = common::param_str(params, "collection_name", "")
     let get_coll = if coll == "" { "$s.GetCollection()" } else { "$s.GetCollection(" + common::ps_q(coll) + ")" }
     let tests: List[string] = []
+    let at: List[List[string]] = []
     let keys = ""
     for p in key_pairs(params)? {
+        at.push([p.get(0).unwrap_or(""), p.get(2).unwrap_or("")])
         let a = common::ps_q(p.get(0).unwrap_or(""))
         tests.push("(CwEnum $_ " + a + " ([string]$_.GetAttributeValue(" + a + "))) -eq " +
             common::ps_q(p.get(2).unwrap_or("")))
@@ -95,8 +97,8 @@ fn probe(params: Value) -> Result[string, string] {
     common::ps_out(
         // No top-level `return`: PowerShell -Command treats one as a
         // script-level exit and the caller sees a failure with an empty stderr.
-        "$s = CwRead {{ Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
-        common::ps_q(section(params)?) + " }}; " +
+        "$s = " + common::read(params, common::scope_delegated(params)?, section(params)?,
+            coll_filter(params)?, at) + "; " +
         "if ($null -eq $s) {{ 'ABSENT' }} else {{ " +
         "$m = @(" + get_coll + " | Where-Object {{ " + tests.join(" -and ") + " }}); " +
         "if ($m.Count -eq 0) {{ 'ABSENT' }} else {{ $o=@{{}}; " +
