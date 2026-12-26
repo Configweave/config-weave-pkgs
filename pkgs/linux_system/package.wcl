@@ -114,6 +114,7 @@ package "linux_system" {
   test "cron_job_missing" {
     description = "Without cron, removal still works and applying a new job fails"
     image = "debian:12"
+    verify = "tests/cron_job_missing_verify.ws"
     setup = <<'SH'
 mkdir -p /etc/cron.d
 touch /etc/cron.d/cw-stale
