@@ -90,7 +90,6 @@ package "linux_system" {
   test "cron_job_busybox" {
     description = "BusyBox reads user crontabs. Keep unrelated entries when updating and removing jobs"
     image = "alpine:3.20"
-    group = "system"
     setup = "printf '# keep\\n# config-weave: old\\n0 * * * * false\\n# config-weave: change\\n0 * * * * false\\n1 * * * * true\\n' | crontab -u root -"
     verify = "tests/cron_job_busybox_verify.ws"
 
@@ -114,7 +113,6 @@ package "linux_system" {
   test "cron_job_missing" {
     description = "A cron.d directory alone cannot run jobs"
     image = "debian:12"
-    group = "system"
     setup = "mkdir -p /etc/cron.d && ! command -v cron && ! command -v crond"
     step "missing" {
       description = "Require an installed daemon"
