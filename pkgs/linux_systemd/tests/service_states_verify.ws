@@ -4,9 +4,9 @@ use shell
 
 // The message of each failed step, from one more run of the staged playbook:
 // `expect = "error"` accepts any error. Bash is a child of `config-weave
-// __verify <playbook> ...`, which gives both the binary and the playbook.
+// __verify <playbook>/pkgs/...`, which gives both the binary and the playbook.
 fn rerun() -> Result[string, string] {
-    let cmd = "/proc/$PPID/exe apply \"$(tr \x27\\0\x27 \x27\\n\x27 < /proc/$PPID/cmdline | sed -n 3p)\" --json --continue-on-error"
+    let cmd = "script=$(tr '\\0' '\\n' < /proc/$PPID/cmdline | sed -n 3p) && /proc/$PPID/exe apply \"${script%%/pkgs/*}\" --json --continue-on-error"
     Ok(shell::bash(cmd, Value::Null)?.stdout)
 }
 
