@@ -2222,7 +2222,7 @@ package "windows_powershell" {
     description = "module and script_resource compare the installed version with a NuGet range or a wildcard: outside is drift, inside is converged"
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     group = "pwshmodrange"
-    setup = "pwsh -NoProfile -NonInteractive -Command 'New-Item -ItemType Directory -Force -Path /srv/cwfeed,/srv/cwbuild | Out-Null; Register-PSResourceRepository -Name cwfeed -Uri /srv/cwfeed -Trusted -Force; foreach ($p in \"CwUp:1.0.0:\",\"CwUp:2.1.0:\",\"CwUp:3.0.0:\",\"CwWild:1.0.0:\",\"CwWild:2.1.0:\",\"CwWild:3.0.0:\",\"CwIn:1.0.0:\",\"CwIn:2.0.0:\",\"CwOnly:1.0.0:\",\"CwBeta:1.0.0:\",\"CwBeta:1.5.0:beta1\") { $n,$v,$pre = $p -split \":\"; $md = Join-Path (Join-Path /srv/cwbuild ($n + \"-\" + $v + $pre)) $n; New-Item -ItemType Directory -Force -Path $md | Out-Null; Set-Content -LiteralPath (Join-Path $md ($n + \".psm1\")) -Value (\"function Get-\" + $n + \" { 1 }\"); $extra = @{}; if ($pre) { $extra.Prerelease = $pre }; New-ModuleManifest -Path (Join-Path $md ($n + \".psd1\")) -ModuleVersion $v -RootModule ($n + \".psm1\") -Author cw -Description cw @extra; Publish-PSResource -Path $md -Repository cwfeed }; foreach ($p in \"CwScriptUp:1.0.0\",\"CwScriptUp:2.1.0\",\"CwScriptUp:3.0.0\",\"CwScriptIn:1.0.0\",\"CwScriptIn:2.0.0\") { $n,$v = $p -split \":\"; $sd = Join-Path /srv/cwbuild ($n + \"-\" + $v); New-Item -ItemType Directory -Force -Path $sd | Out-Null; $sf = Join-Path $sd ($n + \".ps1\"); New-PSScriptFileInfo -Path $sf -Version $v -Description cw -Author cw; Publish-PSResource -Path $sf -Repository cwfeed }; foreach ($n in \"CwUp\",\"CwIn\",\"CwOnly\",\"CwScriptUp\",\"CwScriptIn\") { Install-PSResource -Name $n -Version 1.0.0 -Repository cwfeed -TrustRepository -Scope AllUsers }; Install-PSResource -Name CwBeta -Version 1.5.0-beta1 -Prerelease -Repository cwfeed -TrustRepository -Scope AllUsers'"
+    setup = "pwsh -NoProfile -NonInteractive -Command 'New-Item -ItemType Directory -Force -Path /srv/cwfeed,/srv/cwbuild | Out-Null; Register-PSResourceRepository -Name cwfeed -Uri /srv/cwfeed -Trusted -Force; foreach ($p in \"CwUp:1.0.0:\",\"CwUp:2.1.0:\",\"CwUp:3.0.0:\",\"CwWild:1.0.0:\",\"CwWild:2.1.0:\",\"CwWild:3.0.0:\",\"CwIn:1.0.0:\",\"CwIn:2.0.0:\",\"CwOnly:1.0.0:\",\"CwBeta:1.0.0:\",\"CwBeta:1.5.0:beta1\",\"CwBetaPin:1.0.0:\",\"CwBetaPin:1.5.0:beta1\",\"CwBetaNew:1.0.0:\",\"CwBetaNew:1.5.0:beta1\") { $n,$v,$pre = $p -split \":\"; $md = Join-Path (Join-Path /srv/cwbuild ($n + \"-\" + $v + $pre)) $n; New-Item -ItemType Directory -Force -Path $md | Out-Null; Set-Content -LiteralPath (Join-Path $md ($n + \".psm1\")) -Value (\"function Get-\" + $n + \" { 1 }\"); $extra = @{}; if ($pre) { $extra.Prerelease = $pre }; New-ModuleManifest -Path (Join-Path $md ($n + \".psd1\")) -ModuleVersion $v -RootModule ($n + \".psm1\") -Author cw -Description cw @extra; Publish-PSResource -Path $md -Repository cwfeed }; foreach ($p in \"CwScriptUp:1.0.0\",\"CwScriptUp:2.1.0\",\"CwScriptUp:3.0.0\",\"CwScriptIn:1.0.0\",\"CwScriptIn:2.0.0\",\"CwScriptBeta:1.0.0\",\"CwScriptBeta:1.5.0-beta1\") { $n,$v = $p -split \":\"; $sd = Join-Path /srv/cwbuild ($n + \"-\" + $v); New-Item -ItemType Directory -Force -Path $sd | Out-Null; $sf = Join-Path $sd ($n + \".ps1\"); New-PSScriptFileInfo -Path $sf -Version $v -Description cw -Author cw; Publish-PSResource -Path $sf -Repository cwfeed }; foreach ($n in \"CwUp\",\"CwIn\",\"CwOnly\",\"CwScriptUp\",\"CwScriptIn\") { Install-PSResource -Name $n -Version 1.0.0 -Repository cwfeed -TrustRepository -Scope AllUsers }; Install-PSResource -Name CwBeta -Version 1.5.0-beta1 -Prerelease -Repository cwfeed -TrustRepository -Scope AllUsers'"
     verify = "tests/module_range_verify.ws"
 
     step "out_of_range" {
@@ -2376,6 +2376,42 @@ package "windows_powershell" {
       properties {
         name = "CwBeta"
         version = "[1.5.0-beta1]"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "prerelease_named_install" {
+      description = "A range of one prerelease installs it without prerelease set"
+      resource = "module"
+      properties {
+        name = "CwBetaPin"
+        version = "[1.5.0-beta1]"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "prerelease_named_newest" {
+      description = "A range that names a prerelease installs the newest version inside it, here a prerelease"
+      resource = "module"
+      properties {
+        name = "CwBetaNew"
+        version = "[1.0.0-alpha, 2.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "script_prerelease_named_install" {
+      description = "A range that names a prerelease installs a prerelease script without prerelease set"
+      resource = "script_resource"
+      properties {
+        name = "CwScriptBeta"
+        version = "[1.0.0-alpha, 2.0.0)"
         repository = "cwfeed"
         scope = :all_users
         edition = :pwsh
