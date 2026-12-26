@@ -682,7 +682,9 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   manifest contradicts the version folder. With `:current_user`, a symlink
   or junction between the home and the module directory is an error. The
   update windows keep a stamp
-  per edition, scope and module set, and `help_updated` fails without
+  per edition, scope and module set (on Windows in the registry, under
+  `SOFTWARE\config-weave\update-stamps` in HKLM, or in HKCU for a run that is
+  not elevated; a stamp file of an older release does not count), and `help_updated` fails without
   stamping when every module failed to update.
 
 Module detection uses `Get-Module -ListAvailable` rather than the provider's
@@ -915,7 +917,12 @@ Windows Update itself, and the Group Policy values that steer it. 4 resources:
   playbook loops apply, reboot, apply until nothing is pending. The default
   `query` is `IsInstalled=0 and IsHidden=0 and Type='Software'` (no drivers);
   `source` picks `:default` (WSUS when policy names one),
-  `:windows_update` or `:microsoft_update`. There is no timeout.
+  `:windows_update` or `:microsoft_update`. There is no timeout. The task's
+  script and log are in `C:\Program Files\config-weave\windows-updates`,
+  which only SYSTEM and Administrators can open. The time of the last drained
+  run is in the registry, under `HKLM\SOFTWARE\config-weave\update-stamps`.
+  A stamp file of an older release does not count, so the first check after
+  an upgrade searches.
 - `policy` — the Configure Automatic Updates values (`NoAutoUpdate`,
   `AUOptions` including option 7, the install schedule, reboot behaviour,
   detection frequency).
@@ -1023,8 +1030,13 @@ is not redone on every run.
   - `alt_product_id` (formerly `package_code`) is a second GUID to look for
     under the Uninstall key. `ensure = :absent` removes whichever GUID it
     finds.
-  - Failures quote the error lines from msiexec's verbose log, which is
-    kept under `C:\ProgramData\config-weave\installers\logs`.
+  - Failures quote the error lines from msiexec's verbose log. It is under
+    `C:\Program Files\config-weave\installers\logs`, which only SYSTEM and
+    Administrators can read, and it is kept only when msiexec fails.
+  - `properties` are visible on the msiexec command line, and msiexec writes
+    them to that log. Avoid secrets there. A package that takes one should
+    list the property in `MsiHiddenProperties`, which keeps the value out of
+    the log but not off the command line.
 - `exe_installer` runs an EXE installer. It detects the installation by
   `install_path`, `install_reg` or both. `version` is a
   [version range](#version-ranges) matched against `DisplayVersion` under
@@ -1088,9 +1100,24 @@ for `ensure = :absent`.
 
 Both resources take a local path or an `http://` or `https://` URL, plus an
 optional `sha256` that is checked before anything runs. Downloaded files
-are kept under `C:\ProgramData\config-weave\installers`, one directory per
+are kept under `C:\Program Files\config-weave\installers`, one directory per
 URL. Windows Installer needs an MSI's original file again for repair and
-minor upgrades, so it must not stay in a temp directory.
+minor upgrades, so it must not stay in a temp directory. `args` of
+`exe_installer` are visible on the installer's command line, so avoid
+secrets there.
+
+`windows_updates`, `visual_studio` and `vsix` keep the files they run in the
+same place, each in its own directory. Only administrators can write under
+`C:\Program Files\config-weave`. A run that is not elevated uses
+`%LOCALAPPDATA%\config-weave` instead.
+
+**Older releases** kept these files under `C:\ProgramData\config-weave`.
+Nothing is run from there any more. `msi_package` deletes the msiexec logs an
+older release left there for its `product_id` and `alt_product_id`: such a
+log is drift, once. Delete the logs of other products yourself, from
+`C:\ProgramData\config-weave\installers\logs`. Keep the downloaded MSIs
+beside it while the products are installed: Windows Installer still has that
+path as their source.
 
 **Migrating:** rename `package_code` to `alt_product_id`. `exe_installer`
 no longer runs `path` with `args` to uninstall. It now uses `uninstall_path`
@@ -1098,7 +1125,11 @@ or the registered uninstall command, or `path` with `uninstall_args`.
 
 ### `windows_packages`
 
-Chocolatey, Scoop and winget, one set of resources per manager:
+Chocolatey, Scoop and winget, one set of resources per manager.
+`chocolatey_updated` and `winget_cache_updated` keep the time of their last
+run in the registry, under `SOFTWARE\config-weave\update-stamps` in HKLM, or
+in HKCU for a run that is not elevated. A stamp file of an older release does
+not count, so each runs once after an upgrade.
 
 - Chocolatey: `chocolatey_package` (with a `version` range),
   `chocolatey_source` (URL and `enabled`), `chocolatey_updated` and the
@@ -1273,7 +1304,9 @@ running but Defender does not answer yet, they wait up to two minutes for it.
   - Every installer operation goes through the bootstrapper
     (`https://aka.ms/vs/<major>/release/vs_<product>.exe`, `stable` for 18,
     or `bootstrapper`) with `--wait`. A download is retried three times
-    and must carry a valid Authenticode signature before it runs.
+    and must carry a valid Authenticode signature before it runs. It is kept
+    under `C:\Program Files\config-weave\visual_studio`, where only
+    administrators can write.
   - Exit 3010 or 1641 is reported as reboot required. Any other failure
     names the exit code's meaning, the newest `dd_setup_*.log` (for SYSTEM
     under `C:\Windows\SystemTemp`) and the lines of its `_errors` log.
@@ -1311,7 +1344,8 @@ workload, add a component, trim it again with `exact`, and uninstall.
   VSIXInstaller's installs land). `source` is a path, a URL or a
   Marketplace item name (fetched at the exact `version`, or at the newest
   version the gallery lists inside the range, or at its newest version when
-  `version` is empty); the package must carry `id`, at a version inside the
+  `version` is empty) and kept under `C:\Program Files\config-weave\vsix`,
+  where only administrators can write; the package must carry `id`, at a version inside the
   range, before it is installed. Nothing runs while that instance's `devenv.exe` is open. A
   per-user uninstall only marks the directory for deletion at the next
   `devenv` start, so the resource deletes what VSIXInstaller left behind.
