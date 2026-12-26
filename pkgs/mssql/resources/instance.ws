@@ -169,13 +169,16 @@ fn recorded_name(feature: string) -> string {
     names.get(feature).unwrap_or("")
 }
 
+// Where setup records the features of the instance with this id.
+fn state_key(id: string) -> string { "HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + id + "\\ConfigurationState" }
+
 // The engine sub-features that an installed engine lacks. Empty with a
 // config_file, which decides the features in place of the param, and when
 // the instance has no such record.
 fn win_missing_features(params: Value) -> Result[List[string], string] {
     let id = common::win_instance_id(instance_name(params)?)?
     if id == "" || common::param_str(params, "config_file", "") != "" { return Ok([]) }
-    let key = "HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + id + "\\ConfigurationState"
+    let key = state_key(id)
     if registry::read(key, "SQL_Engine_Core_Inst")?.is_none() { return Ok([]) }
     let out = []
     for f in feature_list(params)? {
@@ -190,6 +193,49 @@ fn win_missing_features(params: Value) -> Result[List[string], string] {
         }
     }
     Ok(out)
+}
+
+// --- features that setup does not record ---
+//
+// A feature that is still not recorded after a successful setup would start
+// setup again at each run. So its name is kept here, with everything setup
+// had recorded by then, and check refuses it while that record is the same.
+
+fn unrecorded_key(id: string) -> string { "HKLM\\SOFTWARE\\config-weave\\mssql\\unrecorded\\" + id }
+
+fn recorded_names(id: string) -> Result[string, string] {
+    Ok(registry::value_names(state_key(id), Value::Null)?.join(", "))
+}
+
+fn unrecorded_error(id: string, features: List[string], recorded: string) -> string {
+    let names = features.map(|f| f + " (as " + recorded_name(f) + ")").join(", ")
+    "SQL Server setup succeeded, but did not record " + names + " under " + state_key(id) + ", which has: " + recorded +
+        ". Setup does not run for it again while that stays the same; remove it from 'features', or delete the registry key " + unrecorded_key(id) + " to try again"
+}
+
+// Call it after a successful setup run.
+fn win_features_recorded(params: Value) -> Result[unit, string] {
+    let missing = win_missing_features(params)?
+    if missing.is_empty() { return Ok(()) }
+    let id = common::win_instance_id(instance_name(params)?)?
+    let recorded = recorded_names(id)?
+    for f in missing { registry::write(unrecorded_key(id), f, Value::String(recorded), "sz")? }
+    Err(unrecorded_error(id, missing, recorded))
+}
+
+// An error when setup already ran for one of the missing features.
+fn win_refuse_unrecorded(params: Value, missing: List[string]) -> Result[unit, string] {
+    if missing.is_empty() { return Ok(()) }
+    let id = common::win_instance_id(instance_name(params)?)?
+    let recorded = recorded_names(id)?
+    let tried = []
+    for f in missing {
+        if let Some(v) = registry::read(unrecorded_key(id), f)? {
+            if v.as_string().unwrap_or("") == recorded { tried.push(f) }
+        }
+    }
+    if tried.is_empty() { return Ok(()) }
+    Err(unrecorded_error(id, tried, recorded))
 }
 
 fn win_server_key(inst: string) -> Result[string, string] {
@@ -345,7 +391,9 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
     if have.is_empty() { return Ok(CheckResult::NotConfigured) }
     if want_sql_auth(params)? && common::param_str(params, "sa_password", "") == "" { return Err("security_mode = :sql requires an 'sa_password'") }
     let drift = split[1].map(|c| "features:" + c)
-    for f in win_missing_features(params)? { drift.push("features:" + f) }
+    let missing = win_missing_features(params)?
+    win_refuse_unrecorded(params, missing)?
+    for f in missing { drift.push("features:" + f) }
     if have.contains("SQL") {
         let tools = tools_installed()
         if !tools {
@@ -360,6 +408,7 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
         // restarts it and compares the rest then.
         let pending = common::restart_pending(common::win_service_name(inst))?
         if pending { drift.push("restart") }
+        for d in common::dependents_left(common::win_service_name(inst))? { drift.push("stopped:" + d) }
         if tools && !pending {
             for d in sql_drift(params)? { drift.push(d) }
             for d in win_tsql_drift(params)? { drift.push(d) }
@@ -553,6 +602,9 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
                 ", but config_file replaces the generated setup options, so config-weave cannot add only those features; add them to the instance yourself")
         }
         let r = win_install(params, features)?
+        if let Err(e) = win_features_recorded(params) {
+            return Err(if r == ApplyResult::RebootRequired { e + " (setup also asks for a reboot)" } else { e })
+        }
         if r == ApplyResult::RebootRequired {
             if engine && common::param_bool(params, "install_tools", true) && !tools_installed() { win_install_tools(params)? }
             return Ok(r)
@@ -575,6 +627,8 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
         log::info("restarting " + svc + " to apply " + (if reg.is_empty() { "the settings of an earlier run" } else { reg.map(|r| r[0]).join(", ") }))
         common::win_restart_engine(inst)?
         common::wait_for_engine(conn(params)?, 120)?
+    } else if !common::dependents_left(svc)?.is_empty() {
+        common::restart_done(svc)?
     }
 
     sql_drift(params)?
