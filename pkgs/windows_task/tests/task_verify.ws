@@ -86,6 +86,20 @@ fn verify(facts: Value) -> Result[bool, string] {
         "if ($sddl -notmatch 'S-1-5-32-546|;BG\\)') {{ $bad.Add('drift lost its access list: ' + $sddl) }}\n" +
         "Run '\\cwseed\\drift' 'drift' 'nt authority\\system'\n" +
         "\n" +
+        "$x = Read '\\cwseed\\lastday'\n" +
+        "Same 'last day' ($x.Triggers.CalendarTrigger.ScheduleByMonth.DaysOfMonth.Day -join ',') 'Last'\n" +
+        "$x = Read '\\cwseed\\lastweek'\n" +
+        "$s = $x.Triggers.CalendarTrigger.ScheduleByMonthDayOfWeek\n" +
+        "Same 'last week' ($s.Weeks.Week -join ',') 'Last'\n" +
+        "Same 'last weekday' $s.DaysOfWeek.FirstChild.LocalName 'Monday'\n" +
+        "$x = Read '\\cwseed\\restart'\n" +
+        "Same 'restart count' ([int]$x.Settings.RestartOnFailure.Count) 0\n" +
+        "Same 'restart interval' $x.Settings.RestartOnFailure.Interval ''\n" +
+        "$x = Read '\\cwseed\\keepsystem'\n" +
+        "Same 'changed description' $x.RegistrationInfo.Description 'changed'\n" +
+        "Same 'unchanged account' (Sid $x.Principals.Principal.UserId) 'S-1-5-18'\n" +
+        "Run '\\cwseed\\keepsystem' 'keepsystem' 'nt authority\\system'\n" +
+        "\n" +
         "$x = Read '\\cwseed\\toggle'\n" +
         "Same 'toggle' ($x.Settings.Enabled + ' ' + $x.Principals.Principal.LogonType) 'false Password'\n" +
         "$x = Read '\\cwseed\\group'\n" +

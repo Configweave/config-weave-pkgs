@@ -981,7 +981,15 @@ Behaviour worth knowing before writing a playbook:
   rewrite or tracing rule, or any other collection entry fails with the
   message of IIS, also with `ensure = :absent`. A site or directory that does
   not exist, or a section whose module is not installed, does count as
-  absent.
+  absent. So does an element of a site whose physical directory does not
+  exist, unless `applicationHost.config` holds it for that site: IIS cannot
+  remove it there until the directory is back, so that is an error.
+- **TLS settings of a `binding` are left alone unless named.** `ssl_flags`
+  says only how the certificate is found. `disable_http2`,
+  `disable_ocsp_stapling`, `disable_quic`, `disable_tls13`,
+  `disable_legacy_tls` and `negotiate_client_certificate` each own one
+  setting, and are compared both in the configuration and in HTTP.sys, which
+  enforces them.
 - **Secrets stay off the command line.** Passwords (app pool,
   anonymous authentication, virtual directory, PFX import, central
   certificate store) reach PowerShell through the environment and are
@@ -1610,7 +1618,8 @@ four VMs.
   value, and changes nothing. Write the value to keep the limit, or `any` to
   remove it (`profile = :any`). A step that manages a built-in Windows rule
   must therefore name its program and service, and each other limit it has.
-  On a new rule a filter left out means any.
+  On a new rule a filter left out means any. Only `:tcp` and `:udp` have
+  ports: a port with another protocol is an error that changes nothing.
 - `firewall_profile`: enabled state, default inbound and outbound action, and
   logging of the Domain, Private and Public profiles. Settings left out are
   not managed.
@@ -1624,6 +1633,12 @@ when you take a limit out of a step: write `any` in its place, or the step
 fails on the machines that have the limit. A step that moves a rule with a
 port to a protocol without ports needs `local_port = "any"` (or
 `remote_port = "any"`).
+
+**Behaviour change:** a `firewall_rule` step that gives `local_port` or
+`remote_port` a port with `protocol = :any`, `:icmpv4` or `:icmpv6` is an
+error now, and nothing is changed. Such a step used to ignore the port, so the
+rule was wider than the step read. Write `any` as the port or leave it empty,
+or use `:tcp` or `:udp`. A step with `ensure = :absent` still deletes the rule.
 
 ### `windows_defender`
 

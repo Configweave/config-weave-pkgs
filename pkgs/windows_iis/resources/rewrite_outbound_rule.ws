@@ -26,9 +26,9 @@ fn rule_name(params: Value) -> Result[string, string] {
 
 fn probe(params: Value) -> Result[string, string] {
     common::ps_out(
-        "$r = @(CwRead {{ Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
-        common::ps_q(rules_filter() + "/rule") + " | Where-Object {{ [string]$_.name -eq " +
-        common::ps_q(rule_name(params)?) + " }} }}); " +
+        "$r = @(" + common::read(params, common::scope_delegated(params)?, rules_filter() + "/rule", rules_filter(),
+            [["name", rule_name(params)?]]) + " | Where-Object {{ [string]$_.name -eq " +
+        common::ps_q(rule_name(params)?) + " }}); " +
         "if ($r.Count -eq 0) {{ 'ABSENT' }} else {{ $x = $r[0]; " +
         "[pscustomobject]@{{ name = [string]$x.name; " +
         "enabled = CwV($x.enabled); stop_processing = CwV($x.stopProcessing); " +

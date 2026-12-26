@@ -385,7 +385,7 @@ package "windows_iis" {
     param "port" { description = "TCP port" type = "int" default = 80 }
     param "host_header" { description = "Host header to match; empty matches any host" type = "string" default = "" }
     param "ssl_flags" {
-      description = "sslFlags: how an https binding finds its certificate"
+      description = "The lowest two bits of sslFlags: how an https binding finds its certificate. The other bits are the TLS settings below"
       type = "symbol"
       default = :none
 
@@ -394,6 +394,12 @@ package "windows_iis" {
       symbol "central_cert_store"    { description = "Take the certificate from the central certificate store by file name; certificate_thumbprint must be empty" }
       symbol "sni_central_cert_store" { description = "Server Name Indication with the central certificate store" }
     }
+    param "disable_http2" { description = "true turns HTTP/2 off for the binding, false turns it on. Omitted leaves it alone, as for each TLS setting below. These settings need protocol = :https, cannot be true with the central certificate store, and are compared in the configuration and in HTTP.sys. A setting this version of Windows does not support is an error" type = "bool" }
+    param "disable_ocsp_stapling" { description = "true turns OCSP stapling off for the binding, false turns it on" type = "bool" }
+    param "disable_quic" { description = "true turns QUIC, and so HTTP/3, off for the binding, false turns it on" type = "bool" }
+    param "disable_tls13" { description = "true turns TLS 1.3 over TCP off for the binding, false turns it on" type = "bool" }
+    param "disable_legacy_tls" { description = "true turns TLS 1.0 and 1.1 off for the binding, false turns them on where the system allows them" type = "bool" }
+    param "negotiate_client_certificate" { description = "true has HTTP.sys ask for the client certificate during the TLS handshake, false turns that off. Needs Windows Server 2025" type = "bool" }
     param "certificate_thumbprint" { description = "SHA-1 thumbprint of the certificate to bind; required for https unless certificate_subject is given or ssl_flags uses the central certificate store" type = "string" default = "" }
     param "certificate_subject" { description = "Subject of the certificate to bind, such as CN=www.example.com, looked up in certificate_store when certificate_thumbprint is empty. This is how a binding follows a certificate another step created, since a thumbprint is not known until then" type = "string" default = "" }
     param "certificate_store" {
@@ -4407,6 +4413,177 @@ package "windows_iis" {
       resource = "binding"
       expect = "already_configured"
       properties { site = "weave-ghost-site" port = 8080 ensure = :absent }
+    }
+  }
+
+  // On its own machine, not in group win2025: it needs no state of the
+  // other tests, so it runs alone with a filter.
+  test "missing_directory_has_no_web_config" {
+    description = "A site or virtual directory whose physical directory does not exist has no web.config, so an element is absent there unless applicationHost.config holds it"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes, pipes or angle brackets.
+    // IIS wants the directories to be there while it is configured.
+    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; Import-Module WebAdministration; mkdir C:\\weave-gone,C:\\weave-gonevd; New-Website -Name weave-gone -Port 8090 -PhysicalPath C:\\weave-gone; New-WebVirtualDirectory -Site 'Default Web Site' -Name gonevd -PhysicalPath C:\\weave-gonevd; Add-WebConfigurationProperty -PSPath MACHINE/WEBROOT/APPHOST -Location weave-gone -Filter system.webServer/httpProtocol/customHeaders -Name . -Value @{name='X-Weave-Kept';value='1'}; rmdir C:\\weave-gone,C:\\weave-gonevd"
+    verify = "tests/iis_missing_directory_verify.ws"
+
+    step "header" {
+      description = "A header of the site"
+      resource = "response_header"
+      expect = "already_configured"
+      properties { site = "weave-gone" name = "X-Weave-Ghost" ensure = :absent }
+    }
+
+    step "header_web_config" {
+      description = "The same in the web.config"
+      resource = "response_header"
+      expect = "already_configured"
+      properties { site = "weave-gone" store = :web_config name = "X-Weave-Ghost" ensure = :absent }
+    }
+
+    step "header_virtual_directory" {
+      description = "The same for a virtual directory of a site that is there"
+      resource = "response_header"
+      expect = "already_configured"
+      properties { site = "Default Web Site" path = "/gonevd" name = "X-Weave-Ghost" ensure = :absent }
+    }
+
+    step "generic_element" {
+      description = "The generic collection resource"
+      resource = "config_collection_element"
+      expect = "already_configured"
+      properties {
+        site = "weave-gone"
+        filter = "system.webServer/httpProtocol"
+        collection_name = "customHeaders"
+        keys = { name: "X-Weave-Ghost" }
+        ensure = :absent
+      }
+    }
+
+    step "tracing_rule" {
+      description = "A failed request tracing rule"
+      resource = "failed_request_tracing_rule"
+      expect = "already_configured"
+      properties { site = "weave-gone" content_path = "*.aspx" ensure = :absent }
+    }
+
+    step "rewrite_rule" {
+      description = "A rewrite rule"
+      resource = "rewrite_rule"
+      expect = "already_configured"
+      properties { site = "weave-gone" name = "weave-ghost" ensure = :absent }
+    }
+
+    step "outbound_rule" {
+      description = "An outbound rewrite rule"
+      resource = "rewrite_outbound_rule"
+      expect = "already_configured"
+      properties { site = "weave-gone" name = "weave-ghost" ensure = :absent }
+    }
+
+    step "pre_condition" {
+      description = "An outbound pre-condition"
+      resource = "rewrite_pre_condition"
+      expect = "already_configured"
+      properties { site = "weave-gone" name = "weave-ghost" ensure = :absent }
+    }
+
+    // IIS cannot change the settings of the site while its directory is
+    // missing, so the removal must not report success.
+    step "header_in_application_host" {
+      description = "A header that applicationHost.config holds for the site is not absent"
+      resource = "response_header"
+      expect = "error"
+      properties { site = "weave-gone" name = "x-weave-kept" ensure = :absent }
+    }
+  }
+
+  // On its own machine, not in group win2025: it needs no state of the other
+  // tests, so it runs alone with a filter.
+  test "binding_tls_flags_converge" {
+    description = "A binding keeps the TLS flags its step does not name, and the flags it names reach both the configuration and HTTP.sys"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes, pipes or angle brackets. B
+    // adds a binding with one sslFlags value, attaches the certificate, which
+    // is what copies the flags to HTTP.sys, and then sets another value.
+    // 96 is no TLS 1.3 (32) and no legacy TLS (64).
+    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; Import-Module WebAdministration; $t = (New-SelfSignedCertificate -DnsName weave-tls.local -CertStoreLocation Cert:\\LocalMachine\\My).Thumbprint; $f = 'system.applicationHost/sites/site[@name=''Default Web Site'']/bindings'; $a = 'MACHINE/WEBROOT/APPHOST'; function B($i, $first, $then) { Add-WebConfigurationProperty -PSPath $a -Filter $f -Name . -Value @{protocol='https';bindingInformation=$i;sslFlags=$first}; $q = $f + '/binding[@bindingInformation=''' + $i + ''']'; (Get-WebConfiguration -PSPath $a -Filter $q).AddSslCertificate($t, 'My'); Set-WebConfigurationProperty -PSPath $a -Filter $q -Name sslFlags -Value $then }; B '*:8441:' 96 96; B '*:8442:weave-tls.local' 96 96; B '*:8443:' 0 0; B '*:8444:' 0 96; B '*:8445:' 96 96"
+    verify = "tests/iis_binding_tls_flags_verify.ws"
+
+    step "kept" {
+      description = "Flags the step does not name are no drift"
+      resource = "binding"
+      expect = "already_configured"
+      properties { site = "Default Web Site" protocol = :https port = 8441 certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "kept_with_sni" {
+      description = "Turning SNI on keeps the other flags"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8442 host_header = "weave-tls.local" ssl_flags = :sni certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "set_without_certificate" {
+      description = "Flags on a binding whose certificate the step does not name"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8443 disable_http2 = true disable_ocsp_stapling = true disable_quic = true disable_tls13 = true disable_legacy_tls = true }
+    }
+
+    step "set_in_configuration_only" {
+      description = "Flags that the configuration has and HTTP.sys lacks are drift"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8444 disable_tls13 = true disable_legacy_tls = true }
+    }
+
+    step "one_cleared" {
+      description = "false clears one flag and leaves the other"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8445 disable_tls13 = false certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "new_binding" {
+      description = "A new binding gets its flags"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8446 host_header = "weave-tls.local" ssl_flags = :sni disable_legacy_tls = true negotiate_client_certificate = true certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "http_refused" {
+      description = "The flags need an https binding"
+      resource = "binding"
+      expect = "error"
+      properties { site = "Default Web Site" port = 80 disable_tls13 = true }
+    }
+
+    step "central_store_refused" {
+      description = "IIS has no TLS flags with the central certificate store"
+      resource = "binding"
+      expect = "error"
+      properties { site = "Default Web Site" protocol = :https port = 8447 host_header = "weave-tls.local" ssl_flags = :sni_central_cert_store disable_tls13 = true }
+    }
+  }
+
+  // Windows Server 2022 has all TLS settings but the client certificate one.
+  // It takes the bit into the configuration and HTTP.sys never gets it.
+  test "binding_tls_flags_windows_2022" {
+    description = "On Windows Server 2022 the TLS settings of a binding converge, and one it does not support is an error"
+    template = "x86_64/windows-server-2022"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes, pipes or angle brackets.
+    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; New-SelfSignedCertificate -DnsName weave-tls.local -CertStoreLocation Cert:\\LocalMachine\\My"
+
+    step "supported" {
+      description = "A new binding without TLS 1.3, legacy TLS, QUIC, HTTP/2 and OCSP stapling"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8441 disable_http2 = true disable_ocsp_stapling = true disable_quic = true disable_tls13 = true disable_legacy_tls = true certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "unsupported" {
+      description = "HTTP.sys does not take the client certificate setting over"
+      resource = "binding"
+      expect = "error"
+      properties { site = "Default Web Site" protocol = :https port = 8442 negotiate_client_certificate = true certificate_subject = "CN=weave-tls.local" }
     }
   }
 
