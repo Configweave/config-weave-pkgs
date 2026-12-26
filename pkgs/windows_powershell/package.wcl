@@ -31,7 +31,11 @@ package "windows_powershell" {
   // supported), which is what powershell-lts ships. The lookup needs the network; when it
   // fails, the step errors and names the URL rather than passing. :absent
   // never looks the release up. With :zip and :tarball, latest needs an
-  // explicit install_root, whose build each new release replaces. With
+  // explicit install_root, whose build each new release replaces. On the
+  // stable channel, :msi and :winget follow the newest stable release that
+  // offers an MSI (7.7 has none): when the current release has no MSI and is
+  // newer than the installed build, check walks PowerShell's release tags
+  // downwards, asks GitHub for each MSI, and logs the newer release. With
   // :repo the package is pinned to the resolved release, so a repository
   // that has not published it yet is apply's error (Debian 12's preview
   // line trails the release, for example).
@@ -55,15 +59,15 @@ package "windows_powershell" {
       symbol "present" { description = "Install PowerShell" }
       symbol "absent"  { description = "Uninstall PowerShell" }
     }
-    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly; any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). \"latest\" tracks the channel's current release (an older build is drift; needs the network); empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
+    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly; any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). \"latest\" tracks the channel's current release (an older build is drift, a newer one is never downgraded; needs the network). With :msi and :winget on channel :stable, \"latest\" is the newest stable release that offers an MSI: when a newer release has none, the step is still converged and the log names that release and :zip. An exact version without an MSI is an error with :msi and :winget; empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
     param "channel" {
       description = "Release channel: which product is installed, and which release version = \"latest\" resolves to"
       type = "symbol"
       default = :stable
 
-      symbol "stable"  { description = "The current stable release" }
-      symbol "lts"      { description = "The current long-term-servicing release. On Linux :repo installs the powershell-lts package, reached as pwsh-lts; on Windows an LTS release is the same MSI, zip and winget package as any other, so set `version` to the LTS release or to \"latest\"" }
-      symbol "preview"  { description = "The current preview release, which installs alongside stable as pwsh-preview" }
+      symbol "stable"  { description = "The current stable release; with version = \"latest\", :msi and :winget take the newest stable release that offers an MSI" }
+      symbol "lts"      { description = "The current long-term-servicing release. On Linux :repo installs the powershell-lts package, reached as pwsh-lts; on Windows an LTS release is the same MSI, zip and winget package as any other, so set `version` to the LTS release or to \"latest\", which is an error with :msi and :winget when that LTS release has no MSI" }
+      symbol "preview"  { description = "The current preview release, which installs alongside stable as pwsh-preview. A preview without an MSI (7.7) is an error with :msi; use :zip" }
     }
     param "method" {
       description = "How the build is installed"
@@ -71,15 +75,15 @@ package "windows_powershell" {
       default = :auto
 
       symbol "auto"    { description = "Pick :msi on Windows and :repo on Linux" }
-      symbol "winget"  { description = "Windows: winget install Microsoft.PowerShell, as its MSI at machine scope; not for channel :preview, which winget offers only as MSIX" }
-      symbol "msi"     { description = "Windows: download the release MSI and run msiexec" }
-      symbol "zip"     { description = "Windows: download the release zip and extract it — the side-by-side method" }
+      symbol "winget"  { description = "Windows: winget install Microsoft.PowerShell, as its MSI at machine scope, so only for releases that have an MSI; not for channel :preview, which winget offers only as MSIX" }
+      symbol "msi"     { description = "Windows: download the release MSI and run msiexec; only for releases that have an MSI (7.7.0 and 7.7.1 have none)" }
+      symbol "zip"     { description = "Windows: download the release zip and extract it — the side-by-side method. \"latest\" is the newest release, also when it has no MSI" }
       symbol "repo"    { description = "Linux: register packages.microsoft.com and install the distro package" }
       symbol "tarball" { description = "Linux: download the release tar.gz and extract it — the side-by-side method" }
     }
     param "install_root" { description = "Directory the :zip / :tarball methods extract into; empty uses a root named for the full version (C:\\Program Files\\PowerShell\\<version>, /opt/microsoft/powershell/<version>). A root a package manager owns is refused" type = "string" default = "" }
     param "url" { description = "Explicit download URL for :msi / :zip / :tarball; empty derives it from the version and platform" type = "string" default = "" }
-    param "latest_url" { description = "Release metadata version = \"latest\" reads: JSON: either PowerShell's tools/metadata.json or a buildinfo document whose ReleaseTag names the release (v7.6.7). Empty uses https://raw.githubusercontent.com/PowerShell/PowerShell/master/tools/metadata.json; set it to a mirror to track latest without reaching GitHub" type = "string" default = "" }
+    param "latest_url" { description = "Release metadata version = \"latest\" reads: JSON: either PowerShell's tools/metadata.json or a buildinfo document whose ReleaseTag names the release (v7.6.7). Empty uses https://raw.githubusercontent.com/PowerShell/PowerShell/master/tools/metadata.json; set it to a mirror to track latest without reading GitHub's copy. :msi (without url) and :winget on channel :stable still look on github.com for the release's MSI when the installed build is older than the release" type = "string" default = "" }
     param "sha256" { description = "Expected SHA-256 of the downloaded artefact; empty skips the check" type = "string" default = "" }
     param "add_path" { description = "MSI ADD_PATH: put the install directory on the machine PATH" type = "bool" default = true }
     param "enable_remoting" { description = "MSI ENABLE_PSREMOTING: register the PowerShell 7 WinRM endpoint during install" type = "bool" default = false }
