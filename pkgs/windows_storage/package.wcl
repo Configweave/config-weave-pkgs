@@ -55,4 +55,10 @@ package "windows_storage" {
     lab = "tests/disk-lab"
     script = "tests/data_disks.ws"
   }
+
+  scenario "shared_disk" {
+    description = "volume never clears another partition of the disk for a step that names only one drive letter: cluster size drift, partition style drift, ensure = :absent, and a free letter on the selected disk"
+    lab = "tests/disk-lab"
+    script = "tests/shared_disk.ws"
+  }
 }
