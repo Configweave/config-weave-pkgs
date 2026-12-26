@@ -495,7 +495,9 @@ printf "$timer" > $E/cw-tpl@a.timer
 printf '[Slice]\nTasksMax=88\n' > $E/cw-room.slice
 printf '[Service]\nSlice=cw-room.slice\nExecStart=/bin/sleep 3600\n' > $L/cw-inroom.service
 systemctl daemon-reload
-systemctl enable --now cw-tpl@a.timer
+printf '[Service]\nExecStart=/bin/sleep 3600\n[Install]\nWantedBy=multi-user.target\n' > $L/cw-stray.service
+printf 'stray\n' > $E/cw-stray
+systemctl enable --now cw-tpl@a.timer cw-stray.service
 systemctl start cw-inroom
 for u in cw-live.timer cw-live.socket cw-linked.timer cw-over.timer cw-named.timer; do systemctl is-active $u; done
 SH
@@ -535,6 +537,13 @@ SH
       description = "Delete the file of an instance whose template is there"
       resource = "unit_file"
       properties { name = "cw-tpl@a.timer" ensure = :absent daemon_reload = true }
+    }
+
+    // systemctl reads cw-stray as cw-stray.service.
+    step "stray" {
+      description = "Delete a file without a unit type next to a running service of that name"
+      resource = "unit_file"
+      properties { name = "cw-stray" ensure = :absent daemon_reload = true }
     }
 
     step "slice" {

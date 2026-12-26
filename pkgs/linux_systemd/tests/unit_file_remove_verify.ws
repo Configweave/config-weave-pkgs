@@ -38,6 +38,11 @@ fn problems() -> Result[List[string], string] {
     if sh("systemctl is-enabled cw-tpl@a.timer")? != "enabled" { errs.push("cw-tpl@a.timer was disabled, although its template is there") }
     if fs::lexists(d + "cw-room.slice") { errs.push("cw-room.slice still present") }
     if active("cw-inroom.service")? != "active" { errs.push("deleting cw-room.slice stopped the service in it") }
+
+    // A file without a unit type is no unit, whatever systemctl makes of it.
+    if fs::lexists(d + "cw-stray") { errs.push("cw-stray still present") }
+    if active("cw-stray.service")? != "active" { errs.push("deleting the file cw-stray stopped cw-stray.service") }
+    if sh("systemctl is-enabled cw-stray.service")? != "enabled" { errs.push("deleting the file cw-stray disabled cw-stray.service") }
     Ok(errs)
 }
 
