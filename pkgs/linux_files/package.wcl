@@ -728,7 +728,7 @@ SETUP
     step "link_download" {
       description = "The same for a download through a symlink"
       resource = "file"
-      properties { path = "/srv/cw-private/link-download" url = "http://127.0.0.1:8080/payload" size = 8 }
+      properties { path = "/srv/cw-private/link-download" url = "http://127.0.0.1:8080/payload" sha256 = "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b" }
     }
   }
 
