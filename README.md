@@ -349,13 +349,25 @@ Differences:
 
 Local users, groups and per-user sudo rules. 3 resources:
 
-- `user` — `uid`, primary `group` (name or gid), `home` and `shell`, each
-  compared only when set and reconciled on an existing user with one
-  `usermod`. A new `home` is moved there with `usermod -m`, unless the
-  directory already exists: then it is adopted as it is and the old home is
-  left in place. `system` only applies at creation; an existing account on
-  the wrong side of `UID_MIN` is an error unless `uid` is set. `:absent`
-  takes `remove_home` (`userdel -r`).
+- `user` — `uid`, primary `group` (name or gid), `home`, `shell`, `comment`,
+  supplementary `groups`, `expires`, `password_hash` and `locked`, each
+  compared only when set and reconciled on an existing user with `usermod`.
+  A new `home` is moved there with `usermod -m`, unless the directory already
+  exists: then it is adopted as it is and the old home is left in place.
+  `create_home = false` creates no home directory and moves none. `system`
+  only applies at creation; an existing account on the wrong side of
+  `UID_MIN` is an error unless `uid` is set. `:absent` takes `remove_home`
+  (`userdel -r`), and ends with an error when the account is deleted but
+  `userdel` left the home directory in place.
+  - `groups` lists local groups by name or gid, and they must exist.
+    `groups_mode = :additive` (the default) adds the user to them, and
+    `:exact` also removes the user from every other supplementary group.
+  - `password_hash` takes a crypt(3) hash, or `*` for an account that no
+    password opens: write it as `secret("...")`. A plain password is refused.
+    The hash goes to `chpasswd -e` on stdin, never on a command line.
+  - `locked` locks or unlocks the password and does not stop an SSH key.
+    `expires` (`YYYY-MM-DD` or `never`) with a past date closes the account.
+    A new hash keeps an existing lock unless `locked = false` is set.
 - `group` — `gid` is reconciled with `groupmod -g`, which does not re-own
   files carrying the old gid. `:absent` fails while the group is still a
   user's primary group, so remove the user first with `requires`.
@@ -378,6 +390,11 @@ Only `/etc/passwd` and `/etc/group` are read: an LDAP or SSSD account of the
 same name is not treated as local. Names are letters, digits, `_`, `.` and
 `-`, not starting with `-` or `.`; `home` and `shell` are absolute paths;
 `commands` is one non-empty line.
+
+`user` and `group` run the tools of shadow-utils. Alpine has no `useradd`,
+`usermod` or `groupadd`: a step that has to change something there fails with
+exit 127 until the apk package `shadow` is installed, for example by a
+`linux_apk.package` step that the `user` step `requires`.
 
 ### `linux_ssh`
 
