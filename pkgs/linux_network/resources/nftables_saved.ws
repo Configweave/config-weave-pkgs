@@ -104,6 +104,6 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let p = saved_path()?
     let text = wanted()?
     if !is_saved(p, text) { save(p, text)? }
-    if state != "enabled" { common::run("systemctl enable " + unit(), "systemctl enable " + unit())? }
+    if state != "enabled" { let out = common::run("systemctl enable " + unit(), "systemctl enable " + unit())? }
     Ok(ApplyResult::Success)
 }
