@@ -94,7 +94,7 @@ package "windows_network" {
     // Addresses and ports stay strings: they carry ranges and CIDR, which a
     // closed symbol set cannot express.
     param "local_port" { description = "Local ports, comma-separated, each a port or range, e.g. 443 or 80,8000-8010; empty means any. Only applied and compared for :tcp and :udp; other protocols get Any" type = "string" default = "" }
-    param "remote_address" { description = "Remote addresses, comma-separated: addresses, ranges, CIDR subnets or keywords such as LocalSubnet, e.g. 10.0.0.0/8; empty means any. Compared the way Windows stores them (a /32 or /128 is a bare address, host bits are cleared)" type = "string" default = "" }
+    param "remote_address" { description = "Remote addresses, comma-separated: addresses, ranges, CIDR subnets or keywords such as LocalSubnet, e.g. 10.0.0.0/8; empty means any. Every spelling of an address or subnet compares equal (a /32 or /128 is a bare address, host bits are ignored)" type = "string" default = "" }
     param "enabled" { description = "Whether the rule is enabled" type = "bool" default = true }
   }
 
@@ -250,9 +250,9 @@ package "windows_network" {
     }
   }
 
-  // Windows stores the short spelling with the host bits cleared. The seeded
-  // rule holds the wanted subnets already, so it must read as converged from
-  // the start.
+  // Windows stores the short lowercase spelling, and unlike IPv4 keeps the
+  // host bits as written. The seeded rule covers the wanted subnets already,
+  // so it must read as converged from the start.
   test "firewall_rule_ipv6_converges" {
     description = "IPv6 subnets, addresses and ranges converge in every spelling"
     template = "x86_64/windows-server-2025"
