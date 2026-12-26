@@ -391,11 +391,11 @@ fn win_config_ini(params: Value, features: List[string]) -> Result[string, strin
 }
 
 // Runs setup.exe with `args`; 3010 means it wants a reboot. A URL is
-// downloaded (retried, see common::download_verified) for the run and
+// downloaded and checked for the run (see common::microsoft_installer) and
 // deleted afterwards.
 fn win_run_setup(params: Value, args: string) -> Result[ApplyResult, string] {
     let setup = common::require(params, "setup_path")?
-    let got = common::local_installer(setup, "sqlserver-setup.exe", "")?
+    let got = common::microsoft_installer(setup, "sqlserver-setup.exe", common::param_str(params, "setup_sha256", ""), "setup_sha256")?
     let extra = common::param_str(params, "extra_args", "")
     let all = if extra != "" { args + " " + extra } else { args }
     let script = "$c = (Start-Process -FilePath " + common::ps_q(got[0]) + " -ArgumentList " + common::ps_q(all) + " -Wait -PassThru).ExitCode; exit $c"
@@ -454,11 +454,11 @@ fn tools_msi_url(params: Value) -> Result[string, string] {
     Err("no go-sqlcmd MSI in the latest release")
 }
 
-// The MSI is downloaded host-side (retried, see common::download_verified)
-// and deleted after the install.
+// The MSI is downloaded and checked host-side (see
+// common::microsoft_installer) and deleted after the install.
 fn win_install_tools(params: Value) -> Result[unit, string] {
     let url = tools_msi_url(params)?
-    let got = common::local_installer(url, "go-sqlcmd.msi", "")?
+    let got = common::microsoft_installer(url, "go-sqlcmd.msi", common::param_str(params, "tools_sha256", ""), "tools_sha256")?
     let script = "$ErrorActionPreference = 'Stop'; " +
         "$p = Start-Process msiexec.exe -ArgumentList '/i', ('\"' + " + common::ps_q(got[0]) + " + '\"'), '/qn', '/norestart' -Wait -PassThru; " +
         "if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw ('msiexec exited ' + $p.ExitCode) }}"

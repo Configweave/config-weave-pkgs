@@ -17,7 +17,8 @@ package "mssql" {
       symbol "present" { description = "Install the instance and converge its settings" }
       symbol "absent"  { description = "Uninstall the instance (Linux: removes the mssql-server package; data under /var/opt/mssql is kept)" }
     }
-    param "setup_path"            { description = "Windows only: local path or HTTP(S) URL of SQL Server setup.exe (or an extracted media root); needed to install, and for ensure = :absent (runs the uninstall)" type = "string" default = "" }
+    param "setup_path"            { description = "Windows only: local path or HTTP(S) URL of SQL Server setup.exe (or an extracted media root); needed to install, and for ensure = :absent (runs the uninstall). A URL is downloaded to a temp directory, checked (see setup_sha256) and deleted after the run" type = "string" default = "" }
+    param "setup_sha256"          { description = "Windows only: expected SHA-256 of the file at setup_path, checked before it runs. Empty = a file from a URL must carry a valid Microsoft Authenticode signature instead, and a local file is not checked. Set it for a URL that serves a repackaged setup" type = "string" default = "" }
     param "instance"              { description = "Instance name; MSSQLSERVER is the default instance. Letters, digits, _ and $" type = "string" default = "MSSQLSERVER" }
     param "features"              { description = "Windows /FEATURES list, e.g. SQLENGINE,REPLICATION,FULLTEXT or AS. It must name at least one instance feature: SQLENGINE (or SQL, or an engine sub-feature), AS or RS. Each of those components is detected under its own Instance Names key, and one missing from an existing instance is installed with only its own features; engine sub-features (REPLICATION, FULLTEXT, ...) and shared features (IS, MDS, ...) are not compared once their component exists. With ensure = :absent, the features to remove" type = "string" default = "SQLENGINE" }
     param "edition"               { description = "Edition name (Developer, Express, Evaluation, Standard, Enterprise, EnterpriseCore, Web) or a 25-character product key. Compared on an existing instance: Linux changes it with mssql-conf set-edition (stopping the service), Windows reports a difference as an error because an edition upgrade needs setup.exe and a key. A product key is not compared" type = "string" default = "Developer" }
@@ -56,6 +57,7 @@ package "mssql" {
     param "install_tools"         { description = "Also install sqlcmd, which every T-SQL resource in this package needs: mssql-tools18 on Linux, go-sqlcmd on Windows (only when features installs the engine)" type = "bool" default = true }
     param "tools_repo_url"        { description = "Linux only: URL of the repository file providing mssql-tools18; empty = Microsoft's prod repository for this distribution" type = "string" default = "" }
     param "tools_msi_url"         { description = "Windows only: URL of the go-sqlcmd MSI; empty = the latest amd64 MSI from github.com/microsoft/go-sqlcmd" type = "string" default = "" }
+    param "tools_sha256"          { description = "Windows only: expected SHA-256 of the go-sqlcmd MSI, checked before it is installed. Empty = an MSI from a URL must carry a valid Microsoft Authenticode signature instead. It also applies when tools_msi_url is empty, where a new go-sqlcmd release then no longer matches, so set both" type = "string" default = "" }
     param "config_file"           { description = "Windows only: path to a complete ConfigurationFile.ini passed to setup.exe /ConfigurationFile; it replaces the generated one, so the install-time params above are ignored at install" type = "string" default = "" }
     param "extra_args"            { description = "Windows only: extra setup.exe arguments appended verbatim" type = "string" default = "" }
     param "install_timeout"       { description = "Maximum seconds to wait for the installer or mssql-conf" type = "int" default = 3600 }
@@ -1061,6 +1063,14 @@ SETUP
     description = "Silent SQL Server install on Windows, then reconcile the instance, TCP, database, setting, CDC and an availability group"
     lab = "tests/win-install-lab"
     script = "tests/win_install.ws"
+  }
+
+  // What mssql.instance runs from a URL: a small fake setup and a repacked
+  // go-sqlcmd MSI, served inside the VM, so it needs no SQL Server media.
+  scenario "win_download_checks" {
+    description = "Files from setup_path and tools_msi_url run only when they match setup_sha256 or tools_sha256, or carry a valid Microsoft signature"
+    lab = "tests/win-download-lab"
+    script = "tests/win_download_checks.ws"
   }
 
   // Analysis Services, Reporting Services and Master Data Services on a real

@@ -553,9 +553,14 @@ history), `force` and `ensure`.
   everything in it only when `dest` is the top of a git work tree with its
   own `.git` directory. It refuses `/`, top-level directories, symlinks and
   any other directory, also with `force = true`. With `repo` set, it removes
-  only a checkout of that origin. A checkout with local changes or
-  untracked files is removed only with `force = true`. The source
-  repository is never touched.
+  only a checkout of that origin. A checkout with local changes, untracked
+  files, ignored files (such as `.env` or build output), stashes or commits
+  that were never pushed is removed only with `force = true`. The check for
+  pushed commits does not ask the remote: each local branch must be
+  contained in the remote-tracking branches of the checkout, and a detached
+  HEAD in those, in a tag or in the commit that was fetched last. A commit
+  that only a local tag holds is not noticed. The source repository is never
+  touched.
 - All inputs reach git through environment variables, never through shell
   text. `repo` and `ref` may not start with `-`, `ref` allows only the
   characters of a plain ref name, and `repo` may not use the `ext::` or
@@ -1414,6 +1419,9 @@ resource that creates something takes `ensure = :absent`.
   (`install_tools`: go-sqlcmd on Windows, mssql-tools18 on Linux). Windows
   setup reads a generated `ConfigurationFile.ini` that only SYSTEM and
   Administrators can read, so `sa_password` never reaches a command line.
+  A `setup_path` or `tools_msi_url` download, and the default go-sqlcmd MSI,
+  must match `setup_sha256` or `tools_sha256`; without one it must carry a
+  valid Microsoft signature. Nothing runs before that check.
   On Windows each component in `features` is detected under its own
   `Instance Names` key (`SQL` for the engine, `OLAP` for Analysis Services,
   `RS` for the Reporting Services feature of 2016 and older), and a component
@@ -1509,7 +1517,9 @@ image. Two Ubuntu 24.04 VM tests cover the Linux install and removal, and the
 files and compares them byte for byte. The `win_install` vmlab scenario
 covers the Windows install, instance reconcile, TCP restart and availability
 group; `win_bi` covers Analysis Services, Reporting Services and Master Data
-Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media).
+Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
+`win_download_checks` covers what `instance` runs from a URL, without SQL
+Server media.
 
 ## Development
 
