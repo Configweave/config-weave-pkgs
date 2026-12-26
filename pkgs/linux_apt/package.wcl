@@ -410,6 +410,7 @@ SETUP
     verify = "tests/apt_cache_failed_verify.ws"
 
     step "refresh" {
+      description = "Reject a refresh when the source refuses the connection"
       resource = "cache_updated"
       expect = "error"
     }
@@ -426,6 +427,7 @@ SETUP
     verify = "tests/apt_cache_failed_verify.ws"
 
     step "refresh" {
+      description = "Reject a failed fetch even on exit zero"
       resource = "cache_updated"
       expect = "error"
     }
