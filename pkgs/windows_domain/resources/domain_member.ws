@@ -19,6 +19,16 @@ fn secrets(params: Value) -> Map[string, Value] {
     #{ "CW_CRED_PW": Value::String(common::param_str(params, "credential_password", "")) }
 }
 
+// PowerShell defining Get-CwDc, the name of a DC of this machine's domain
+// that accepts the credential. FindOne asks the DC locator, which a local
+// account may do too, and looks for another DC when the one it was given
+// does not answer; binding to the domain's name does neither.
+fn dc_ps() -> string {
+    "function Get-CwDc($user, $pw) {{ " +
+    "$ctx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext('Domain', (Get-CwDsRole).dns, $user, $pw); " +
+    "[System.DirectoryServices.ActiveDirectory.DomainController]::FindOne($ctx).Name }}; "
+}
+
 // PowerShell binding $cdn to the DN of this machine's computer object, $ouDn
 // to that of ou_path, and $ouOk to whether the one sits in the other. The
 // OU's DN is read back from AD, so spelling and case differences do not
@@ -30,11 +40,11 @@ fn secrets(params: Value) -> Map[string, Value] {
 // account, which has no access of its own. Needs common::dsrole_ps().
 fn ou_ps(ou: string, user: string) -> string {
     let cred = user != ""
-    "function Read-CwOu($user, $pw) {{ " +
+    dc_ps() + "function Read-CwOu($user, $pw) {{ " +
     "$filter = '(&(objectCategory=computer)(sAMAccountName=' + $env:COMPUTERNAME + '$))'; " +
     "$dn = " + common::ps_q(ou) + ".Replace('/', '\\/'); " +
     "if ($user) {{ " +
-        "$at = 'LDAP://' + (Get-CwDsRole).dns; " +
+        "$at = 'LDAP://' + (Get-CwDc $user $pw); " +
         "$root = New-Object System.DirectoryServices.DirectoryEntry($at, $user, $pw, 'Secure'); " +
         "$search = New-Object System.DirectoryServices.DirectorySearcher($root, $filter); " +
         "$entry = New-Object System.DirectoryServices.DirectoryEntry(($at + '/' + $dn), $user, $pw, 'Secure') " +
@@ -130,8 +140,7 @@ fn reconcile(params: Value, domain: string, user: string, m: Value) -> Result[Ap
         // Both entries are bound on the same DC by DN, with the credential;
         // a serverless <GUID=...> binding failed MoveTo with "Unspecified
         // error".
-        "$ctx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext('Domain', (Get-CwDsRole).dns, " + common::ps_q(user) + ", $env:CW_CRED_PW); " +
-        "$dc = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain($ctx).FindDomainController().Name; " +
+        "$dc = Get-CwDc " + common::ps_q(user) + " $env:CW_CRED_PW; " +
         "function Entry($dn) {{ New-Object System.DirectoryServices.DirectoryEntry(('LDAP://' + $dc + '/' + $dn.Replace('/', '\\/')), " + common::ps_q(user) + ", $env:CW_CRED_PW, 'Secure') }}; " +
         "(Entry $cdn).MoveTo((Entry $ouDn)); "
     } else { "" }
