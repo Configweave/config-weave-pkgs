@@ -23,7 +23,7 @@ fn links(unit: string) -> Result[string, string] { sh("find /etc/systemd/system/
 fn problems() -> Result[List[string], string] {
     let errs = []
     let d = "/etc/systemd/system/"
-    for unit in ["cw-off.service", "cw-only.timer", "cw-runtime.timer", "cw-nofile.timer"] {
+    for unit in ["cw-off.service", "cw-only.service", "cw-runtime.timer", "cw-nofile.timer"] {
         if fs::read_link(d + unit).unwrap_or("") != "/dev/null" { errs.push(unit + " is not masked in /etc") }
         if enabled(unit)? != "masked" { errs.push(unit + " is " + enabled(unit)?) }
     }
@@ -31,8 +31,8 @@ fn problems() -> Result[List[string], string] {
     if links("cw-off.service")? != "" { errs.push("cw-off.service left " + links("cw-off.service")?) }
     if shell::bash("systemctl start cw-off.service", Value::Null)?.success { errs.push("cw-off.service can be started") }
     // Only the mask was asked for.
-    if active("cw-only.timer")? != "active" { errs.push("masking stopped cw-only.timer") }
-    if links("cw-only.timer")? == "" { errs.push("masking disabled cw-only.timer") }
+    if active("cw-only.service")? != "active" { errs.push("masking stopped cw-only.service") }
+    if links("cw-only.service")? == "" { errs.push("masking disabled cw-only.service") }
 
     for unit in ["cw-back.timer", "cw-backrun.timer", "cw-pkgmask.timer"] {
         if active(unit)? != "active" { errs.push(unit + " is " + active(unit)?) }

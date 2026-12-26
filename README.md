@@ -332,7 +332,7 @@ Differences:
   `unit` does the same for every unit type. `name` carries the suffix
   (`backup.timer`), the body is `content`, and `masked` (`:masked`,
   `:unmasked`, `:unmanaged`) adds the mask. A mask alone does not stop a
-  running unit, and a unit with its file in `/etc/systemd/system` cannot be
+  running service, and a unit with its file in `/etc/systemd/system` cannot be
   masked. A changed mount is unmounted and mounted again, a changed socket
   stops the service it triggers for the restart, and a changed target, slice
   or device is only reloaded.

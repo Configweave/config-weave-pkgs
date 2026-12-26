@@ -79,7 +79,7 @@ package "linux_systemd" {
       type = "symbol"
       default = :unmanaged
 
-      symbol "masked"    { description = "Mask the unit, also over a reboot and an update of its package. This alone does not stop a running unit: add state = :stopped. A unit that has its file in /etc/systemd/system cannot be masked, which is an error in apply. An error together with `content`, state = :running or enabled = :enabled" }
+      symbol "masked"    { description = "Mask the unit, also over a reboot and an update of its package. This alone does not stop a running service, but it ends a running timer: add state = :stopped to be sure that the unit is off. A unit that has its file in /etc/systemd/system cannot be masked, which is an error in apply. An error together with `content`, state = :running or enabled = :enabled" }
       symbol "unmasked"  { description = "Remove the mask, also one made with `systemctl mask --runtime`, before the other parts are enforced. A mask that a package ships in /usr/lib is an error unless `content` overrides it" }
       symbol "unmanaged" { description = "Leave the mask alone" }
     }
@@ -702,16 +702,17 @@ set -e
 E=/etc/systemd/system
 L=/usr/lib/systemd/system
 timer='[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n'
-for u in only runtime back backrun pkgmask bare gone keep local; do
+for u in runtime back backrun pkgmask bare gone keep local; do
 printf '[Service]\nType=oneshot\nExecStart=/bin/true\n' > $L/cw-$u.service
 done
-for u in only runtime back backrun bare gone keep; do printf "$timer" > $L/cw-$u.timer; done
+for u in runtime back backrun bare gone keep; do printf "$timer" > $L/cw-$u.timer; done
 printf "$timer" > $E/cw-local.timer
 printf '[Service]\nExecStart=/bin/sleep 3600\n[Install]\nWantedBy=multi-user.target\n' > $L/cw-off.service
+cp $L/cw-off.service $L/cw-only.service
 ln -s /dev/null $L/cw-pkgmask.timer
 ln -s /dev/null $L/cw-pkgonly.timer
 systemctl daemon-reload
-systemctl enable --now cw-off.service cw-only.timer cw-gone.timer cw-local.timer
+systemctl enable --now cw-off.service cw-only.service cw-gone.timer cw-local.timer
 systemctl mask cw-back.timer cw-backrun.timer cw-bare.timer cw-gone.timer cw-keep.timer
 systemctl mask --runtime cw-runtime.timer cw-backrun.timer
 SH
@@ -724,9 +725,9 @@ SH
     }
 
     step "mask_only" {
-      description = "Mask a running, enabled timer and nothing else"
+      description = "Mask a running, enabled service and nothing else"
       resource = "unit"
-      properties { name = "cw-only.timer" masked = :masked }
+      properties { name = "cw-only.service" masked = :masked }
     }
 
     step "mask_runtime" {
