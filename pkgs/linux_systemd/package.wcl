@@ -5,8 +5,7 @@ package "linux_systemd" {
   // and whether it is running. `state` and `enabled` default to :unmanaged
   // so this can install a unit without also deciding those, or manage an
   // existing service (including a vendor unit under /lib) without supplying
-  // one. This owns .service units; `unit_file` below covers every other
-  // unit type.
+  // one. This owns .service units; `unit` below covers every unit type.
   resource "service" {
     description = "Ensure a systemd service's unit file, boot enablement and running state. Needs systemd running as PID 1. When `unit` is set and `state` is :running, a service that is running from an older unit (the file is newer than its last start, or systemd has not reloaded it) is restarted after daemon-reload"
     script = "resources/service.ws"
@@ -41,9 +40,53 @@ package "linux_systemd" {
     }
   }
 
-  // For unit types `service` does not cover — timers, sockets, mounts,
-  // targets — where there is no running/enabled pair to manage, and for
-  // drop-ins.
+  // The same shape as `service` for every unit type, plus `masked`. The body
+  // is `content`, as in `unit_file`, because `unit` is the resource itself.
+  resource "unit" {
+    description = "Ensure a systemd unit of any type: its unit file, boot enablement, running state and mask. Needs systemd running as PID 1. Every part except `ensure` defaults to unmanaged. When `content` is set and `state` is :running, a unit that is running from an older file is restarted after daemon-reload: a restarted mount is unmounted and mounted again, a restarted socket stops the service it triggers for that time (when the socket then fails to start, that service stays stopped), and a target, slice or device is only reloaded"
+    script = "resources/unit.ws"
+    concurrency = "exclusive"
+    param "name" { description = "Unit name with its type suffix, for example backup.timer: .service, .socket, .timer, .path, .mount, .automount, .swap, .target, .slice or .device. No '/', whitespace or glob characters, and no leading '.' or '-'. A mount, automount or swap is named after its path, as `systemd-escape -p` prints it. An instance (backup@home.timer) is a unit of its own" type = "string" required = true }
+    param "ensure" {
+      description = "Whether the unit is installed"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "The unit exists" }
+      symbol "absent"  { description = "Stop the unit, disable it if it is enabled, then delete its file, link or mask under /etc/systemd/system and daemon-reload. `content`, `state`, `enabled` and `masked` are ignored. A vendor unit under /lib or /usr/lib is stopped and disabled but not deleted: it belongs to its package. Stopping a mount unmounts it, and stopping a slice stops every unit in it. Running instances of a template are not stopped" }
+    }
+    param "content" { description = "Unit file body written to /etc/systemd/system/<name>. A masked unit is an error in apply unless `masked` is :unmasked; any other link there is replaced by a real file and its target is left alone. Empty manages an existing unit without rewriting it" type = "string" default = "" }
+    param "state" {
+      description = "Runtime state to enforce"
+      type = "symbol"
+      default = :unmanaged
+
+      symbol "running"   { description = "Start the unit (a timer waits, a socket listens, a mount is mounted), or restart it when it runs from an older file" }
+      symbol "stopped"   { description = "Stop the unit. The service that a timer, socket or path has started goes on" }
+      symbol "unmanaged" { description = "Leave the runtime state alone" }
+    }
+    param "enabled" {
+      description = "Boot enablement to enforce, read from the unit file state `systemctl is-enabled` prints"
+      type = "symbol"
+      default = :unmanaged
+
+      symbol "enabled"   { description = "Enable the unit at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error" }
+      symbol "disabled"  { description = "Disable the unit at boot. `disabled`, `linked`, `static`, `indirect`, `transient` and `masked` units already satisfy this; a generated or alias unit is an error, since systemctl cannot disable it" }
+      symbol "unmanaged" { description = "Leave boot enablement alone" }
+    }
+    param "masked" {
+      description = "Whether the unit is masked: a link to /dev/null in place of its file, so that nothing can start it"
+      type = "symbol"
+      default = :unmanaged
+
+      symbol "masked"    { description = "Mask the unit, also over a reboot and an update of its package. This alone does not stop a running service, but it ends a running timer: add state = :stopped to be sure that the unit is off. A unit that has its file in /etc/systemd/system cannot be masked, which is an error in apply. An error together with `content`, state = :running or enabled = :enabled" }
+      symbol "unmasked"  { description = "Remove the mask, also one made with `systemctl mask --runtime`, before the other parts are enforced. A mask that a package ships in /usr/lib is an error unless `content` overrides it" }
+      symbol "unmanaged" { description = "Leave the mask alone" }
+    }
+  }
+
+  // Only the file: for drop-ins, for a target without a running systemd, and
+  // for units whose state something else owns.
   resource "unit_file" {
     description = "Ensure a systemd unit file under /etc/systemd/system (any unit type), or a file in a drop-in directory such as foo.service.d/override.conf"
     script = "resources/unit_file.ws"
@@ -55,7 +98,7 @@ package "linux_systemd" {
       default = :present
 
       symbol "present" { description = "The file exists with exactly `content`. A masked unit (a link to /dev/null) is an error in apply; any other link is replaced by a real file and its target is left alone. A link whose target already has `content` stays" }
-      symbol "absent"  { description = "Delete the file, and its drop-in directory once that is empty" }
+      symbol "absent"  { description = "Delete the file, and its drop-in directory once that is empty. When this takes the unit away, the unit is first stopped and disabled, because systemd cannot disable it later. It is left as it is when it still exists without the file: a drop-in, a name without a unit type, a mask, an alias link, a slice or device, a file with a copy in another systemd directory such as /usr/lib/systemd/system, or an instance whose template is there. Running instances of a template are not stopped" }
     }
     param "content" { description = "Unit file content (required when :present)" type = "string" default = "" }
     param "daemon_reload" { description = "Run systemctl daemon-reload after writing or deleting, and treat a unit systemd has not reloaded as drift. Skipped, without error, when systemctl is missing or systemd is not running (a container, a chroot): the file is then read at the next boot" type = "bool" default = false }
@@ -419,6 +462,364 @@ SH
       description = "Replace an alias link by a unit of its own"
       resource = "service"
       properties { name = "cw-alias" state = :running unit = "[Service]\nExecStart=/bin/sleep 7200\n" }
+    }
+  }
+
+  // Every seeded unit is running. cw-over also has a vendor copy, cw-nick is
+  // an alias of cw-named, cw-tpl@a has its template, and a slice needs no
+  // file, so deleting those files takes no unit away.
+  test "unit_file_remove_converges" {
+    description = "Deleting the file of an enabled, running unit stops and disables it, unless the unit still exists without that file"
+    template = "x86_64/ubuntu-24.04"
+    setup = <<'SH'
+set -e
+E=/etc/systemd/system
+L=/usr/lib/systemd/system
+timer='[Unit]\nDescription=config-weave\n[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n'
+for u in cw-live cw-linked cw-over cw-named; do
+printf '[Service]\nType=oneshot\nExecStart=/bin/true\n' > $L/$u.service
+done
+printf "$timer" > $E/cw-live.timer
+printf "$timer" > /opt/cw-linked.timer
+printf "$timer" > $L/cw-over.timer
+printf "$timer" > $E/cw-over.timer
+printf "$timer" > $L/cw-named.timer
+printf '[Socket]\nListenStream=/run/cw-live.sock\n[Install]\nWantedBy=sockets.target\n' > $E/cw-live.socket
+systemctl daemon-reload
+systemctl link /opt/cw-linked.timer
+systemctl enable --now cw-live.timer cw-live.socket cw-linked.timer cw-over.timer cw-named.timer
+ln -s $L/cw-named.timer $E/cw-nick.timer
+printf '[Service]\nType=oneshot\nExecStart=/bin/true\n' > $L/cw-tpl@.service
+printf "$timer" > $E/cw-tpl@.timer
+printf "$timer" > $E/cw-tpl@a.timer
+printf '[Slice]\nTasksMax=88\n' > $E/cw-room.slice
+printf '[Service]\nSlice=cw-room.slice\nExecStart=/bin/sleep 3600\n' > $L/cw-inroom.service
+systemctl daemon-reload
+printf '[Service]\nExecStart=/bin/sleep 3600\n[Install]\nWantedBy=multi-user.target\n' > $L/cw-stray.service
+printf 'stray\n' > $E/cw-stray
+systemctl enable --now cw-tpl@a.timer cw-stray.service
+systemctl start cw-inroom
+for u in cw-live.timer cw-live.socket cw-linked.timer cw-over.timer cw-named.timer; do systemctl is-active $u; done
+SH
+    verify = "tests/unit_file_remove_verify.ws"
+
+    step "timer" {
+      description = "Delete the file of a running, enabled timer"
+      resource = "unit_file"
+      properties { name = "cw-live.timer" ensure = :absent daemon_reload = true }
+    }
+
+    step "socket" {
+      description = "Delete the file of a listening, enabled socket"
+      resource = "unit_file"
+      properties { name = "cw-live.socket" ensure = :absent }
+    }
+
+    step "linked" {
+      description = "Delete the link of a running unit whose file is elsewhere"
+      resource = "unit_file"
+      properties { name = "cw-linked.timer" ensure = :absent daemon_reload = true }
+    }
+
+    step "override" {
+      description = "Delete a local copy of a vendor unit"
+      resource = "unit_file"
+      properties { name = "cw-over.timer" ensure = :absent daemon_reload = true }
+    }
+
+    step "alias" {
+      description = "Delete an alias link"
+      resource = "unit_file"
+      properties { name = "cw-nick.timer" ensure = :absent daemon_reload = true }
+    }
+
+    step "instance" {
+      description = "Delete the file of an instance whose template is there"
+      resource = "unit_file"
+      properties { name = "cw-tpl@a.timer" ensure = :absent daemon_reload = true }
+    }
+
+    // systemctl reads cw-stray as cw-stray.service.
+    step "stray" {
+      description = "Delete a file without a unit type next to a running service of that name"
+      resource = "unit_file"
+      properties { name = "cw-stray" ensure = :absent daemon_reload = true }
+    }
+
+    step "slice" {
+      description = "Delete the file of a slice with a running service in it"
+      resource = "unit_file"
+      properties { name = "cw-room.slice" ensure = :absent daemon_reload = true }
+    }
+  }
+
+  // The seeded cw-change units run with their old content. systemd refuses to
+  // start cw-change.socket while cw-change.service runs, and a restart of
+  // cw-change.slice would stop cw-insliced.
+  test "unit_converges" {
+    description = "Timers, paths, sockets, mounts and slices are written, enabled, started, changed, stopped and removed against live systemd"
+    template = "x86_64/ubuntu-24.04"
+    setup = <<'SH'
+set -e
+E=/etc/systemd/system
+L=/usr/lib/systemd/system
+timer='[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n'
+for u in cw-new cw-stop cw-tpl@ cw-gone cw-vendor; do
+printf '[Service]\nType=oneshot\nExecStart=/bin/true\n' > $L/$u.service
+done
+printf "$timer" > $E/cw-change.timer
+printf "$timer" > $E/cw-stop.timer
+printf "$timer" > $L/cw-tpl@.timer
+printf "$timer" > $E/cw-gone.timer
+printf "$timer" > $L/cw-vendor.timer
+printf '[Socket]\nListenStream=/run/cw-gone.sock\n[Install]\nWantedBy=sockets.target\n' > $E/cw-gone.socket
+printf '[Socket]\nListenStream=/run/cw-old.sock\n' > $E/cw-change.socket
+printf '[Service]\nExecStart=/bin/sleep 3600\n' > $L/cw-change.service
+printf '[Mount]\nWhat=tmpfs\nWhere=/mnt/cw-change\nType=tmpfs\nOptions=size=1M\n' > "$E/mnt-cw\x2dchange.mount"
+printf '[Slice]\nTasksMax=66\n' > $E/cw-change.slice
+printf '[Service]\nSlice=cw-change.slice\nExecStart=/bin/sleep 3600\n' > $L/cw-insliced.service
+systemctl daemon-reload
+systemctl enable --now cw-stop.timer cw-gone.timer cw-gone.socket cw-vendor.timer
+systemctl start cw-change.timer cw-change.socket 'mnt-cw\x2dchange.mount' cw-insliced
+systemctl start cw-change.service
+for u in cw-change cw-insliced; do systemctl show -p MainPID --value $u > /run/$u.seeded; done
+SH
+    verify = "tests/unit_verify.ws"
+
+    step "timer" {
+      description = "Install, enable and start a timer"
+      resource = "unit"
+      properties {
+        name = "cw-new.timer"
+        content = "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n"
+        enabled = :enabled
+        state = :running
+      }
+    }
+
+    step "path" {
+      description = "Install, enable and start a path unit"
+      resource = "unit"
+      properties {
+        name = "cw-new.path"
+        content = "[Path]\nPathExists=/run/cw-new.trigger\n[Install]\nWantedBy=paths.target\n"
+        enabled = :enabled
+        state = :running
+      }
+    }
+
+    step "socket" {
+      description = "Install, enable and start a socket"
+      resource = "unit"
+      properties {
+        name = "cw-new.socket"
+        content = "[Socket]\nListenStream=/run/cw-new.sock\n[Install]\nWantedBy=sockets.target\n"
+        enabled = :enabled
+        state = :running
+      }
+    }
+
+    step "mount" {
+      description = "Install, enable and start a mount with an escaped name"
+      resource = "unit"
+      properties {
+        name = "mnt-cw\\x2dnew.mount"
+        content = "[Mount]\nWhat=tmpfs\nWhere=/mnt/cw-new\nType=tmpfs\n[Install]\nWantedBy=multi-user.target\n"
+        enabled = :enabled
+        state = :running
+      }
+    }
+
+    step "change_timer" {
+      description = "Change the schedule of a running timer"
+      resource = "unit"
+      properties {
+        name = "cw-change.timer"
+        content = "[Timer]\nOnCalendar=*-*-* 04:05:06\n"
+        state = :running
+      }
+    }
+
+    step "change_socket" {
+      description = "Change the path of a socket whose service runs"
+      resource = "unit"
+      properties {
+        name = "cw-change.socket"
+        content = "[Socket]\nListenStream=/run/cw-moved.sock\n"
+        state = :running
+      }
+    }
+
+    step "change_mount" {
+      description = "Change the options of a mounted file system"
+      resource = "unit"
+      properties {
+        name = "mnt-cw\\x2dchange.mount"
+        content = "[Mount]\nWhat=tmpfs\nWhere=/mnt/cw-change\nType=tmpfs\nOptions=size=2M\n"
+        state = :running
+      }
+    }
+
+    step "change_slice" {
+      description = "Change the limit of a slice with a running service in it"
+      resource = "unit"
+      properties {
+        name = "cw-change.slice"
+        content = "[Slice]\nTasksMax=77\n"
+        state = :running
+      }
+    }
+
+    step "stop" {
+      description = "Stop and disable a timer"
+      resource = "unit"
+      properties { name = "cw-stop.timer" state = :stopped enabled = :disabled }
+    }
+
+    step "instance" {
+      description = "Enable and start an instance of a vendor template"
+      resource = "unit"
+      properties { name = "cw-tpl@a.timer" state = :running enabled = :enabled }
+    }
+
+    step "remove_timer" {
+      description = "Remove a running, enabled timer"
+      resource = "unit"
+      properties { name = "cw-gone.timer" ensure = :absent }
+    }
+
+    step "remove_socket" {
+      description = "Remove a listening, enabled socket"
+      resource = "unit"
+      properties { name = "cw-gone.socket" ensure = :absent }
+    }
+
+    step "remove_vendor" {
+      description = "Stop and disable a vendor timer, and keep its file"
+      resource = "unit"
+      properties { name = "cw-vendor.timer" ensure = :absent }
+    }
+  }
+
+  // Vendor units under /usr/lib, except cw-local. cw-gone is enabled below
+  // its mask, and cw-pkgmask and cw-pkgonly are masked by their package.
+  test "unit_masks_converge" {
+    description = "Units are masked and unmasked, and what cannot be masked or unmasked is an error"
+    template = "x86_64/ubuntu-24.04"
+    setup = <<'SH'
+set -e
+E=/etc/systemd/system
+L=/usr/lib/systemd/system
+timer='[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n'
+for u in runtime back backrun pkgmask bare gone keep local; do
+printf '[Service]\nType=oneshot\nExecStart=/bin/true\n' > $L/cw-$u.service
+done
+for u in runtime back backrun bare gone keep; do printf "$timer" > $L/cw-$u.timer; done
+printf "$timer" > $E/cw-local.timer
+printf '[Service]\nExecStart=/bin/sleep 3600\n[Install]\nWantedBy=multi-user.target\n' > $L/cw-off.service
+cp $L/cw-off.service $L/cw-only.service
+ln -s /dev/null $L/cw-pkgmask.timer
+ln -s /dev/null $L/cw-pkgonly.timer
+systemctl daemon-reload
+systemctl enable --now cw-off.service cw-only.service cw-gone.timer cw-local.timer
+systemctl mask cw-back.timer cw-backrun.timer cw-bare.timer cw-gone.timer cw-keep.timer
+systemctl mask --runtime cw-runtime.timer cw-backrun.timer
+SH
+    verify = "tests/unit_masks_verify.ws"
+
+    step "mask" {
+      description = "Stop, disable and mask a running service"
+      resource = "unit"
+      properties { name = "cw-off.service" masked = :masked state = :stopped enabled = :disabled }
+    }
+
+    step "mask_only" {
+      description = "Mask a running, enabled service and nothing else"
+      resource = "unit"
+      properties { name = "cw-only.service" masked = :masked }
+    }
+
+    step "mask_runtime" {
+      description = "Mask for good a unit that is masked until the next boot"
+      resource = "unit"
+      properties { name = "cw-runtime.timer" masked = :masked }
+    }
+
+    step "mask_missing" {
+      description = "Mask a unit that is not installed"
+      resource = "unit"
+      properties { name = "cw-nofile.timer" masked = :masked }
+    }
+
+    step "mask_local" {
+      description = "Mask a unit that has its file in /etc/systemd/system"
+      resource = "unit"
+      expect = "error"
+      properties { name = "cw-local.timer" masked = :masked state = :stopped }
+    }
+
+    step "unmask" {
+      description = "Unmask, enable and start a timer"
+      resource = "unit"
+      properties { name = "cw-back.timer" masked = :unmasked enabled = :enabled state = :running }
+    }
+
+    step "unmask_both" {
+      description = "Unmask a timer that is masked in /etc and in /run"
+      resource = "unit"
+      properties { name = "cw-backrun.timer" masked = :unmasked enabled = :enabled state = :running }
+    }
+
+    step "unmask_only" {
+      description = "Unmask a timer and nothing else"
+      resource = "unit"
+      properties { name = "cw-bare.timer" masked = :unmasked }
+    }
+
+    step "unmask_content" {
+      description = "Override a mask that a package ships"
+      resource = "unit"
+      properties {
+        name = "cw-pkgmask.timer"
+        content = "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n"
+        masked = :unmasked
+        enabled = :enabled
+        state = :running
+      }
+    }
+
+    step "unmask_package" {
+      description = "Unmask a unit that its package masks"
+      resource = "unit"
+      expect = "error"
+      properties { name = "cw-pkgonly.timer" masked = :unmasked }
+    }
+
+    step "write_masked" {
+      description = "Write a masked unit without unmasking it"
+      resource = "unit"
+      expect = "error"
+      properties { name = "cw-keep.timer" content = "[Timer]\nOnCalendar=daily\n" }
+    }
+
+    step "remove_masked" {
+      description = "Remove a mask over an enabled unit"
+      resource = "unit"
+      properties { name = "cw-gone.timer" ensure = :absent }
+    }
+
+    step "mask_running" {
+      description = "Masked and running exclude each other"
+      resource = "unit"
+      expect = "error"
+      properties { name = "cw-off.service" masked = :masked state = :running }
+    }
+
+    step "no_type" {
+      description = "A name without a unit type"
+      resource = "unit"
+      expect = "error"
+      properties { name = "cw-off" state = :stopped }
     }
   }
 }
