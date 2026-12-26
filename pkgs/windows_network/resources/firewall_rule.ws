@@ -54,11 +54,12 @@ fn rule_name(params: Value) -> Result[string, string] {
 }
 
 // 'ABSENT' or a JSON object { enabled, direction, action, profile, protocol,
-// local_port, remote_port, local_address, remote_address, program, service,
-// interface, want_program, display_name, group, display_group }. The filters are separate CIM objects, read in the same
-// PowerShell call so check stays one round trip; their multi-valued fields
-// come back comma-joined. Both program paths have their environment variables
-// expanded on the target, so %ProgramFiles% equals the path it stands for.
+// local_port, remote_port, local_address, remote_address, program,
+// want_program, service, interface, display_name, group, display_group }.
+// The filters are separate CIM objects, read in the same PowerShell call so
+// check stays one round trip; their multi-valued fields come back
+// comma-joined. Both program paths have their environment variables expanded
+// on the target, so %ProgramFiles% equals the path it stands for.
 // DisplayName and DisplayGroup are the readable forms of a built-in rule's
 // resource strings (@FirewallAPI.dll,-28752).
 fn probe(name: string, program: string) -> Result[string, string] {
