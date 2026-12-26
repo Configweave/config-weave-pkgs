@@ -13,6 +13,7 @@ struct Want {
     collation: string,
     admin: string,
     dir: string,
+    trust: Value,
 }
 
 fn want(params: Value) -> Result[Want, string] {
@@ -26,10 +27,11 @@ fn want(params: Value) -> Result[Want, string] {
     let admin = common::param_str(params, "administrator", "")
     common::no_newlines("administrator", admin)?
     let dir = mds::locate("mds_database", common::param_str(params, "mds_version", ""))?
-    Ok(Want { name: name, server: server, collation: collation, admin: admin, dir: dir })
+    Ok(Want { name: name, server: server, collation: collation, admin: admin, dir: dir,
+        trust: params.get("trust_server_certificate").unwrap_or(Value::Null) })
 }
 
-fn conn(w: Want) -> Value { Value::Map(#{ "server": Value::String(w.server) }) }
+fn conn(w: Want) -> Value { Value::Map(#{ "server": Value::String(w.server), "trust_server_certificate": w.trust }) }
 
 // "none" (no database), "other" (a database that is not an MDS one), or
 // "mds|<collation>|<administrator>".

@@ -271,12 +271,15 @@ SETUP
     }
   }
 
+  // On a cold cache dnf5 downloads metadata without updating the attrs
+  // directory that the verifier checks on revalidation. Seed the cache
+  // before simulating a recent refresh, even when this test runs alone.
   test "cache_updated_sees_new_sources" {
     description = "cache_updated refreshes when a .repo file changed after a recent refresh"
     image = "fedora:44"
     group = "fedora"
     memory = "2GiB"
-    setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && mkdir -p /var/lib/config-weave && touch -d '-1 hour' /var/lib/config-weave/dnf-cache-updated-dnf5 && touch /etc/yum.repos.d/fedora.repo /tmp/cw-before-refresh && sleep 1"
+    setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && dnf -q makecache >/dev/null && mkdir -p /var/lib/config-weave && touch -d '-1 hour' /var/lib/config-weave/dnf-cache-updated-dnf5 && touch /etc/yum.repos.d/fedora.repo /tmp/cw-before-refresh && sleep 1"
     verify = "tests/dnf_cache_verify.ws"
 
     step "refresh" {

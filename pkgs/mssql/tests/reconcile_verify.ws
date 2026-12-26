@@ -31,6 +31,8 @@ fn assertions() -> Result[unit, string] {
 
     expect("cw_login", q1("SELECT CONCAT(is_disabled, '|', default_database_name COLLATE DATABASE_DEFAULT, '|', is_policy_checked, '|', PWDCOMPARE(N'N3w!Passw0rd12$(SQLCMDUSER)', password_hash), '|', IS_SRVROLEMEMBER(N'dbcreator', name)) FROM sys.sql_logins WHERE name = N'cw_login';")?, "0|master|0|1|1")?
 
+    expect("cw_no_policy", q1("SELECT CONCAT(is_policy_checked, '|', PWDCOMPARE(N'P0licy!Passw0rd', password_hash)) FROM sys.sql_logins WHERE name = N'cw_no_policy';")?, "1|1")?
+
     expect("cw_db", q1("SELECT CONCAT(recovery_model_desc COLLATE DATABASE_DEFAULT, '|', collation_name COLLATE DATABASE_DEFAULT, '|', SUSER_SNAME(owner_sid) COLLATE DATABASE_DEFAULT, '|', compatibility_level) FROM sys.databases WHERE name = N'cw_db';")?, "SIMPLE|SQL_Latin1_General_CP1_CS_AS|cw_owner|160")?
     expect("cw_user", q1("USE cw_db; SELECT CONCAT(SUSER_SNAME(sid) COLLATE DATABASE_DEFAULT, '|', default_schema_name COLLATE DATABASE_DEFAULT, '|', IS_ROLEMEMBER(N'db_datareader', name)) FROM sys.database_principals WHERE name = N'cw_user';")?, "cw_new_login|dbo|1")?
     expect("cw_drop_user gone", q1("USE cw_db; SELECT CAST(COUNT(*) AS varchar(4)) FROM sys.database_principals WHERE name = N'cw_drop_user';")?, "0")?

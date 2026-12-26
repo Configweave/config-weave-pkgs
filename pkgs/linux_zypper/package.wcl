@@ -47,7 +47,7 @@ package "linux_zypper" {
       symbol "present" { description = "Add the repository, or bring its settings in line" }
       symbol "absent"  { description = "Remove the repository (zypper removerepo)" }
     }
-    param "url" { description = "Repository URL, such as https://download.opensuse.org/repositories/X/15.6/ or dir:/srv/repo (required when present). A password in it (user:password@) is refused; use username and password" type = "string" default = "" }
+    param "url" { description = "Repository URL, such as https://download.opensuse.org/repositories/X/15.6/ or dir:/srv/repo (required when present). A password in it (user:password@) is refused; use username and password. When username is set, a URL fragment (#...) is refused because it would hide the credentials option from zypper" type = "string" default = "" }
     param "name" { description = "Display name; empty means the alias" type = "string" default = "" }
     param "enabled" { description = "Whether the repository is enabled" type = "bool" default = true }
     param "autorefresh" { description = "Whether zypper refreshes its metadata automatically" type = "bool" default = true }
@@ -399,6 +399,13 @@ SETUP
       resource = "repository"
       expect = "error"
       properties { alias = "cw-login-half" url = "http://127.0.0.1:8099/cw-login-half" username = "cw" }
+    }
+
+    step "fragment" {
+      description = "A URL fragment would hide the credentials option from zypper"
+      resource = "repository"
+      expect = "error"
+      properties { alias = "cw-login-fragment" url = "https://example.org/repo#section" username = "cw" password = "pw" }
     }
 
     step "scheme" {

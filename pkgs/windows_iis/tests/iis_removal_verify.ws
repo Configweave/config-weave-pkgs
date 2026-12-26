@@ -28,7 +28,8 @@ fn verify(facts: Value) -> Result[bool, string] {
         "T (@($cfg.GetSection('system.webServer/httpCompression').GetCollection() | Where-Object {{ $_['name'] -eq 'weave-deflate' }}).Count -eq 0) 'weave-deflate is unregistered'; " +
         "T (@($cfg.GetSection('system.webServer/fastCgi').GetCollection() | Where-Object {{ $_['fullPath'] -eq 'C:\\weave-iis\\fcgi\\weave-fcgi.exe' }}).Count -eq 0) 'the FastCGI application is gone'; " +
         "T (@($cfg.GetSection('system.applicationHost/applicationPools').GetCollection()).Count -gt 0) 'the remaining configuration still reads'; " +
-        "T ((Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\IIS\\CentralCertProvider).Enabled -eq 0) 'the central certificate store is disabled'",
+        "T ((Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\IIS\\CentralCertProvider).Enabled -eq 0) 'the central certificate store is disabled'; " +
+        "T ($null -eq (Get-Item HKLM:\\SOFTWARE\\ConfigWeave\\windows_iis).GetValue('CcsSecretHash')) 'the recorded password hash is gone'",
         Value::Null)?
     if !out.success {
         return Err("removal checks failed: " + out.stderr.trim())
