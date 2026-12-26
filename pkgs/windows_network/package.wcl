@@ -37,10 +37,10 @@ package "windows_network" {
 
   // Several filters of Windows have no param, and are neither compared nor
   // changed: ICMP types, interface types, users, computers, authentication
-  // and app packages. A step that takes over a built-in rule must name the
-  // rule's program and service to keep them.
+  // and app packages. 'profile' has no default, so that a step that omits it
+  // can be told apart from one that says :any.
   resource "firewall_rule" {
-    description = "Ensure a Windows Firewall rule exists and matches every param. A filter the step leaves empty means any, so a rule narrowed by hand is drift and is widened back"
+    description = "Ensure a Windows Firewall rule exists and matches every param. The filters profile, program, service, interface, local_port, remote_port, local_address and remote_address limit a rule. When an existing rule has such a limit and the step does not name that filter, the step fails with an error that names the limit and its value, and changes nothing: write the value to keep the limit, or any to remove it. So a step that manages a built-in Windows rule must name the rule's program and service, and each other limit it has. An author who takes a limit out of a step must write any in its place. On a new rule a filter that is not named means any. Deleting a rule needs no filters"
     script = "resources/firewall_rule.ws"
     concurrency = "exclusive"
     param "name" { description = "Rule Name, the key of the rule (also its display name when a new rule has no display_name); wildcards (*?[]) are refused, since the cmdlets would expand them to other rules" type = "string" required = true }
@@ -83,11 +83,10 @@ package "windows_network" {
     // than dropped: a closed symbol set cannot carry a comma list.
     // Domain+Private+Public is exactly :any.
     param "profile" {
-      description = "Firewall profile the rule applies to"
+      description = "Firewall profile the rule applies to. Omitted means any on a new rule, and is an error on an existing rule that is limited to some profiles"
       type = "symbol"
-      default = :any
 
-      symbol "any"             { description = "All profiles" }
+      symbol "any"             { description = "All profiles, which removes the limit of an existing rule" }
       symbol "domain"          { description = "Domain" }
       symbol "private"         { description = "Private" }
       symbol "public"          { description = "Public" }
@@ -97,15 +96,15 @@ package "windows_network" {
     }
     param "display_name" { description = "Display name shown in the firewall console; empty leaves it alone (a new rule then shows its name)" type = "string" default = "" }
     param "group" { description = "Group the firewall console lists the rule under; empty leaves it alone (so a group cannot be cleared through this resource). A built-in rule's group matches by its readable name too" type = "string" default = "" }
-    param "program" { description = "Full path of the only program the rule applies to, or System; environment variables such as %ProgramFiles% are allowed, and equal the path they stand for. Empty means any" type = "string" default = "" }
-    param "service" { description = "Short name of the only Windows service the rule applies to, e.g. W3SVC, or * for services only. Empty means any program or service" type = "string" default = "" }
-    param "interface" { description = "InterfaceAlias of the adapters the rule applies to, comma-separated, e.g. Ethernet0; each must exist, and wildcards (*?[]) are refused. Empty means any" type = "string" default = "" }
+    param "program" { description = "Full path of the only program the rule applies to, or System; environment variables such as %ProgramFiles% are allowed, and equal the path they stand for; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit" type = "string" default = "" }
+    param "service" { description = "Short name of the only Windows service the rule applies to, e.g. W3SVC, or * for services only; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit" type = "string" default = "" }
+    param "interface" { description = "InterfaceAlias of the adapters the rule applies to, comma-separated, e.g. Ethernet0; each must exist, and wildcards (*?[]) are refused; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit" type = "string" default = "" }
     // Addresses and ports stay strings: they carry ranges and CIDR, which a
     // closed symbol set cannot express.
-    param "local_port" { description = "Local ports, comma-separated, each a port or range, e.g. 443 or 80,8000-8010; empty means any. Only applied and compared for :tcp and :udp; other protocols get Any" type = "string" default = "" }
-    param "remote_port" { description = "Remote ports, spelled as local_port; empty means any. Only applied and compared for :tcp and :udp; other protocols get Any" type = "string" default = "" }
-    param "local_address" { description = "Local addresses, spelled and compared as remote_address; empty means any" type = "string" default = "" }
-    param "remote_address" { description = "Remote addresses, comma-separated: addresses, ranges, CIDR subnets or keywords such as LocalSubnet, e.g. 10.0.0.0/8; empty means any. Every spelling of an address or subnet compares equal (a /32 or /128 is a bare address, host bits are ignored)" type = "string" default = "" }
+    param "local_port" { description = "Local ports, comma-separated, each a port or range, e.g. 443 or 80,8000-8010; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit. Only applied and compared for :tcp and :udp; other protocols get Any, so moving a rule with a port limit to one of them needs any here" type = "string" default = "" }
+    param "remote_port" { description = "Remote ports, spelled as local_port, with the same meaning of any and empty. Only applied and compared for :tcp and :udp; other protocols get Any" type = "string" default = "" }
+    param "local_address" { description = "Local addresses, spelled and compared as remote_address, with the same meaning of any and empty" type = "string" default = "" }
+    param "remote_address" { description = "Remote addresses, comma-separated: addresses, ranges, CIDR subnets or keywords such as LocalSubnet, e.g. 10.0.0.0/8; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit. Every spelling of an address or subnet compares equal (a /32 or /128 is a bare address, host bits are ignored)" type = "string" default = "" }
     param "enabled" { description = "Whether the rule is enabled" type = "bool" default = true }
   }
 
@@ -235,15 +234,15 @@ package "windows_network" {
     }
 
     step "remote_address_widened" {
-      description = "Rule seeded for 10.0.0.0/8 with no remote_address goes back to Any"
+      description = "Rule seeded for 10.0.0.0/8 and remote_address any goes back to Any"
       resource = "firewall_rule"
-      properties { name = "weave-drift-remote-any" protocol = :tcp local_port = "5004" }
+      properties { name = "weave-drift-remote-any" protocol = :tcp local_port = "5004" remote_address = "any" }
     }
 
     step "tcp_to_icmp" {
       description = "Rule seeded as TCP 5005 becomes ICMPv4, and loses its port"
       resource = "firewall_rule"
-      properties { name = "weave-drift-icmp" protocol = :icmpv4 }
+      properties { name = "weave-drift-icmp" protocol = :icmpv4 local_port = "any" }
     }
 
     step "action_drift" {
@@ -267,43 +266,190 @@ package "windows_network" {
   }
 
   // Each seeded rule matches its step in every other field, and is narrowed
-  // by the one filter its name says, so it lets less traffic through than
-  // the step asks for.
+  // by the one filter its name says, which the step states as any. The cases
+  // of any differ on purpose.
   test "firewall_rule_narrowed_converges" {
-    description = "A rule narrowed to one program, service, remote port, local address or interface is drift for a step that names none"
+    description = "A rule narrowed to one program, service, remote port, local address or interface goes back to any when the step says so, and so does a profile"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-narrow-program -DisplayName weave-narrow-program -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6101 -Program C:\\Windows\\notepad.exe; New-NetFirewallRule -Name weave-narrow-service -DisplayName weave-narrow-service -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6102 -Service Spooler; New-NetFirewallRule -Name weave-narrow-remote-port -DisplayName weave-narrow-remote-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6103 -RemotePort 1024-2048; New-NetFirewallRule -Name weave-narrow-local-address -DisplayName weave-narrow-local-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6104 -LocalAddress 192.0.2.10; New-NetFirewallRule -Name weave-narrow-interface -DisplayName weave-narrow-interface -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6105 -InterfaceAlias Ethernet"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-narrow-program -DisplayName weave-narrow-program -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6101 -Program C:\\Windows\\notepad.exe; New-NetFirewallRule -Name weave-narrow-service -DisplayName weave-narrow-service -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6102 -Service Spooler; New-NetFirewallRule -Name weave-narrow-remote-port -DisplayName weave-narrow-remote-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6103 -RemotePort 1024-2048; New-NetFirewallRule -Name weave-narrow-local-address -DisplayName weave-narrow-local-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6104 -LocalAddress 192.0.2.10; New-NetFirewallRule -Name weave-narrow-interface -DisplayName weave-narrow-interface -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6105 -InterfaceAlias Ethernet; New-NetFirewallRule -Name weave-narrow-local-port -DisplayName weave-narrow-local-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6106; New-NetFirewallRule -Name weave-narrow-remote-address -DisplayName weave-narrow-remote-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6107 -RemoteAddress 10.0.0.0/8; New-NetFirewallRule -Name weave-narrow-profile -DisplayName weave-narrow-profile -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6108 -Profile Domain,Private"
     verify = "tests/firewall_narrowed_verify.ws"
 
     step "program_widened" {
       description = "A rule narrowed by program goes back to matching any"
       resource = "firewall_rule"
-      properties { name = "weave-narrow-program" protocol = :tcp local_port = "6101" }
+      properties { name = "weave-narrow-program" protocol = :tcp local_port = "6101" program = "any" }
     }
 
     step "service_widened" {
       description = "A rule narrowed by service goes back to matching any"
       resource = "firewall_rule"
-      properties { name = "weave-narrow-service" protocol = :tcp local_port = "6102" }
+      properties { name = "weave-narrow-service" protocol = :tcp local_port = "6102" service = "Any" }
     }
 
     step "remote_port_widened" {
       description = "A rule narrowed by remote port goes back to matching any"
       resource = "firewall_rule"
-      properties { name = "weave-narrow-remote-port" protocol = :tcp local_port = "6103" }
+      properties { name = "weave-narrow-remote-port" protocol = :tcp local_port = "6103" remote_port = "ANY" }
     }
 
     step "local_address_widened" {
       description = "A rule narrowed by local address goes back to matching any"
       resource = "firewall_rule"
-      properties { name = "weave-narrow-local-address" protocol = :tcp local_port = "6104" }
+      properties { name = "weave-narrow-local-address" protocol = :tcp local_port = "6104" local_address = "any" }
     }
 
     step "interface_widened" {
       description = "A rule narrowed by interface goes back to matching any"
       resource = "firewall_rule"
-      properties { name = "weave-narrow-interface" protocol = :tcp local_port = "6105" }
+      properties { name = "weave-narrow-interface" protocol = :tcp local_port = "6105" interface = "any" }
+    }
+
+    step "local_port_widened" {
+      description = "A rule narrowed by local port goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-local-port" protocol = :tcp local_port = "Any" }
+    }
+
+    step "remote_address_widened" {
+      description = "A rule narrowed by remote address goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-remote-address" protocol = :tcp local_port = "6107" remote_address = "ANY" }
+    }
+
+    step "profile_widened" {
+      description = "A rule narrowed by profile goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-profile" protocol = :tcp local_port = "6108" profile = :any }
+    }
+  }
+
+  // Each seeded weave-limit-* rule has the one limit its name says, and its
+  // step names every other filter it has. weave-limit-earlier is not seeded:
+  // one step creates it with a limit, and the next one does not name that
+  // limit. Verify proves that each rule is as it was seeded or created.
+  test "firewall_rule_unnamed_limit_refused" {
+    description = "A limit of an existing rule that the step does not name is an error that changes nothing; a new rule, a rule without limits and a removal need no filters"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-limit-program -DisplayName weave-limit-program -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6401 -Program C:\\Windows\\notepad.exe; New-NetFirewallRule -Name weave-limit-service -DisplayName weave-limit-service -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6402 -Service Spooler; New-NetFirewallRule -Name weave-limit-interface -DisplayName weave-limit-interface -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6403 -InterfaceAlias Ethernet; New-NetFirewallRule -Name weave-limit-remote-port -DisplayName weave-limit-remote-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6404 -RemotePort 1024-2048; New-NetFirewallRule -Name weave-limit-local-address -DisplayName weave-limit-local-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6405 -LocalAddress 192.0.2.10; New-NetFirewallRule -Name weave-limit-remote-address -DisplayName weave-limit-remote-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6406 -RemoteAddress 10.0.0.0/8; New-NetFirewallRule -Name weave-limit-profile -DisplayName weave-limit-profile -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6407 -Profile Domain,Private; New-NetFirewallRule -Name weave-limit-local-port -DisplayName weave-limit-local-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6408; New-NetFirewallRule -Name weave-limit-several -DisplayName weave-limit-several -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6409 -Program C:\\Windows\\notepad.exe -Service Spooler; New-NetFirewallRule -Name weave-limit-kept -DisplayName weave-limit-kept -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6410 -Program C:\\Windows\\notepad.exe -Service Spooler -Profile Domain,Private; New-NetFirewallRule -Name weave-limit-protocol -DisplayName weave-limit-protocol -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6411; New-NetFirewallRule -Name weave-limit-none -DisplayName weave-limit-none -Direction Inbound -Action Allow -Protocol TCP; New-NetFirewallRule -Name weave-limit-icmp -DisplayName weave-limit-icmp -Direction Inbound -Action Allow -Protocol ICMPv4 -IcmpType 8; New-NetFirewallRule -Name weave-limit-gone -DisplayName weave-limit-gone -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6412 -Program C:\\Windows\\notepad.exe"
+    verify = "tests/firewall_limit_verify.ws"
+
+    step "program_refused" {
+      description = "A rule limited by program is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-program" protocol = :tcp local_port = "6401" }
+    }
+
+    step "service_refused" {
+      description = "A rule limited by service is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-service" protocol = :tcp local_port = "6402" }
+    }
+
+    step "interface_refused" {
+      description = "A rule limited by interface is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-interface" protocol = :tcp local_port = "6403" }
+    }
+
+    step "remote_port_refused" {
+      description = "A rule limited by remote port is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-remote-port" protocol = :tcp local_port = "6404" }
+    }
+
+    step "local_address_refused" {
+      description = "A rule limited by local address is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-local-address" protocol = :tcp local_port = "6405" }
+    }
+
+    step "remote_address_refused" {
+      description = "A rule limited by remote address is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-remote-address" protocol = :tcp local_port = "6406" }
+    }
+
+    step "profile_refused" {
+      description = "A rule limited by profile is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-profile" protocol = :tcp local_port = "6407" }
+    }
+
+    step "local_port_refused" {
+      description = "A rule limited by local port is not opened"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-local-port" protocol = :tcp }
+    }
+
+    step "several_limits_refused" {
+      description = "A drifted action is not corrected either while limits are not named"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-several" protocol = :tcp action = :block }
+    }
+
+    step "protocol_change_refused" {
+      description = "A rule with a port is not moved to a protocol without ports"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-limit-protocol" protocol = :any }
+    }
+
+    step "limit_kept" {
+      description = "A step that names the limits of the rule matches it"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-limit-kept" protocol = :tcp local_port = "6410" program = "C:\\Windows\\notepad.exe" service = "Spooler" profile = :domain_private }
+    }
+
+    step "no_limit" {
+      description = "Empty filters match a rule without limits"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-limit-none" protocol = :tcp }
+    }
+
+    step "icmp_type" {
+      description = "An ICMP rule has no port limit, whatever Windows reports for its ports"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-limit-icmp" protocol = :icmpv4 }
+    }
+
+    step "new_rule" {
+      description = "A new rule with empty filters applies to any traffic"
+      resource = "firewall_rule"
+      properties { name = "weave-limit-new" protocol = :tcp }
+    }
+
+    step "limited_rule_absent" {
+      description = "A rule with limits is removed without naming them"
+      resource = "firewall_rule"
+      properties { name = "weave-limit-gone" ensure = :absent }
+    }
+
+    step "earlier_rule" {
+      description = "A new rule with a limit, for the next step"
+      resource = "firewall_rule"
+      properties { name = "weave-limit-earlier" protocol = :tcp local_port = "6413" }
+    }
+
+    step "earlier_rule_refused" {
+      description = "A limit that an earlier step of the run has set is not removed either"
+      resource = "firewall_rule"
+      requires = ["earlier_rule"]
+      expect = "error"
+      properties { name = "weave-limit-earlier" protocol = :tcp }
     }
   }
 

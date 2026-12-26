@@ -1349,14 +1349,26 @@ four VMs.
   empty list removes them.
 - `firewall_rule`: direction, action, protocol, profile, program, service,
   interface, local and remote ports and addresses, display name, group and
-  enabled state, all compared the way Windows stores them. A filter the step
-  leaves out means any, so a rule narrowed by hand is widened back.
+  enabled state, all compared the way Windows stores them. When an existing
+  rule has a limit (profile, program, service, interface, port or address)
+  that the step does not name, the step fails, names the limit and its
+  value, and changes nothing. Write the value to keep the limit, or `any` to
+  remove it (`profile = :any`). A step that manages a built-in Windows rule
+  must therefore name its program and service, and each other limit it has.
+  On a new rule a filter left out means any.
 - `firewall_profile`: enabled state, default inbound and outbound action, and
   logging of the Domain, Private and Public profiles. Settings left out are
   not managed.
 
 Names and interface aliases holding wildcard characters (`*?[]`) are
 refused, because the cmdlets would expand them to other rules or adapters.
+
+**Behaviour change:** a `firewall_rule` step used to remove each limit of an
+existing rule that it did not name. That is an error now. This also applies
+when you take a limit out of a step: write `any` in its place, or the step
+fails on the machines that have the limit. A step that moves a rule with a
+port to a protocol without ports needs `local_port = "any"` (or
+`remote_port = "any"`).
 
 ### `windows_defender`
 
@@ -1534,6 +1546,8 @@ Every T-SQL resource takes `server`, `instance`, `sql_user`, `sql_password` and
 `trust_server_certificate`. Omit `sql_user` to use integrated (Windows)
 authentication. `sql_password` reaches `sqlcmd` through `SQLCMDPASSWORD`, and
 batches go in on stdin, so neither appears on a command line.
+The package disables `sqlcmd` variable substitution with `-x` so SQL Server
+receives literal `$(...)` text in login passwords and Agent job commands.
 `trust_server_certificate` defaults to true for a local engine's self-signed
 certificate; set it false for a remote server with a CA-issued one. Every
 T-SQL resource needs `sqlcmd`, so run `instance` first or install the tools
