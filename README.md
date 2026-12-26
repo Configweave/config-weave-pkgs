@@ -162,7 +162,10 @@ modes. 9 resources and 2 gatherers:
   and removing the only line leaves an empty file. Writes keep the file's
   owner, group and mode and go through a symlink at `path`. A file that is
   not valid UTF-8, or a directory at `path`, is an error, never rewritten.
-  Steps that edit the same file must be ordered with `requires`.
+  `line_in_file`, `block_in_file` and `file_substitution` steps run one at a
+  time, so several can edit one file. Use `requires` when their order
+  matters, and always between one of them and another resource on the same
+  file, such as `file`, `template` or `permissions`.
 - `block_in_file` — one managed `block` of lines between the marker lines
   `# BEGIN <marker_label>` and `# END <marker_label>` (`marker_label`
   defaults to `config-weave`). `:present` appends the block when the file
@@ -181,8 +184,8 @@ modes. 9 resources and 2 gatherers:
   newline alone is not drift; every write ends the file with a newline, and
   removing a block that was the whole file leaves an empty file. Writes keep
   the file's owner, group and mode and go through a symlink at `path`. A
-  file that is not valid UTF-8, or a directory at `path`, is an error. Steps
-  that edit the same file must be ordered with `requires`.
+  file that is not valid UTF-8, or a directory at `path`, is an error. Several
+  steps can edit one file, as for `line_in_file`.
 - `file_substitution` — replaces every match of the regex `pattern` in an
   existing text file with `replacement`. Every byte outside a match is kept,
   the final-newline state included, and a file with no match is already
@@ -203,7 +206,7 @@ modes. 9 resources and 2 gatherers:
   directory at `path`, a file that is not valid UTF-8, and an empty or
   invalid `pattern` are errors. Writes keep the file's owner, group and mode
   and go through a symlink at `path`, whose target keeps its owner, group
-  and mode. Steps that edit the same file must be ordered with `requires`.
+  and mode. Several steps can edit one file, as for `line_in_file`.
 - `directory` — creates missing parents. `:absent` is recursive and refuses
   `/` and every top-level directory.
 - `symlink` — symbolic or hard links. A dangling link at `path` is replaced,
@@ -244,7 +247,12 @@ Core system settings. 6 resources:
 - `fstab_mount` — exactly one fstab entry per mount point, written through a
   temp file. With `mount = true` it also keeps the mount live: it creates the
   mount point, mounts it, remounts when the options change, and unmounts
-  before `:absent` removes the entry.
+  before `:absent` removes the entry. Swap entries have no mount point, so
+  with `mountpoint = "none"` or `"swap"` (the two mean the same) `spec`
+  identifies the entry, compared as text: `/dev/sdb2` and its `UUID=` are two
+  entries. A step whose `spec` changes leaves the old entry in place; remove
+  it with an `:absent` step. `:absent` without a `spec` removes every entry
+  whose mount point is that word.
 
 ### `linux_facts`
 
@@ -318,6 +326,9 @@ Differences:
   disabling a generated or alias unit, is an error. `name` may end in
   `.service`. `:absent` deletes only the `/etc/systemd/system` copy: a
   vendor unit under `/usr/lib` is stopped and disabled but stays.
+  `:stopped` and `:absent` also stop a service that is starting, reloading,
+  stopping or waiting for an automatic restart. Writing a masked unit is an
+  error, and any other link at the unit's path is replaced by a real file.
   `unit_file` writes any unit type or drop-in (`foo.service.d/x.conf`),
   takes `ensure`, and skips `daemon_reload` when systemd is not running.
 - `linux_openrc` reads `rc-service status` exit codes. A crashed service
@@ -338,13 +349,25 @@ Differences:
 
 Local users, groups and per-user sudo rules. 3 resources:
 
-- `user` — `uid`, primary `group` (name or gid), `home` and `shell`, each
-  compared only when set and reconciled on an existing user with one
-  `usermod`. A new `home` is moved there with `usermod -m`, unless the
-  directory already exists: then it is adopted as it is and the old home is
-  left in place. `system` only applies at creation; an existing account on
-  the wrong side of `UID_MIN` is an error unless `uid` is set. `:absent`
-  takes `remove_home` (`userdel -r`).
+- `user` — `uid`, primary `group` (name or gid), `home`, `shell`, `comment`,
+  supplementary `groups`, `expires`, `password_hash` and `locked`, each
+  compared only when set and reconciled on an existing user with `usermod`.
+  A new `home` is moved there with `usermod -m`, unless the directory already
+  exists: then it is adopted as it is and the old home is left in place.
+  `create_home = false` creates no home directory and moves none. `system`
+  only applies at creation; an existing account on the wrong side of
+  `UID_MIN` is an error unless `uid` is set. `:absent` takes `remove_home`
+  (`userdel -r`), and ends with an error when the account is deleted but
+  `userdel` left the home directory in place.
+  - `groups` lists local groups by name or gid, and they must exist.
+    `groups_mode = :additive` (the default) adds the user to them, and
+    `:exact` also removes the user from every other supplementary group.
+  - `password_hash` takes a crypt(3) hash, or `*` for an account that no
+    password opens: write it as `secret("...")`. A plain password is refused.
+    The hash goes to `chpasswd -e` on stdin, never on a command line.
+  - `locked` locks or unlocks the password and does not stop an SSH key.
+    `expires` (`YYYY-MM-DD` or `never`) with a past date closes the account.
+    A new hash keeps an existing lock unless `locked = false` is set.
 - `group` — `gid` is reconciled with `groupmod -g`, which does not re-own
   files carrying the old gid. `:absent` fails while the group is still a
   user's primary group, so remove the user first with `requires`.
@@ -367,6 +390,11 @@ Only `/etc/passwd` and `/etc/group` are read: an LDAP or SSSD account of the
 same name is not treated as local. Names are letters, digits, `_`, `.` and
 `-`, not starting with `-` or `.`; `home` and `shell` are absolute paths;
 `commands` is one non-empty line.
+
+`user` and `group` run the tools of shadow-utils. Alpine has no `useradd`,
+`usermod` or `groupadd`: a step that has to change something there fails with
+exit 127 until the apk package `shadow` is installed, for example by a
+`linux_apk.package` step that the `user` step `requires`.
 
 ### `linux_ssh`
 
@@ -691,7 +719,12 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   `modules_updated` and `help_updated` — the package-manager shape.
   PowerShell has two generations of these cmdlets, so `provider` defaults to
   `:auto` and prefers PSResourceGet when it can be imported, falling back to
-  the PowerShellGet v2 a stock Windows Server ships. `trust_repository` is
+  the PowerShellGet v2 a stock Windows Server ships. The `version` of
+  `module` and `script_resource` is what `Install-PSResource -Version`
+  takes, not the npm syntax above: an exact version, a NuGet range
+  (`[1.0.0, 3.0.0)`) or a wildcard (`2.*`). An installed version outside the
+  range is drift. PowerShellGet v2 cannot install a range, so there the step
+  fails when no installed version satisfies it. `trust_repository` is
   off by default, so an untrusted repository fails rather than being
   trusted silently. `module_from_path` is the manual install: a directory,
   zip or nupkg, local or fetched, copied into the `<Name>/<Version>/` layout
@@ -1305,8 +1338,13 @@ four VMs.
 - `dns_servers`: the interface's static DNS servers, read from the registry
   rather than the effective list, so DHCP-assigned servers never count. An
   empty list removes them.
-- `firewall_rule`: direction, action, protocol, profile, ports, remote
-  addresses and enabled state, all compared the way Windows stores them.
+- `firewall_rule`: direction, action, protocol, profile, program, service,
+  interface, local and remote ports and addresses, display name, group and
+  enabled state, all compared the way Windows stores them. A filter the step
+  leaves out means any, so a rule narrowed by hand is widened back.
+- `firewall_profile`: enabled state, default inbound and outbound action, and
+  logging of the Domain, Private and Public profiles. Settings left out are
+  not managed.
 
 Names and interface aliases holding wildcard characters (`*?[]`) are
 refused, because the cmdlets would expand them to other rules or adapters.
@@ -1602,16 +1640,23 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
 - `cache_updated` refreshes when its own stamp is older than `max_age`, or
   when the manager's sources changed since (`/etc/apt/sources.list*`,
   `keyrings` and `trusted.gpg.d`; `/etc/yum.repos.d`; `/etc/zypp/repos.d`).
-  dnf forces the refresh past `metadata_expire`; zypper treats a repository
-  that fails to refresh as an error.
+  apt treats a failed fetch as an error and leaves the stamp unchanged
+  even when apt-get exits successfully. dnf forces the refresh past
+  `metadata_expire`. zypper treats a repository that fails to refresh as an error.
 - `repository` — apt writes `<name>.list` or, with `format = :deb822`,
   `<name>.sources`; dnf writes a `.repo` file; zypper manages a repository
-  by alias with `url`, `name`, `enabled`, `autorefresh` and `gpgcheck`.
+  by alias with `url`, `name`, `enabled`, `autorefresh` and `gpgcheck`. A
+  login goes into zypper's `username` and `password`, which are kept in
+  `/etc/zypp/credentials.d/config-weave-<alias>` (mode 0600); a password in
+  `url` is refused.
 - apt `signing_key` writes an armored `.asc` for `signed-by`; `dearmor =
   true` (default false, needs gpg) also keeps a binary `.gpg` current.
   dnf and zypper `gpg_key` import a key into the rpm database and check it
   there as well as its `/etc/pki/rpm-gpg/<name>.asc` copy; zypper's can
-  fetch the key once from a `url`. No gpg is needed.
+  fetch the key once from a `url`. No gpg is needed. When `content` changes,
+  the keys of the old file are removed from the rpm database, so a rotated
+  key is no longer trusted. To remove a key that no file holds any more, use
+  `ensure = :absent` with that key as `content`.
 - apt `hold` (`apt-mark`), dnf `hold` (versionlock: needs dnf5-plugins,
   python3-dnf-plugin-versionlock or yum-plugin-versionlock) and zypper
   `lock` (`addlock`) match names exactly.

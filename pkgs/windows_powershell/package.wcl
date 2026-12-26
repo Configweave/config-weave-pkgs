@@ -1111,8 +1111,8 @@ package "windows_powershell" {
       symbol "present" { description = "Install the module" }
       symbol "absent"  { description = "Uninstall every version of the module installed in `scope`" }
     }
-    param "version" { description = "Exact version to install, e.g. 2.1.0 or a prerelease such as 2.1.0-beta1 (matched against the manifest's Prerelease label), or a PSResourceGet range such as [1.0.0, 3.0.0); empty accepts any installed version and installs the newest" type = "string" default = "" }
-    param "prerelease" { description = "Allow prerelease versions to satisfy `version`" type = "bool" default = false }
+    param "version" { description = "Exact version to install, e.g. 2.1.0 (a short 2.1 is 2.1.0) or a prerelease such as 2.1.0-beta1 (matched against the manifest's Prerelease label), a NuGet range such as [1.0.0, 3.0.0), (1.0, ) or [1.2.3], or a wildcard such as 2.* or 2.1.*. An installed version outside the range is drift, and the newest version inside it is installed next to it; a prerelease counts in a range only with `prerelease` set or when the range names one. PowerShellGet v2 cannot install a range: there, a range that no installed version satisfies is an error. Empty or * accepts any installed version and installs the newest" type = "string" default = "" }
+    param "prerelease" { description = "Allow prerelease versions to satisfy `version`; a range that names a prerelease allows them without it" type = "bool" default = false }
     param "repository" { description = "Repository the module is installed from; empty searches every registered repository" type = "string" default = "" }
     param "scope" {
       description = "Where the module is installed"
@@ -1210,8 +1210,8 @@ package "windows_powershell" {
       symbol "present" { description = "Install the script" }
       symbol "absent"  { description = "Uninstall the script" }
     }
-    param "version" { description = "Exact version to install, or a PSResourceGet range; empty installs the newest" type = "string" default = "" }
-    param "prerelease" { description = "Allow prerelease versions" type = "bool" default = false }
+    param "version" { description = "Exact version to install, e.g. 2.1.0 (a short 2.1 is 2.1.0), a NuGet range such as [1.0.0, 3.0.0), (1.0, ) or [1.2.3], or a wildcard such as 2.* or 2.1.*. An installed version outside the range is drift, and the newest version inside it is installed in its place; a prerelease counts in a range only with `prerelease` set or when the range names one. PowerShellGet v2 cannot install a range: there, a range that no installed version satisfies is an error. Empty or * accepts any installed version and installs the newest" type = "string" default = "" }
+    param "prerelease" { description = "Allow prerelease versions; a range that names a prerelease allows them without it" type = "bool" default = false }
     param "repository" { description = "Repository the script is installed from; empty searches every registered repository" type = "string" default = "" }
     param "scope" {
       description = "Where the script is installed"
@@ -2210,6 +2210,273 @@ package "windows_powershell" {
         modules = ["Microsoft.PowerShell.Utility"]
         source_path = "/srv/cw-no-such-help"
         stamp_path = "/var/lib/config-weave/cw-help-failed"
+        edition = :pwsh
+      }
+    }
+  }
+
+  // Its own group: the seeded versions must not reach the tests above. The
+  // feed has versions below, inside and above the ranges, so a step that
+  // ignores its range leaves or installs the wrong one.
+  test "module_version_ranges" {
+    description = "module and script_resource compare the installed version with a NuGet range or a wildcard: outside is drift, inside is converged"
+    image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
+    group = "pwshmodrange"
+    setup = "pwsh -NoProfile -NonInteractive -Command 'New-Item -ItemType Directory -Force -Path /srv/cwfeed,/srv/cwbuild | Out-Null; Register-PSResourceRepository -Name cwfeed -Uri /srv/cwfeed -Trusted -Force; foreach ($p in \"CwUp:1.0.0:\",\"CwUp:2.1.0:\",\"CwUp:3.0.0:\",\"CwWild:1.0.0:\",\"CwWild:2.1.0:\",\"CwWild:3.0.0:\",\"CwIn:1.0.0:\",\"CwIn:2.0.0:\",\"CwOnly:1.0.0:\",\"CwBeta:1.0.0:\",\"CwBeta:1.5.0:beta1\",\"CwBetaPin:1.0.0:\",\"CwBetaPin:1.5.0:beta1\",\"CwBetaNew:1.0.0:\",\"CwBetaNew:1.5.0:beta1\") { $n,$v,$pre = $p -split \":\"; $md = Join-Path (Join-Path /srv/cwbuild ($n + \"-\" + $v + $pre)) $n; New-Item -ItemType Directory -Force -Path $md | Out-Null; Set-Content -LiteralPath (Join-Path $md ($n + \".psm1\")) -Value (\"function Get-\" + $n + \" { 1 }\"); $extra = @{}; if ($pre) { $extra.Prerelease = $pre }; New-ModuleManifest -Path (Join-Path $md ($n + \".psd1\")) -ModuleVersion $v -RootModule ($n + \".psm1\") -Author cw -Description cw @extra; Publish-PSResource -Path $md -Repository cwfeed }; foreach ($p in \"CwScriptUp:1.0.0\",\"CwScriptUp:2.1.0\",\"CwScriptUp:3.0.0\",\"CwScriptIn:1.0.0\",\"CwScriptIn:2.0.0\",\"CwScriptBeta:1.0.0\",\"CwScriptBeta:1.5.0-beta1\") { $n,$v = $p -split \":\"; $sd = Join-Path /srv/cwbuild ($n + \"-\" + $v); New-Item -ItemType Directory -Force -Path $sd | Out-Null; $sf = Join-Path $sd ($n + \".ps1\"); New-PSScriptFileInfo -Path $sf -Version $v -Description cw -Author cw; Publish-PSResource -Path $sf -Repository cwfeed }; foreach ($n in \"CwUp\",\"CwIn\",\"CwOnly\",\"CwScriptUp\",\"CwScriptIn\") { Install-PSResource -Name $n -Version 1.0.0 -Repository cwfeed -TrustRepository -Scope AllUsers }; Install-PSResource -Name CwBeta -Version 1.5.0-beta1 -Prerelease -Repository cwfeed -TrustRepository -Scope AllUsers'"
+    verify = "tests/module_range_verify.ws"
+
+    step "out_of_range" {
+      description = "An installed version outside the range is drift, and the newest version inside it is installed"
+      resource = "module"
+      properties {
+        name = "CwUp"
+        version = "[2.0.0, 3.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "wildcard" {
+      description = "A wildcard version installs the newest match and is converged on the next run"
+      resource = "module"
+      properties {
+        name = "CwWild"
+        version = "2.*"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "in_range" {
+      description = "An installed version inside the range is converged, though the feed has a newer one"
+      resource = "module"
+      expect = "already_configured"
+      properties {
+        name = "CwIn"
+        version = "[1.0.0, 3.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "in_range_exact" {
+      description = "A bracketed single version is an exact version, and missing parts are 0"
+      resource = "module"
+      expect = "already_configured"
+      properties {
+        name = "CwIn"
+        version = "[1.0]"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "in_range_open" {
+      description = "A range without a minimum accepts every version up to the maximum"
+      resource = "module"
+      expect = "already_configured"
+      properties {
+        name = "CwIn"
+        version = "(, 1.0.0]"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "in_range_wildcard" {
+      description = "A wildcard matches an installed version with the same leading parts"
+      resource = "module"
+      expect = "already_configured"
+      properties {
+        name = "CwIn"
+        version = "1.0.*"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "in_range_powershellget" {
+      description = "An installed version inside the range is converged for PowerShellGet v2 too"
+      resource = "module"
+      expect = "already_configured"
+      properties {
+        name = "CwIn"
+        version = "[1.0.0, 3.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        provider = :powershellget
+        edition = :pwsh
+      }
+    }
+
+    step "invalid_range" {
+      description = "A range NuGet does not accept is an error, although a version is installed"
+      resource = "module"
+      expect = "error"
+      properties {
+        name = "CwIn"
+        version = "(1.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "empty_range" {
+      description = "A range whose minimum is above its maximum is an error"
+      resource = "module"
+      expect = "error"
+      properties {
+        name = "CwIn"
+        version = "[3.0, 1.0]"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "exclusive_minimum" {
+      description = "An exclusive minimum does not accept the minimum itself, and the feed has nothing newer"
+      resource = "module"
+      expect = "error"
+      properties {
+        name = "CwOnly"
+        version = "(1.0.0, )"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "out_of_range_powershellget" {
+      description = "PowerShellGet v2 cannot install a range, so an installed version outside it is an error"
+      resource = "module"
+      expect = "error"
+      properties {
+        name = "CwOnly"
+        version = "[2.0.0, 3.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        provider = :powershellget
+        edition = :pwsh
+      }
+    }
+
+    step "prerelease_allowed" {
+      description = "With prerelease set, an installed prerelease inside the range is converged"
+      resource = "module"
+      expect = "already_configured"
+      properties {
+        name = "CwBeta"
+        version = "[1.2.0, 2.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        prerelease = true
+        edition = :pwsh
+      }
+    }
+
+    step "prerelease_named" {
+      description = "A range that names a prerelease accepts it without prerelease set"
+      resource = "module"
+      expect = "already_configured"
+      properties {
+        name = "CwBeta"
+        version = "[1.5.0-beta1]"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "prerelease_named_install" {
+      description = "A range of one prerelease installs it without prerelease set"
+      resource = "module"
+      properties {
+        name = "CwBetaPin"
+        version = "[1.5.0-beta1]"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "prerelease_named_newest" {
+      description = "A range that names a prerelease installs the newest version inside it, here a prerelease"
+      resource = "module"
+      properties {
+        name = "CwBetaNew"
+        version = "[1.0.0-alpha, 2.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "script_prerelease_named_install" {
+      description = "A range that names a prerelease installs a prerelease script without prerelease set"
+      resource = "script_resource"
+      properties {
+        name = "CwScriptBeta"
+        version = "[1.0.0-alpha, 2.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "prerelease_refused" {
+      description = "Without prerelease set, an installed prerelease does not satisfy a range, and the stable version is installed"
+      resource = "module"
+      properties {
+        name = "CwBeta"
+        version = "[1.0.0, 2.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "script_out_of_range" {
+      description = "An installed script outside the range is drift, and the newest version inside it is installed"
+      resource = "script_resource"
+      properties {
+        name = "CwScriptUp"
+        version = "[2.0.0, 3.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "script_in_range" {
+      description = "An installed script inside the range is converged"
+      resource = "script_resource"
+      expect = "already_configured"
+      properties {
+        name = "CwScriptIn"
+        version = "[1.0.0, 3.0.0)"
+        repository = "cwfeed"
+        scope = :all_users
+        edition = :pwsh
+      }
+    }
+
+    step "script_wildcard" {
+      description = "A wildcard matches an installed script"
+      resource = "script_resource"
+      expect = "already_configured"
+      properties {
+        name = "CwScriptIn"
+        version = "1.*"
+        repository = "cwfeed"
+        scope = :all_users
         edition = :pwsh
       }
     }

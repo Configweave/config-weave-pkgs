@@ -35,11 +35,15 @@ package "windows_network" {
     param "servers" { description = "DNS server addresses (IPv4 and IPv6 may be mixed) in preference order; order is compared within each family. Empty is the removal of every static server" type = "list" required = true }
   }
 
+  // Several filters of Windows have no param, and are neither compared nor
+  // changed: ICMP types, interface types, users, computers, authentication
+  // and app packages. A step that takes over a built-in rule must name the
+  // rule's program and service to keep them.
   resource "firewall_rule" {
-    description = "Ensure a Windows Firewall rule exists and matches every param: enabled state, direction, action, protocol, profile, local port and remote address are all probed for drift"
+    description = "Ensure a Windows Firewall rule exists and matches every param. A filter the step leaves empty means any, so a rule narrowed by hand is drift and is widened back"
     script = "resources/firewall_rule.ws"
     concurrency = "exclusive"
-    param "name" { description = "Rule Name (also used as DisplayName at create time); wildcards (*?[]) are refused, since the cmdlets would expand them to other rules" type = "string" required = true }
+    param "name" { description = "Rule Name, the key of the rule (also its display name when a new rule has no display_name); wildcards (*?[]) are refused, since the cmdlets would expand them to other rules" type = "string" required = true }
     param "ensure" {
       description = "Desired state: :present or :absent"
       type = "symbol"
@@ -91,11 +95,64 @@ package "windows_network" {
       symbol "domain_public"   { description = "Domain and Public" }
       symbol "private_public"  { description = "Private and Public" }
     }
+    param "display_name" { description = "Display name shown in the firewall console; empty leaves it alone (a new rule then shows its name)" type = "string" default = "" }
+    param "group" { description = "Group the firewall console lists the rule under; empty leaves it alone (so a group cannot be cleared through this resource). A built-in rule's group matches by its readable name too" type = "string" default = "" }
+    param "program" { description = "Full path of the only program the rule applies to, or System; environment variables such as %ProgramFiles% are allowed, and equal the path they stand for. Empty means any" type = "string" default = "" }
+    param "service" { description = "Short name of the only Windows service the rule applies to, e.g. W3SVC, or * for services only. Empty means any program or service" type = "string" default = "" }
+    param "interface" { description = "InterfaceAlias of the adapters the rule applies to, comma-separated, e.g. Ethernet0; each must exist, and wildcards (*?[]) are refused. Empty means any" type = "string" default = "" }
     // Addresses and ports stay strings: they carry ranges and CIDR, which a
     // closed symbol set cannot express.
     param "local_port" { description = "Local ports, comma-separated, each a port or range, e.g. 443 or 80,8000-8010; empty means any. Only applied and compared for :tcp and :udp; other protocols get Any" type = "string" default = "" }
-    param "remote_address" { description = "Remote addresses, comma-separated: addresses, ranges, CIDR subnets or keywords such as LocalSubnet, e.g. 10.0.0.0/8; empty means any. Compared the way Windows stores them (a /32 or /128 is a bare address, host bits are cleared)" type = "string" default = "" }
+    param "remote_port" { description = "Remote ports, spelled as local_port; empty means any. Only applied and compared for :tcp and :udp; other protocols get Any" type = "string" default = "" }
+    param "local_address" { description = "Local addresses, spelled and compared as remote_address; empty means any" type = "string" default = "" }
+    param "remote_address" { description = "Remote addresses, comma-separated: addresses, ranges, CIDR subnets or keywords such as LocalSubnet, e.g. 10.0.0.0/8; empty means any. Every spelling of an address or subnet compares equal (a /32 or /128 is a bare address, host bits are ignored)" type = "string" default = "" }
     param "enabled" { description = "Whether the rule is enabled" type = "bool" default = true }
+  }
+
+  // The local settings are read and written. Group Policy keeps its own copy,
+  // which wins over them on a machine where a policy sets the same value.
+  resource "firewall_profile" {
+    description = "Ensure the state, default actions and logging of one or more Windows Firewall profiles. A setting the step leaves out is not managed; at least one must be set"
+    script = "resources/firewall_profile.ws"
+    concurrency = "exclusive"
+    param "profile" {
+      description = "Firewall profile to configure"
+      type = "symbol"
+      required = true
+
+      symbol "any"             { description = "All profiles" }
+      symbol "domain"          { description = "Domain" }
+      symbol "private"         { description = "Private" }
+      symbol "public"          { description = "Public" }
+      symbol "domain_private"  { description = "Domain and Private" }
+      symbol "domain_public"   { description = "Domain and Public" }
+      symbol "private_public"  { description = "Private and Public" }
+    }
+    param "enabled" { description = "Whether the firewall is on for the profile" type = "bool" }
+    param "default_inbound_action" {
+      description = "What happens to inbound traffic no rule matches"
+      type = "symbol"
+      default = :unmanaged
+
+      symbol "unmanaged"      { description = "Leave the setting alone" }
+      symbol "allow"          { description = "Permit the traffic" }
+      symbol "block"          { description = "Drop the traffic" }
+      symbol "not_configured" { description = "Windows' own default: block" }
+    }
+    param "default_outbound_action" {
+      description = "What happens to outbound traffic no rule matches"
+      type = "symbol"
+      default = :unmanaged
+
+      symbol "unmanaged"      { description = "Leave the setting alone" }
+      symbol "allow"          { description = "Permit the traffic" }
+      symbol "block"          { description = "Drop the traffic" }
+      symbol "not_configured" { description = "Windows' own default: allow" }
+    }
+    param "log_file" { description = "Path of the log file; environment variables are allowed, and equal the path they stand for. The firewall service (NT SERVICE\\mpssvc) must be able to write to the folder. Empty leaves it alone" type = "string" default = "" }
+    param "log_max_size_kb" { description = "Size in KB, 1 to 32767, at which the log file is rolled over" type = "int" }
+    param "log_allowed" { description = "Whether allowed connections are logged" type = "bool" }
+    param "log_blocked" { description = "Whether dropped packets are logged" type = "bool" }
   }
 
   // Firewall rules are safe on the shared instance. Verify reads each rule
@@ -206,6 +263,181 @@ package "windows_network" {
       resource = "firewall_rule"
       expect = "already_configured"
       properties { name = "weave-drift-cidr" protocol = :tcp local_port = "5008" remote_address = "10.1.2.3/32, 10.1.2.77/24" }
+    }
+  }
+
+  // Each seeded rule matches its step in every other field, and is narrowed
+  // by the one filter its name says, so it lets less traffic through than
+  // the step asks for.
+  test "firewall_rule_narrowed_converges" {
+    description = "A rule narrowed to one program, service, remote port, local address or interface is drift for a step that names none"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-narrow-program -DisplayName weave-narrow-program -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6101 -Program C:\\Windows\\notepad.exe; New-NetFirewallRule -Name weave-narrow-service -DisplayName weave-narrow-service -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6102 -Service Spooler; New-NetFirewallRule -Name weave-narrow-remote-port -DisplayName weave-narrow-remote-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6103 -RemotePort 1024-2048; New-NetFirewallRule -Name weave-narrow-local-address -DisplayName weave-narrow-local-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6104 -LocalAddress 192.0.2.10; New-NetFirewallRule -Name weave-narrow-interface -DisplayName weave-narrow-interface -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6105 -InterfaceAlias Ethernet"
+    verify = "tests/firewall_narrowed_verify.ws"
+
+    step "program_widened" {
+      description = "A rule narrowed by program goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-program" protocol = :tcp local_port = "6101" }
+    }
+
+    step "service_widened" {
+      description = "A rule narrowed by service goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-service" protocol = :tcp local_port = "6102" }
+    }
+
+    step "remote_port_widened" {
+      description = "A rule narrowed by remote port goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-remote-port" protocol = :tcp local_port = "6103" }
+    }
+
+    step "local_address_widened" {
+      description = "A rule narrowed by local address goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-local-address" protocol = :tcp local_port = "6104" }
+    }
+
+    step "interface_widened" {
+      description = "A rule narrowed by interface goes back to matching any"
+      resource = "firewall_rule"
+      properties { name = "weave-narrow-interface" protocol = :tcp local_port = "6105" }
+    }
+  }
+
+  // Windows stores the short lowercase spelling, and unlike IPv4 keeps the
+  // host bits as written. The seeded rule covers the wanted subnets already,
+  // so it must read as converged from the start.
+  test "firewall_rule_ipv6_converges" {
+    description = "IPv6 subnets, addresses and ranges converge in every spelling"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-v6-seeded -DisplayName weave-v6-seeded -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6201 -RemoteAddress 2001:db8::/64,2001:db8:1::/48"
+    verify = "tests/firewall_ipv6_verify.ws"
+
+    step "long_spelling" {
+      description = "A subnet with its zero groups written out"
+      resource = "firewall_rule"
+      properties { name = "weave-v6-long" protocol = :tcp local_port = "6202" remote_address = "2001:db8:0:0::/64" }
+    }
+
+    step "host_bits" {
+      description = "Subnets with host bits set, one ending inside a group"
+      resource = "firewall_rule"
+      properties { name = "weave-v6-host" protocol = :tcp local_port = "6203" remote_address = "2001:DB8:1::7/48, 2001:db8:ffff::1/33" }
+    }
+
+    step "single_and_range" {
+      description = "A /128, a bare address with leading zeros and a range"
+      resource = "firewall_rule"
+      properties { name = "weave-v6-single" protocol = :tcp local_port = "6204" remote_address = "2001:db8:2:0:0:0:0:5/128, 2001:0db8:0003::0006, 2001:db8:4:0::1-2001:db8:4:0::9" }
+    }
+
+    step "seeded_spelling" {
+      description = "Other spellings of the stored subnets match them"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-v6-seeded" protocol = :tcp local_port = "6201" remote_address = "2001:db8:1::7/48, 2001:db8:0:0::/64" }
+    }
+  }
+
+  // The seeded weave-scope-* rules hold other values than their steps want,
+  // or, for weave-scope-same, the same values in another spelling.
+  test "firewall_rule_scoped_converges" {
+    description = "Program, service, remote port, local address, interface, display name and group are set on a new rule, corrected on an existing one, and removed with it"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-scope-change -DisplayName old -Group old -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6302 -RemotePort 99 -LocalAddress 192.0.2.99 -Program C:\\Windows\\notepad.exe -Service W32Time; New-NetFirewallRule -Name weave-scope-group -DisplayName weave-scope-group -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6303; New-NetFirewallRule -Name weave-scope-kept -DisplayName kept -Group kept -Direction Inbound -Action Block -Protocol TCP -LocalPort 6304; New-NetFirewallRule -Name weave-scope-same -DisplayName same -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6305 -Program C:\\Windows\\System32\\spoolsv.exe -Service Spooler -InterfaceAlias Ethernet; New-NetFirewallRule -Name weave-scope-gone -DisplayName gone -Group Weave -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6306 -Program C:\\Windows\\notepad.exe"
+    verify = "tests/firewall_scoped_verify.ws"
+
+    step "new_rule" {
+      description = "A new rule with every scope param"
+      resource = "firewall_rule"
+      properties { name = "weave-scope-new" protocol = :tcp local_port = "6301" remote_port = "1024-2048, 5000" local_address = "192.0.2.10, 2001:db8:0::/64" remote_address = "10.0.0.0/8" program = "%SystemRoot%\\System32\\spoolsv.exe" service = "Spooler" interface = "Ethernet" display_name = "Weave scoped rule" group = "Weave" }
+    }
+
+    step "changed_rule" {
+      description = "Every scope param is corrected on an existing rule"
+      resource = "firewall_rule"
+      properties { name = "weave-scope-change" protocol = :tcp local_port = "6302" remote_port = "1024-2048, 5000" local_address = "192.0.2.10, 2001:db8:0::/64" remote_address = "10.0.0.0/8" program = "%SystemRoot%\\System32\\spoolsv.exe" service = "Spooler" interface = "Ethernet" display_name = "Weave scoped rule" group = "Weave" }
+    }
+
+    step "group_added" {
+      description = "A group is the only drift"
+      resource = "firewall_rule"
+      properties { name = "weave-scope-group" protocol = :tcp local_port = "6303" group = "Weave" }
+    }
+
+    step "labels_kept" {
+      description = "A step without display_name and group leaves both alone"
+      resource = "firewall_rule"
+      properties { name = "weave-scope-kept" protocol = :tcp local_port = "6304" }
+    }
+
+    step "other_spelling" {
+      description = "An environment variable in the path and another case match the stored rule"
+      resource = "firewall_rule"
+      expect = "already_configured"
+      properties { name = "weave-scope-same" protocol = :tcp local_port = "6305" program = "%SystemRoot%\\system32\\spoolsv.exe" service = "spooler" interface = "ethernet" }
+    }
+
+    step "scoped_rule_absent" {
+      description = "A rule with a program and a group is removed"
+      resource = "firewall_rule"
+      properties { name = "weave-scope-gone" ensure = :absent }
+    }
+
+    step "wildcard_interface_refused" {
+      description = "An interface holding a wildcard is refused"
+      resource = "firewall_rule"
+      expect = "error"
+      properties { name = "weave-scope-wild" interface = "Ether*" }
+    }
+  }
+
+  // The netcut group, because a profile change could cut the traffic other
+  // tests of a shared instance need. Setup puts every profile in one state,
+  // which differs from what the steps want.
+  test "firewall_profile_converges" {
+    description = "Firewall state, default actions and logging converge per profile, and settings a step leaves out keep their value"
+    template = "x86_64/windows-server-2025"
+    group = "netcut"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; Set-NetFirewallProfile -Name Domain,Private,Public -Enabled True -DefaultInboundAction NotConfigured -DefaultOutboundAction NotConfigured -LogFileName C:\\Windows\\weave.log -LogMaxSizeKilobytes 4096 -LogAllowed False -LogBlocked False"
+    verify = "tests/firewall_profile_verify.ws"
+
+    step "domain_everything" {
+      description = "Every setting of the Domain profile"
+      resource = "firewall_profile"
+      properties { profile = :domain enabled = true default_inbound_action = :block default_outbound_action = :allow log_file = "%SystemRoot%\\System32\\LogFiles\\Firewall\\weave-domain.log" log_max_size_kb = 16384 log_allowed = true log_blocked = true }
+    }
+
+    step "private_public_off" {
+      description = "Two profiles are switched off, and nothing else of them changes"
+      resource = "firewall_profile"
+      properties { profile = :private_public enabled = false }
+    }
+
+    step "log_file_spelling" {
+      description = "An environment variable in the log path matches the path it stands for"
+      resource = "firewall_profile"
+      expect = "already_configured"
+      properties { profile = :private_public log_file = "%SystemRoot%\\weave.log" log_allowed = false default_inbound_action = :not_configured }
+    }
+
+    step "size_refused" {
+      description = "A log size Windows does not accept is refused"
+      resource = "firewall_profile"
+      expect = "error"
+      properties { profile = :any log_max_size_kb = 32768 }
+    }
+
+    step "nothing_refused" {
+      description = "A step that manages no setting is refused"
+      resource = "firewall_profile"
+      expect = "error"
+      properties { profile = :any }
     }
   }
 

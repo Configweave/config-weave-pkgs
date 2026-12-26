@@ -1,5 +1,6 @@
 use value
 use fs
+use path
 use shell
 
 // Helpers shared by linux_systemd's resources. Imported with `use common`;
@@ -91,6 +92,33 @@ fn has_content(p: string, body: string) -> bool {
         Ok(s) => s == body,
         Err(e) => false,
     }
+}
+
+// Whether `p` is a link that ends at /dev/null, which is how systemd masks
+// a unit or drop-in. Without a /dev (a chroot) only the link text can tell.
+fn is_masked(p: string) -> Result[bool, string] {
+    match fs::read_link(p) {
+        Ok(target) => {
+            if target == "/dev/null" { return Ok(true) }
+            Ok(shell::bash("[ " + q(p) + " -ef /dev/null ]", Value::Null)?.success)
+        },
+        Err(e) => Ok(false),
+    }
+}
+
+// Write a unit file, never through a link. A mask is somebody's decision, so
+// it is an error. Any other link (an alias, `systemctl link`) is replaced by
+// a rename, so its target stays as it is and the unit never goes missing.
+fn write_unit(p: string, body: string) -> Result[unit, string] {
+    if fs::read_link(p).is_err() { return fs::write(p, body) }
+    if is_masked(p)? { return Err(p + " is masked (a link to /dev/null); unmask it, or remove the link, before writing it") }
+    let tmp = path::join(path::parent(p), "." + path::filename(p) + ".cw-tmp")
+    fs::write(tmp, body)?
+    if let Err(e) = fs::move(tmp, p) {
+        fs::delete(tmp).unwrap_or(())
+        return Err(e)
+    }
+    Ok(())
 }
 
 fn mtime(p: string) -> int {

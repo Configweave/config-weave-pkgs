@@ -110,9 +110,11 @@ package "linux_files" {
   }
 
   resource "line_in_file" {
-    description = "Ensure one literal line is in a text file exactly once, or in it nowhere. Lines are compared whole and byte for byte (no regex, no trimming; a line ending in CR does not match). :present appends the line when it is missing and collapses duplicate matches to the first one; :absent removes every match. Other lines keep their content and order. Newline policy: a file that already holds the right lines is never rewritten, so a missing final newline alone is not drift; every write ends the file with a newline, and removing the only line leaves an empty file. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through. A file that is not valid UTF-8 text, or a directory at path, is an error"
+    description = "Ensure one literal line is in a text file exactly once, or in it nowhere. Lines are compared whole and byte for byte (no regex, no trimming; a line ending in CR does not match). :present appends the line when it is missing and collapses duplicate matches to the first one; :absent removes every match. Other lines keep their content and order. Newline policy: a file that already holds the right lines is never rewritten, so a missing final newline alone is not drift; every write ends the file with a newline, and removing the only line leaves an empty file. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through. A file that is not valid UTF-8 text, or a directory at path, is an error. Steps of line_in_file, block_in_file and file_substitution run one at a time, so several can edit one file; use requires when their order matters, and always between one of them and another resource on the same file, such as file, template or permissions"
     script = "resources/line_in_file.ws"
-    concurrency = "parallel"
+    // read-modify-write on one file: parallel steps lose edits
+    concurrency = "exclusive"
+    lock = "file-edit"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
     param "line" { description = "The exact line, without its newline; must not be empty or contain CR or LF" type = "string" required = true }
     param "ensure" {
@@ -127,9 +129,10 @@ package "linux_files" {
   }
 
   resource "block_in_file" {
-    description = "Ensure one managed block of lines is in a text file between the marker lines '# BEGIN <marker_label>' and '# END <marker_label>', or is gone with its markers. :present appends the block when the file has none and replaces only the lines between its own markers; :absent removes the block and both markers. Text outside the block, and blocks with other labels, keep their bytes and order. Markers are whole lines compared byte for byte (a marker with extra spaces or a trailing CR is ordinary text). Malformed markers are an error and the file is left untouched: a BEGIN without a later END, an END without an earlier BEGIN, or more than one BEGIN or END line for the label (nested or duplicate blocks). Newline policy: one trailing newline of block is dropped, so 'a' and 'a\\n' are the same block; a file that already holds the wanted state is never rewritten, so a missing final newline alone is not drift; every write ends the file with a newline, and removing a block that was the whole file leaves an empty file. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through. A file that is not valid UTF-8 text, or a directory at path, is an error"
+    description = "Ensure one managed block of lines is in a text file between the marker lines '# BEGIN <marker_label>' and '# END <marker_label>', or is gone with its markers. :present appends the block when the file has none and replaces only the lines between its own markers; :absent removes the block and both markers. Text outside the block, and blocks with other labels, keep their bytes and order. Markers are whole lines compared byte for byte (a marker with extra spaces or a trailing CR is ordinary text). Malformed markers are an error and the file is left untouched: a BEGIN without a later END, an END without an earlier BEGIN, or more than one BEGIN or END line for the label (nested or duplicate blocks). Newline policy: one trailing newline of block is dropped, so 'a' and 'a\\n' are the same block; a file that already holds the wanted state is never rewritten, so a missing final newline alone is not drift; every write ends the file with a newline, and removing a block that was the whole file leaves an empty file. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through. A file that is not valid UTF-8 text, or a directory at path, is an error. Steps of line_in_file, block_in_file and file_substitution run one at a time, so several can edit one file; use requires when their order matters, and always between one of them and another resource on the same file, such as file, template or permissions"
     script = "resources/block_in_file.ws"
-    concurrency = "parallel"
+    concurrency = "exclusive"
+    lock = "file-edit"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
     param "block" { description = "The block's lines, without the marker lines. Required and not empty with :present; must not contain a line equal to its own BEGIN or END marker. Ignored with :absent" type = "string" default = "" }
     param "marker_label" { description = "The label in the marker lines; must not be empty or contain CR or LF. Blocks with different labels are independent" type = "string" default = "config-weave" }
@@ -145,9 +148,10 @@ package "linux_files" {
   }
 
   resource "file_substitution" {
-    description = "Replace every match of a regular expression in an existing text file. Every byte outside a match is kept, the final-newline state included; a file with no match is already configured. The substitution must be a fixed point: when applying it to its own output would change that output again (pattern a with replacement aa), the step is an error, in check and in apply, and nothing is written. So a stable substitution converges, and a growing one is rejected instead of rewriting the file on every run. There is no ensure param: a substitution has no inverse, and an empty replacement deletes the matched text. A missing path is an error at apply (check reports it as not configured, so a check-only run does not fail on a file an earlier step creates); a directory at path, a file that is not valid UTF-8 text and an invalid pattern are errors. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through and its target keeps its owner, group and mode. Check is read-only. Steps that edit the same file must be ordered with requires"
+    description = "Replace every match of a regular expression in an existing text file. Every byte outside a match is kept, the final-newline state included; a file with no match is already configured. The substitution must be a fixed point: when applying it to its own output would change that output again (pattern a with replacement aa), the step is an error, in check and in apply, and nothing is written. So a stable substitution converges, and a growing one is rejected instead of rewriting the file on every run. There is no ensure param: a substitution has no inverse, and an empty replacement deletes the matched text. A missing path is an error at apply (check reports it as not configured, so a check-only run does not fail on a file an earlier step creates); a directory at path, a file that is not valid UTF-8 text and an invalid pattern are errors. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through and its target keeps its owner, group and mode. Check is read-only. Steps of line_in_file, block_in_file and file_substitution run one at a time, so several can edit one file; use requires when their order matters, and always between one of them and another resource on the same file, such as file, template or permissions"
     script = "resources/file_substitution.ws"
-    concurrency = "parallel"
+    concurrency = "exclusive"
+    lock = "file-edit"
     param "path" { description = "Absolute path of an existing text file (no .. segments)" type = "string" required = true }
     param "pattern" { description = "Regular expression in Rust regex syntax; must not be empty. The whole file is one string: ^ and $ match only at its start and end, and . does not match a newline, unless inline flags say otherwise: (?m) makes ^ and $ match at line boundaries, (?s) lets . match a newline, (?i) ignores case, (?x) allows whitespace and # comments. Look-around and backreferences are not supported; an invalid pattern is an error" type = "string" required = true }
     param "replacement" { description = "Text that replaces each match; empty deletes it. $1 or $name expands a capture group; write ${1} or ${name} when letters, digits or _ follow (in $1a the group name is 1a, which expands to nothing), and $$ for a literal $" type = "string" required = true }
@@ -887,6 +891,79 @@ SETUP
       description = "A symlink at path is written through, stays a symlink, and the target keeps its owner, group and mode"
       resource = "line_in_file"
       properties { path = "/tmp/cw-line/link.conf" line = "s" }
+    }
+  }
+
+  // Every step edits the one file, and no step has requires. jobs lets
+  // config-weave start them at once: the default is one worker for each CPU,
+  // and the test container has one. tests/shared_file_verify.ws checks that
+  // each edit is in the file.
+  test "one_file_many_edits" {
+    description = "Steps of all three editing resources on one file, without requires, all take effect"
+    image = "debian:12"
+    group = "files"
+    setup = "mkdir -p /tmp/cw-shared && printf 'keep\\nmode=old\\ndrop\\n' > /tmp/cw-shared/app.conf"
+    verify = "tests/shared_file_verify.ws"
+    jobs = 8
+
+    step "line_1" {
+      description = "Append line 1"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line1" }
+    }
+
+    step "line_2" {
+      description = "Append line 2"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line2" }
+    }
+
+    step "line_3" {
+      description = "Append line 3"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line3" }
+    }
+
+    step "line_4" {
+      description = "Append line 4"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line4" }
+    }
+
+    step "line_5" {
+      description = "Append line 5"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line5" }
+    }
+
+    step "line_6" {
+      description = "Append line 6"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "line6" }
+    }
+
+    step "line_gone" {
+      description = "Remove a line"
+      resource = "line_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" line = "drop" ensure = :absent }
+    }
+
+    step "block_a" {
+      description = "Append a block"
+      resource = "block_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" block = "a1\na2" marker_label = "a" }
+    }
+
+    step "block_b" {
+      description = "Append a block with another label"
+      resource = "block_in_file"
+      properties { path = "/tmp/cw-shared/app.conf" block = "b1" marker_label = "b" }
+    }
+
+    step "substitute" {
+      description = "Replace a value"
+      resource = "file_substitution"
+      properties { path = "/tmp/cw-shared/app.conf" pattern = "mode=old" replacement = "mode=new" }
     }
   }
 

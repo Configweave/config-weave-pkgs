@@ -34,33 +34,19 @@ fn installed_versions(params: Value) -> Result[List[string], string] {
     Ok(none)
 }
 
-// An exact version is matched exactly (prerelease labels case-insensitively,
-// as NuGet compares them); a range cannot be evaluated here, so any
-// installed version satisfies it and the cmdlet is trusted to have resolved
-// it.
-fn satisfied(params: Value, versions: List[string]) -> bool {
-    if versions.is_empty() { return false }
-    let version = common::param_str(params, "version", "")
-    if version == "" || psget::is_range(version) { return true }
-    for v in versions {
-        if psget::version_eq(v, version) { return true }
-    }
-    false
-}
-
 fn check(params: Value) -> Result[CheckResult, string] {
     let versions = installed_versions(params)?
     if !common::want_present(params)? {
         if versions.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
-    if satisfied(params, versions) { return Ok(CheckResult::AlreadyConfigured) }
+    if psget::satisfied(versions, psget::wanted(params), common::param_bool(params, "prerelease", false))? { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 
 fn install_script(params: Value, kind: string) -> Result[string, string] {
     let n = name(params)?
-    let version = common::param_str(params, "version", "")
+    let version = psget::wanted(params)
     let repository = common::param_str(params, "repository", "")
     let scope = common::pascal(common::param_str(params, "scope", "current_user"))
 
@@ -68,13 +54,14 @@ fn install_script(params: Value, kind: string) -> Result[string, string] {
         let args = " -Name " + common::ps_q(n) + " -Scope " + scope
         if version != "" { args = args + " -Version " + common::ps_q(version) }
         if repository != "" { args = args + " -Repository " + common::ps_q(repository) }
-        if common::param_bool(params, "prerelease", false) { args = args + " -Prerelease" }
+        if psget::with_prerelease(version, common::param_bool(params, "prerelease", false)) { args = args + " -Prerelease" }
         if common::param_bool(params, "trust_repository", false) { args = args + " -TrustRepository" }
         if common::param_bool(params, "accept_license", false) { args = args + " -AcceptLicense" }
         if common::param_bool(params, "skip_dependency_check", false) { args = args + " -SkipDependencyCheck" }
         return Ok(psget::import_line(kind) + "Install-PSResource" + args)
     }
 
+    psget::require_exact(version)?
     // Install-Module has no per-call trust switch: -Force is what skips the
     // untrusted-repository prompt, so it is only passed when trust is asked
     // for. Without it an untrusted repository fails non-interactively.
