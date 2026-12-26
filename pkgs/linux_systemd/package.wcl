@@ -34,7 +34,7 @@ package "linux_systemd" {
       type = "symbol"
       default = :unmanaged
 
-      symbol "enabled"   { description = "Enable the service at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error" }
+      symbol "enabled"   { description = "Enable the service at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error. A masked or missing unit is one only when the step is applied, because an earlier step can still unmask or install it: check reports it as not configured" }
       symbol "disabled"  { description = "Disable the service at boot. `disabled`, `linked`, `static`, `indirect`, `transient` and `masked` units already satisfy this; a generated or alias unit is an error, since systemctl cannot disable it" }
       symbol "unmanaged" { description = "Leave boot enablement alone" }
     }
@@ -70,7 +70,7 @@ package "linux_systemd" {
       type = "symbol"
       default = :unmanaged
 
-      symbol "enabled"   { description = "Enable the unit at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error" }
+      symbol "enabled"   { description = "Enable the unit at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error. A masked or missing unit is one only when the step is applied, because an earlier step can still unmask or install it: check reports it as not configured" }
       symbol "disabled"  { description = "Disable the unit at boot. `disabled`, `linked`, `static`, `indirect`, `transient` and `masked` units already satisfy this; a generated or alias unit is an error, since systemctl cannot disable it" }
       symbol "unmanaged" { description = "Leave boot enablement alone" }
     }
