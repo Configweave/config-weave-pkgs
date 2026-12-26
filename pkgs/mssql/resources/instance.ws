@@ -257,6 +257,12 @@ fn as_ini_drift(params: Value) -> Result[List[List[string]], string] {
 fn as_drift(params: Value) -> Result[List[string], string] {
     let inst = instance_name(params)?
     let out = as_ini_drift(params)?.map(|d| d[0])
+    // The administrators are read from the running server, which may be
+    // down after a restart that failed; apply compares them.
+    if common::restart_pending(ssas::service_name(inst))? {
+        out.push("restart")
+        return Ok(out)
+    }
     let missing = ssas::missing_admins(inst, as_sysadmin_accounts(params))?
     if !missing.is_empty() { out.push("as_sysadmin_accounts") }
     Ok(out)
@@ -270,9 +276,11 @@ fn as_apply(params: Value) -> Result[unit, string] {
             return Err("'" + d[0] + "' directory '" + d[2] + "' does not exist; create it, writable by " + ssas::service_name(inst) + ", first")
         }
     }
-    if !ini.is_empty() {
-        let changed = xmlfile::write_values(ssas::ini_path(inst)?, ini.map(|d| [d[1], d[2]]))?
-        if changed { ssas::restart(inst)? }
+    let svc = ssas::service_name(inst)
+    if !ini.is_empty() || common::restart_pending(svc)? {
+        common::restart_wanted(svc)?
+        if !ini.is_empty() { xmlfile::write_values(ssas::ini_path(inst)?, ini.map(|d| [d[1], d[2]]))? }
+        ssas::restart(inst)?
     }
     ssas::add_admins(inst, ssas::missing_admins(inst, as_sysadmin_accounts(params))?)
 }
@@ -302,7 +310,13 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
     if have.contains("SQL") {
         if common::param_bool(params, "install_tools", true) && !tools_installed() { drift.push("install_tools") }
         for r in win_reg_drift(params)? { drift.push(r[0]) }
-        if tools_installed() {
+        // The engine may be down after a restart that failed, so apply
+        // restarts it and compares the rest then.
+        let pending = common::restart_pending(common::win_service_name(inst))?
+        if pending { drift.push("restart") }
+        if pending && tools_installed() {
+            log::info("not comparing collation, edition and logins before the restart")
+        } else if tools_installed() {
             for d in sql_drift(params)? { drift.push(d) }
             for d in win_tsql_drift(params)? { drift.push(d) }
         } else {
@@ -497,12 +511,15 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
 
     // Registry settings take effect when the engine restarts.
     let reg = win_reg_drift(params)?
+    let svc = common::win_service_name(inst)
+    let restart = !reg.is_empty() || common::restart_pending(svc)?
+    if restart { common::restart_wanted(svc)? }
     for r in reg {
         let v = if r[3] == "dword" { Value::Int(r[4].parse_int().unwrap_or(0)) } else { Value::String(r[4]) }
         registry::write(r[1], r[2], v, r[3])?
     }
-    if !reg.is_empty() {
-        log::info("restarting " + common::win_service_name(inst) + " to apply " + reg.map(|r| r[0]).join(", "))
+    if restart {
+        log::info("restarting " + svc + " to apply " + (if reg.is_empty() { "the settings of an earlier run" } else { reg.map(|r| r[0]).join(", ") }))
         common::win_restart_engine(inst)?
         common::wait_for_engine(conn(params)?, 120)?
     }

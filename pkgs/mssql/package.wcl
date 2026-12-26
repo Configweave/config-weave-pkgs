@@ -980,13 +980,12 @@ SETUP
     }
   }
 
-  // mssql.tcp needs only mssql-conf and systemctl, so both are stand-ins: a
-  // restart gives the unit a new InvocationID, as systemd does. The two tests
-  // share one container; the first leaves the restart failed.
+  // mssql.tcp needs only mssql-conf and systemctl, so both are stand-ins
+  // here: a restart gives the unit a new InvocationID, as systemd does.
   test "linux_restart_fails" {
-    description = "A restart of mssql-server that fails after the port was written is an error"
+    description = "A restart of mssql-server that fails after the port was written is an error, and stays marked for the next run"
     image = "debian:12"
-    group = "linux_restart"
+    verify = "tests/linux_restart_fails_verify.ws"
     setup = <<'SETUP'
 set -e
 mkdir -p /opt/mssql/bin /var/opt/mssql
@@ -1016,12 +1015,34 @@ SETUP
     }
   }
 
+  // Setup leaves what linux_restart_fails ends with: the right port in
+  // mssql.conf, and the mark of the start of the service that lacks it.
   test "linux_restart_retried" {
     description = "The next run restarts mssql-server although the port in mssql.conf is right, and only once"
     image = "debian:12"
-    group = "linux_restart"
-    setup = "grep -q 'tcpport = 14331' /var/opt/mssql/mssql.conf && rm /tmp/fail"
-    verify = "tests/linux_restart_verify.ws"
+    verify = "tests/linux_restart_retried_verify.ws"
+    setup = <<'SETUP'
+set -e
+mkdir -p /opt/mssql/bin /var/opt/mssql
+cat > /opt/mssql/bin/mssql-conf <<'EOF'
+#!/bin/sh
+printf '[network]\ntcpport = %s\n' "$3" > /var/opt/mssql/mssql.conf
+EOF
+cat > /usr/bin/systemctl <<'EOF'
+#!/bin/sh
+case "$1" in
+  restart)
+    if [ -e /tmp/fail ]; then echo 'Job for mssql-server.service failed' >&2; exit 1; fi
+    n=$(cat /tmp/invocation); echo $((n + 1)) > /tmp/invocation ;;
+  show) printf 'ActiveState=active\nInvocationID=%s\n' "$(cat /tmp/invocation)" ;;
+esac
+EOF
+chmod +x /opt/mssql/bin/mssql-conf /usr/bin/systemctl
+echo 1 > /tmp/invocation
+/opt/mssql/bin/mssql-conf set network.tcpport 14331
+mkdir -p /var/lib/config-weave/mssql/restart
+echo 1 > /var/lib/config-weave/mssql/restart/mssql-server
+SETUP
 
     step "port" {
       description = "Finish the restart that failed"
