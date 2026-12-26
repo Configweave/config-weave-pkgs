@@ -37,6 +37,7 @@ fn validate_login(params: Value, url: string) -> Result[unit, string] {
     }
     if !["http://", "https://", "ftp://"].any(|s| url.starts_with(s)) { return Err("'username' and 'password' need an http://, https:// or ftp:// 'url'") }
     if userinfo(url) != "" { return Err("'url' must not contain a user name when 'username' is set") }
+    if url.contains("#") { return Err("'url' must not contain a fragment when 'username' is set") }
     if regex::is_match("[?&]credentials=", url) { return Err("'url' must not contain credentials= when 'username' is set") }
     Ok(())
 }
