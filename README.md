@@ -245,12 +245,19 @@ Core system settings. 6 resources:
   that exists (Debian, Ubuntu, Arch), and uses `localedef` elsewhere (RHEL,
   Fedora: needs `glibc-locale-source` or a `glibc-langpack-*`). With
   neither, it errors. `:absent` comments the line out.
-- `cron_job` needs `cron` or `crond` when applying `:present`. Without either,
+- `cron_job` needs `cron`, `crond` or `systemd-cron` when applying `:present`.
+  It detects `systemd-cron` by its executable `systemd-crontab-generator`.
+  Without any of these,
   check reports `not_configured` for a valid job so an earlier step can
   install cron. Apply fails if cron is still missing. Removal with `:absent`
-  still deletes a stale `/etc/cron.d/<name>` file. Start the daemon
-  separately. Names must match `[A-Za-z0-9_-]+`. Standalone cron uses one
-  `/etc/cron.d/<name>` file per job. Escape a literal `%` as `\%` there.
+  still deletes a stale `/etc/cron.d/<name>` file. Start the scheduler
+  separately. Names must match `[A-Za-z0-9_-]+`. Debian cron, Cronie
+  (`crond`) and systemd-cron use one `/etc/cron.d/<name>` file per job
+  with a user field. With Debian cron, Cronie or systemd-cron 2.4.0 or later,
+  escape a literal `%` as `\%`. Older systemd-cron versions, including the
+  one on Debian 12, pass the command unchanged to the shell. Other standalone
+  `cron` or `crond` programs must accept this format. dcron and fcron
+  are unsupported.
   With only BusyBox cron (as on Alpine), the resource uses `crontab` to
   manage the line after `# config-weave: <name>` in the selected user's
   table. BusyBox passes the command unchanged to the shell. Use the same
