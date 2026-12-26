@@ -95,9 +95,9 @@ fn live_providers(r: Value) -> string {
 // as IIS stores it, matched case-insensitively as IIS matches it.
 fn probe(params: Value) -> Result[string, string] {
     common::ps_out(
-        "$r = @(); try {{ $r = @(Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
+        "$r = @(CwRead {{ Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
         common::ps_q(rules_filter() + "/add") + " | Where-Object {{ [string]$_.path -eq " +
-        common::ps_q(content_path(params)?) + " }}) }} catch {{ }}; " +
+        common::ps_q(content_path(params)?) + " }} }}); " +
         "if ($r.Count -eq 0) {{ 'ABSENT' }} else {{ $x = $r[0]; " +
         "$areas = @($x.traceAreas.Collection | ForEach-Object {{ " +
         "([string]$_.provider + '|' + [string]$_.areas + '|' + [string]$_.verbosity) }}); " +

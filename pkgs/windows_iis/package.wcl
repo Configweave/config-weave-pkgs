@@ -367,7 +367,7 @@ package "windows_iis" {
       default = :present
 
       symbol "present" { description = "Add the binding" }
-      symbol "absent"  { description = "Remove the binding" }
+      symbol "absent"  { description = "Remove the binding. An applicationHost.config that IIS cannot read is an error, not an absent binding" }
     }
     param "protocol" {
       description = "Binding protocol"
@@ -4280,6 +4280,157 @@ package "windows_iis" {
       resource = "certificate"
       expect = "error"
       properties { thumbprint = "0000000000000000000000000000000000000000" renew_before = 30d }
+    }
+  }
+
+  // On its own machine, not in group win2025: it needs no state of the
+  // other tests, so it runs alone with a filter.
+  test "unreadable_web_config_is_an_error" {
+    description = "A web.config IIS cannot parse is an error for every collection element, while a site, a directory or a module that is not there still counts as absent"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes, pipes or angle brackets, so
+    // the XML is written with square ones. Its end tags are missing.
+    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; mkdir C:\\inetpub\\wwwroot\\broken; [IO.File]::WriteAllText('C:\\inetpub\\wwwroot\\broken\\web.config', '[configuration][system.webServer][httpProtocol][customHeaders][add name=''X-Weave-Hidden'' value=''1'' /]'.Replace('[', [string][char]60).Replace(']', [string][char]62))"
+    verify = "tests/iis_unreadable_verify.ws"
+
+    step "header_absent" {
+      description = "The header is in the file, so its removal must not report success"
+      resource = "response_header"
+      expect = "error"
+      properties { site = "Default Web Site" path = "/broken" store = :web_config name = "X-Weave-Hidden" ensure = :absent }
+    }
+
+    step "header_absent_location" {
+      description = "The same through applicationHost.config, which reads the web.config too"
+      resource = "response_header"
+      expect = "error"
+      properties { site = "Default Web Site" path = "/broken" name = "X-Weave-Hidden" ensure = :absent }
+    }
+
+    step "generic_element_absent" {
+      description = "The generic collection resource"
+      resource = "config_collection_element"
+      expect = "error"
+      properties {
+        site = "Default Web Site"
+        path = "/broken"
+        store = :web_config
+        filter = "system.webServer/httpProtocol"
+        collection_name = "customHeaders"
+        keys = { name: "X-Weave-Hidden" }
+        ensure = :absent
+      }
+    }
+
+    step "tracing_rule_absent" {
+      description = "A failed request tracing rule"
+      resource = "failed_request_tracing_rule"
+      expect = "error"
+      properties { site = "Default Web Site" path = "/broken" content_path = "*.aspx" ensure = :absent }
+    }
+
+    step "rewrite_rule_absent" {
+      description = "A rewrite rule"
+      resource = "rewrite_rule"
+      expect = "error"
+      properties { site = "Default Web Site" path = "/broken" name = "weave-hidden" ensure = :absent }
+    }
+
+    step "outbound_rule_absent" {
+      description = "An outbound rewrite rule"
+      resource = "rewrite_outbound_rule"
+      expect = "error"
+      properties { site = "Default Web Site" path = "/broken" name = "weave-hidden" ensure = :absent }
+    }
+
+    step "pre_condition_absent" {
+      description = "An outbound pre-condition"
+      resource = "rewrite_pre_condition"
+      expect = "error"
+      properties { site = "Default Web Site" path = "/broken" name = "weave-hidden" ensure = :absent }
+    }
+
+    step "ghost_header" {
+      description = "A header a readable site does not have is absent"
+      resource = "response_header"
+      expect = "already_configured"
+      properties { site = "Default Web Site" name = "X-Weave-Ghost" ensure = :absent }
+    }
+
+    step "ghost_site" {
+      description = "Nothing is configured under a site that does not exist"
+      resource = "response_header"
+      expect = "already_configured"
+      properties { site = "weave-ghost-site" path = "/api" name = "X-Weave-Ghost" ensure = :absent }
+    }
+
+    step "ghost_site_web_config" {
+      description = "The same for the web.config of that site"
+      resource = "response_header"
+      expect = "already_configured"
+      properties { site = "weave-ghost-site" store = :web_config name = "X-Weave-Ghost" ensure = :absent }
+    }
+
+    step "ghost_directory" {
+      description = "The same for a directory that does not exist"
+      resource = "config_collection_element"
+      expect = "already_configured"
+      properties {
+        site = "Default Web Site"
+        path = "/ghost"
+        store = :web_config
+        filter = "system.webServer/httpProtocol"
+        collection_name = "customHeaders"
+        keys = { name: "X-Weave-Ghost" }
+        ensure = :absent
+      }
+    }
+
+    step "ghost_tracing_rule" {
+      description = "A tracing rule under a site that does not exist"
+      resource = "failed_request_tracing_rule"
+      expect = "already_configured"
+      properties { site = "weave-ghost-site" content_path = "*.aspx" ensure = :absent }
+    }
+
+    step "ghost_rewrite_rule" {
+      description = "Without the URL Rewrite module there is no rule"
+      resource = "rewrite_rule"
+      expect = "already_configured"
+      properties { site = "Default Web Site" name = "weave-ghost" ensure = :absent }
+    }
+
+    step "ghost_binding" {
+      description = "A site that does not exist has no binding"
+      resource = "binding"
+      expect = "already_configured"
+      properties { site = "weave-ghost-site" port = 8080 ensure = :absent }
+    }
+  }
+
+  // Alone on its machine: nothing in IIS can be read while
+  // applicationHost.config is broken.
+  test "unreadable_host_config_is_an_error" {
+    description = "An applicationHost.config IIS cannot parse is an error for a binding and a pool's environment variable, not their absence"
+    template = "x86_64/windows-server-2025"
+    memory = "4GiB"
+    // Cuts off the closing tag. Text after it would not do: IIS ignores that.
+    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; $f = 'C:\\Windows\\System32\\inetsrv\\config\\applicationHost.config'; $t = [IO.File]::ReadAllText($f); [IO.File]::WriteAllText($f, $t.Substring(0, $t.LastIndexOf('/configuration') - 1))"
+    verify = "tests/iis_unreadable_host_verify.ws"
+
+    step "binding_absent" {
+      description = "The site still has its binding on port 80"
+      resource = "binding"
+      expect = "error"
+      properties { site = "Default Web Site" port = 80 ensure = :absent }
+    }
+
+    step "pool_env_absent" {
+      description = "Whether the pool has the variable is unknown"
+      resource = "app_pool_environment_variable"
+      expect = "error"
+      properties { pool = "DefaultAppPool" name = "WEAVE_ENV" ensure = :absent }
     }
   }
 }

@@ -94,9 +94,9 @@ fn server_variables_same(have: Value, want: List[List[string]]) -> bool {
 // rather than erroring.
 fn probe(params: Value) -> Result[string, string] {
     common::ps_out(
-        "$r = @(); try {{ $r = @(Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
+        "$r = @(CwRead {{ Get-WebConfiguration" + common::scope_delegated(params)? + " -Filter " +
         common::ps_q(rules_filter() + "/rule") + " | Where-Object {{ [string]$_.name -eq " +
-        common::ps_q(rule_name(params)?) + " }}) }} catch {{ }}; " +
+        common::ps_q(rule_name(params)?) + " }} }}); " +
         "if ($r.Count -eq 0) {{ 'ABSENT' }} else {{ $x = $r[0]; " +
         "[pscustomobject]@{{ name = [string]$x.name; " +
         "enabled = CwV($x.enabled); stop_processing = CwV($x.stopProcessing); " +

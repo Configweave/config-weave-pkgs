@@ -79,7 +79,19 @@ fn ps_state(params: Value) -> Result[string, string] {
         // then carries Windows' default Everyone:Read entry, which an
         // exact comparison would fight forever.
         "$cwManageAccess = $cwWant.Count -gt 0\n" +
-        "$s = Get-SmbShare -Name $name -ErrorAction SilentlyContinue\n" +
+        // Only "not found" means there is no share. The query starts a
+        // stopped Server service, so any other failure is mostly a disabled
+        // one. Its shares are still stored and come back with it, so a
+        // stored share is an error, and only one that is not stored is
+        // absent. Administrative shares are never stored: Windows creates
+        // them when the service starts.
+        "$s = $null\n" +
+        "try {{ $s = Get-SmbShare -Name $name -ErrorAction Stop }} catch {{\n" +
+        "  if ($_.CategoryInfo.Category -ne 'ObjectNotFound') {{\n" +
+        "    $stored = (Get-Item -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Shares').GetValueNames()\n" +
+        "    if ((Get-Service LanmanServer).Status -eq 'Running' -or $stored -contains $name -or $name -match '^(ADMIN|IPC|PRINT|[A-Z])\\$$') {{ throw }}\n" +
+        "  }}\n" +
+        "}}\n" +
         "$drift = New-Object System.Collections.Generic.List[string]\n" +
         "$cwAllow = @{{}}; $cwDeny = @()\n" +
         "if ($null -ne $s) {{\n" +

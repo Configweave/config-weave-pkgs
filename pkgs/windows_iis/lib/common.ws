@@ -108,6 +108,17 @@ fn hms(ns: int) -> string {
 // another binding still uses an endpoint. CwDelSsl deletes the HTTP.sys
 // certificate binding for such an endpoint with netsh, quietly when there is
 // none.
+//
+// CwMissing says whether a failed configuration read means that the place it
+// names is not there: an IIS:\ path of a site or directory that does not
+// exist, or a -Location under a site that does not exist, where IIS names the
+// configuration path it does not know. Nothing can be configured there, and
+// a dry run asks before a sibling step has created the site. Any other
+// failure, such as a web.config that is not well-formed, must reach the
+// caller: what is configured is unknown then, not absent. CwRead runs a read
+// under that rule and hands back nothing for a missing place. A section IIS
+// does not know, such as rewrite without its module, is no failure: the
+// cmdlet returns nothing.
 fn ps_head() -> string {
     "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " +
     "Import-Module WebAdministration; " +
@@ -120,6 +131,9 @@ fn ps_head() -> string {
     "return ([string]$x) }}; " +
     "function CwSm {{ Add-Type -Path (Join-Path $env:windir 'system32\\inetsrv\\Microsoft.Web.Administration.dll'); " +
     "New-Object Microsoft.Web.Administration.ServerManager }}; " +
+    "function CwMissing($e) {{ $x = $e.Exception; $x -is [Management.Automation.ItemNotFoundException] -or " +
+    "($x -is [IO.FileNotFoundException] -and $x.Message.Contains('MACHINE/WEBROOT/APPHOST/')) }}; " +
+    "function CwRead($read) {{ try {{ & $read }} catch {{ if (-not (CwMissing $_)) {{ throw }} }} }}; " +
     "function CwMkdir($p) {{ [void][IO.Directory]::CreateDirectory($p) }}; " +
     "function CwEp($x) {{ $f = [int]$x.GetAttributeValue('sslFlags'); $p = ([string]$x.bindingInformation).Split(':'); " +
     "$i = $p[0]; if ($i -eq '*' -or $i -eq '') {{ $i = '0.0.0.0' }}; " +
