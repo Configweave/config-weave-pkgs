@@ -99,7 +99,7 @@ package "linux_pacman" {
   }
 
   resource "key" {
-    description = "Ensure a key is in pacman's keyring and locally signed (pacman-key --add or --recv-keys, then --lsign-key), so packages it signed are trusted, or that it is deleted (pacman-key --delete). Needs an initialised keyring (pacman-key --init)"
+    description = "Ensure a key is in pacman's keyring and locally signed (pacman-key --add or --recv-keys, then --lsign-key), so packages it signed are trusted, or that it is deleted (pacman-key --delete). Needs an initialised keyring (pacman-key --init): a missing one is reported as not configured, and is an error when the step is applied"
     script = "resources/key.ws"
     concurrency = "exclusive"
     lock = "pacman-db"
