@@ -401,6 +401,13 @@ SETUP
       properties { alias = "cw-login-half" url = "http://127.0.0.1:8099/cw-login-half" username = "cw" }
     }
 
+    step "fragment" {
+      description = "A URL fragment would hide the credentials option from zypper"
+      resource = "repository"
+      expect = "error"
+      properties { alias = "cw-login-fragment" url = "https://example.org/repo#section" username = "cw" password = "pw" }
+    }
+
     step "scheme" {
       description = "A login for a local directory is refused"
       resource = "repository"
