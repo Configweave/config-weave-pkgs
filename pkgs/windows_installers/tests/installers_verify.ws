@@ -64,7 +64,7 @@ fn verify(facts: Value) -> Result[bool, string] {
     // msiexec ran it from a directory only administrators can write to.
     check_admin_only(source)?
     // A log is kept only for a failed msiexec, where only administrators can
-    // read it. The log an older release left is gone.
+    // read it.
     let logs = "C:\\Program Files\\config-weave\\installers\\logs"
     let kept = fs::list_dir(logs)?
     if !kept.contains("C0DE000E-0000-4000-8000-00000000C0DE.log") { return Err("the log of the failed cw-e install was not kept, found: " + kept.join(", ")) }
@@ -72,7 +72,11 @@ fn verify(facts: Value) -> Result[bool, string] {
     check_private(logs)?
     let old_dir = "C:\\ProgramData\\config-weave\\installers\\logs"
     let old = fs::list_dir(old_dir)?
-    if !old.is_empty() { return Err("logs are left in the directory of older releases: " + old.join(", ")) }
+    // cw-b's old log went with its install. cw-c was removed although its old
+    // log was held open, and the log of the converged product was left alone.
+    if old.join(" ") != "C0DE000C-0000-4000-8000-00000000C0DE.log C0DE00DD-0000-4000-8000-00000000C0DE.log" {
+        return Err("the directory of older releases holds: " + old.join(", "))
+    }
     // Setup made that directory the way older releases did. It must fail both
     // checks, or they would pass anywhere.
     if check_admin_only(old_dir).is_ok() { return Err("check_admin_only accepts " + old_dir) }

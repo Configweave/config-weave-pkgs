@@ -88,11 +88,11 @@ fn validate(params: Value) -> Result[unit, string] {
 
 fn check(params: Value) -> Result[CheckResult, string] {
     validate(params)?
-    if !old_logs(params)?.is_empty() { return Ok(CheckResult::NotConfigured) }
-    installed_state(params)
-}
-
-fn installed_state(params: Value) -> Result[CheckResult, string] {
+    // Not drift: whoever can open an old log could keep it from being
+    // deleted, and the step would then never converge.
+    for f in old_logs(params) {
+        log::warn("an older release left a msiexec log that every user can read: " + f + "; the next install or removal of this product deletes it, or delete it by hand")
+    }
     let hit = found(params)?
     if !common::want_present(params)? {
         if hit.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
@@ -137,27 +137,33 @@ fn log_path(product_id: string) -> Result[string, string] {
 }
 
 // The logs an older release left for this package in a directory every user
-// can read. They are drift, and apply deletes them. Each directory on the
-// way must belong to SYSTEM or Administrators and must not be a link
-// (acl::read refuses one); otherwise the logs are left alone with a warning.
-fn old_logs(params: Value) -> Result[List[string], string] {
+// can read. apply deletes them when it can. Each directory on the way must
+// belong to SYSTEM or Administrators and must not be a link (acl::read
+// refuses one); otherwise the logs are left alone with a warning.
+fn old_logs(params: Value) -> List[string] {
     let out: List[string] = []
     // Only an elevated run can delete them.
-    if !env::is_elevated() { return Ok(out) }
+    if !env::is_elevated() { return out }
     let root = "C:\\ProgramData\\config-weave"
     let logs = root + "\\installers\\logs"
     for id in ids(params) {
         let f = path::join(logs, log_name(id))
         if fs::is_file(f) { out.push(f) }
     }
-    if out.is_empty() { return Ok(out) }
+    if out.is_empty() { return out }
     for d in [root, root + "\\installers", logs] {
         if !admin_owned(d) {
             log::warn("msiexec logs of an older release are left in " + logs + ", because " + d + " does not belong to SYSTEM or Administrators; check and delete them by hand: " + out.join(", "))
-            return Ok([])
+            return []
         }
     }
-    Ok(out)
+    out
+}
+
+// A log that cannot be deleted, because a process has it open, must not hide
+// what msiexec did or keep it from running.
+fn delete_log(f: string) {
+    if let Err(e) = fs::delete(f) { log::warn("the msiexec log " + f + " could not be deleted (" + e + "); delete it by hand") }
 }
 
 fn admin_owned(p: string) -> bool {
@@ -178,7 +184,7 @@ fn run_msiexec(params: Value, argline: string, product_id: string, removing: boo
     let out = common::start_process("msiexec.exe", argline + " /L*V \"" + log + "\"")?
     let res = common::outcome(params, out.code)?
     if res != "fail" || (removing && (out.code == 1605 || out.code == 1614)) {
-        if fs::exists(log) { fs::delete(log)? }
+        if fs::exists(log) { delete_log(log) }
         return Ok(if res == "reboot" { ApplyResult::RebootRequired } else { ApplyResult::Success })
     }
     let detail = common::run_ps(
@@ -245,11 +251,7 @@ fn install(params: Value, hit: List[string]) -> Result[ApplyResult, string] {
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     validate(params)?
-    for f in old_logs(params)? {
-        log::info("deleting the msiexec log of an older release: " + f)
-        fs::delete(f)?
-    }
-    if installed_state(params)? == CheckResult::AlreadyConfigured { return Ok(ApplyResult::Success) }
+    for f in old_logs(params) { delete_log(f) }
     let hit = found(params)?
     if common::want_present(params)? { return install(params, hit) }
     // Nothing registered: nothing to remove. Otherwise remove the GUID that

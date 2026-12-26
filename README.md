@@ -1112,10 +1112,12 @@ same place, each in its own directory. Only administrators can write under
 `%LOCALAPPDATA%\config-weave` instead.
 
 **Older releases** kept these files under `C:\ProgramData\config-weave`.
-Nothing is run from there any more. `msi_package` deletes the msiexec logs an
-older release left there for its `product_id` and `alt_product_id`: such a
-log is drift, once. Delete the logs of other products yourself, from
-`C:\ProgramData\config-weave\installers\logs`. Keep the downloaded MSIs
+Nothing is run from there any more. Every user can read the msiexec logs an
+older release left in `C:\ProgramData\config-weave\installers\logs`, so
+delete them after the upgrade. `msi_package` does not do that for a product
+that is already in the wanted state: it only warns about the log. When it
+installs, upgrades or removes a product, it deletes the old logs for its
+`product_id` and `alt_product_id`, and warns when it cannot. Keep the downloaded MSIs
 beside it while the products are installed: Windows Installer still has that
 path as their source.
 
