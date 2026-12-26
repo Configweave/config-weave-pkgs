@@ -390,8 +390,11 @@ fn install_archive(params: Value, how: string) -> Result[ApplyResult, string] {
         let chmod = shell::bash("chmod +x " + common::q(binary), opts(60))?
         if !chmod.success { return Err(common::failure("chmod +x " + binary, chmod)) }
     }
-    let link = common::param_str(params, "symlink", "")
-    if link != "" {
+    return ensure_link(binary, common::param_str(params, "symlink", ""))
+}
+
+fn ensure_link(binary: string, link: string) -> Result[ApplyResult, string] {
+    if link != "" && fs::read_link(link).unwrap_or("") != binary {
         if fs::lexists(link) { fs::delete(link)? }
         let parent = path::parent(link)
         if parent != "" { fs::mkdir(parent)? }
@@ -460,38 +463,57 @@ fn uninstall_repo(params: Value) -> Result[ApplyResult, string] {
     Ok(ApplyResult::Success)
 }
 
+// Compare a range locally before resolving any release for a download.
+fn comparison_params(params: Value, how: string, present: bool) -> Result[Value, string] {
+    if wants_range(params) {
+        range_root(params, how)?
+        return Ok(params)
+    }
+    effective(params, how, present)
+}
+
+fn version_matches(params: Value, p: Value, binary: string, current: string) -> Result[bool, string] {
+    if current == "" { return Ok(false) }
+    // A resolved "latest" is a floor. Never downgrade a newer hotfix.
+    if wants_latest(params) { return Ok(common::version_ok(current, version(p)?, true)) }
+    vrange::satisfies("pwsh_installed", current, common::param_str(params, "version", ""), binary + "'s $PSVersionTable.PSVersion")
+}
+
 fn check(params: Value) -> Result[CheckResult, string] {
     let how = method(params)?
     let present = common::want_present(params)?
     version(params)?
-    // A range is matched against the installed build as it stands; only
-    // apply resolves it to a release, so check needs no network for it.
-    if wants_range(params) { range_root(params, how)? }
-    let p = if wants_range(params) { params } else { effective(params, how, present)? }
+    let p = comparison_params(params, how, present)?
     let binary = target_binary(p, how)?
     let current = installed_version(binary)?
     if !present {
         if current == "" { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
-    if current == "" { return Ok(CheckResult::NotConfigured) }
-    // A resolved "latest" is a floor, so a build newer than the published
-    // release (a hotfix ahead of the metadata) is not downgraded. Otherwise
-    // the build must satisfy the version range; empty accepts any build of
-    // the channel.
-    if wants_latest(params) {
-        if common::version_ok(current, version(p)?, true) { return Ok(CheckResult::AlreadyConfigured) }
+    if !version_matches(params, p, binary, current)? { return Ok(CheckResult::NotConfigured) }
+    let link = common::param_str(params, "symlink", "")
+    if how == "tarball" && link != "" && fs::read_link(link).unwrap_or("") != binary {
         return Ok(CheckResult::NotConfigured)
     }
-    if vrange::satisfies("pwsh_installed", current, common::param_str(params, "version", ""), binary + "'s $PSVersionTable.PSVersion")? { return Ok(CheckResult::AlreadyConfigured) }
-    Ok(CheckResult::NotConfigured)
+    Ok(CheckResult::AlreadyConfigured)
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let how = method(params)?
     let present = common::want_present(params)?
     version(params)?
-    let p = effective(params, how, present)?
+    let candidate = comparison_params(params, how, present)?
+    let link = common::param_str(params, "symlink", "")
+    if present && how == "tarball" && link != "" {
+        let binary = target_binary(candidate, how)?
+        if version_matches(params, candidate, binary, installed_version(binary)?)? {
+            if fs::lexists(link) && fs::read_link(link).is_err() {
+                return Err("refusing to replace a non-symlink at " + link)
+            }
+            return ensure_link(binary, link)
+        }
+    }
+    let p = if wants_range(params) { effective(params, how, present)? } else { candidate }
     if how == "msi" { return if present { install_msi(p) } else { uninstall_msi(p) } }
     if how == "winget" { return if present { install_winget(p) } else { uninstall_winget(p) } }
     if how == "zip" || how == "tarball" { return if present { install_archive(p, how) } else { uninstall_archive(p) } }

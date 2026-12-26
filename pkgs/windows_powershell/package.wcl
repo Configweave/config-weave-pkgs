@@ -87,7 +87,7 @@ package "windows_powershell" {
     param "explorer_context_menu" { description = "MSI ADD_EXPLORER_CONTEXT_MENU_OPENPOWERSHELL: add the Open PowerShell here shell item" type = "bool" default = false }
     param "file_context_menu" { description = "MSI ADD_FILE_CONTEXT_MENU_RUNPOWERSHELL: add the Run with PowerShell shell item" type = "bool" default = false }
     param "microsoft_update" { description = "MSI USE_MU and ENABLE_MU: receive PowerShell updates through Microsoft Update" type = "bool" default = false }
-    param "symlink" { description = "Linux :tarball only — path symlinked at the extracted pwsh so it lands on PATH; empty skips the symlink. :absent removes it only when it points into the root" type = "string" default = "" }
+    param "symlink" { description = "Linux :tarball only — link to the extracted pwsh. An empty path skips the link. When the version matches, a missing or misdirected link is repaired without downloading the archive. :absent removes it only when it points into the root" type = "string" default = "" }
   }
 
   // Enable-PSRemoting configures the endpoint of whichever edition runs it,
@@ -2657,6 +2657,37 @@ package "windows_powershell" {
       resource = "module"
       expect = "already_configured"
       properties { name = "CwNotOnTheGallery" ensure = :absent edition = :pwsh }
+    }
+  }
+
+  test "pwsh_repairs_tarball_links" {
+    description = "A matching tarball install repairs missing and misdirected links without downloading"
+    image = "debian:12"
+    setup = "mkdir -p /opt/cw-pwsh && printf '#!/bin/sh\\necho 7.4.6\\n' > /opt/cw-pwsh/pwsh && chmod +x /opt/cw-pwsh/pwsh && ln -s /bin/sh /usr/local/bin/cw-stale"
+    verify = "tests/tarball_links_verify.ws"
+
+    step "missing" {
+      description = "Create a missing link and its parent for an exact pin"
+      resource = "pwsh_installed"
+      properties {
+        method = :tarball
+        version = "7.4.6"
+        install_root = "/opt/cw-pwsh"
+        symlink = "/opt/cw-bin/pwsh"
+        url = "https://127.0.0.1:1/unavailable.tar.gz"
+      }
+    }
+
+    step "misdirected" {
+      description = "Replace a link to another executable for a satisfied range"
+      resource = "pwsh_installed"
+      properties {
+        method = :tarball
+        version = "7.4"
+        install_root = "/opt/cw-pwsh"
+        symlink = "/usr/local/bin/cw-stale"
+        url = "https://127.0.0.1:1/unavailable.tar.gz"
+      }
     }
   }
 
