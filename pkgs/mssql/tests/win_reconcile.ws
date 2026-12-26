@@ -113,6 +113,19 @@ fn failed_restart(m: Machine) -> Result[bool, string] {
     status_is("port, second run", m.apply_resource("mssql.tcp", tcp)?, "already_configured")
 }
 
+// SQL Server 2022 setup brings the ODBC sqlcmd; moved away, the engine is one
+// without any.
+fn tools_added(m: Machine) -> Result[bool, string] {
+    psh(m, "moving sqlcmd away", "Get-ChildItem 'C:\\Program Files\\Microsoft SQL Server\\Client SDK\\ODBC\\*\\Tools\\Binn\\SQLCMD.EXE' | Rename-Item -NewName SQLCMD.off")?
+    let without = m.check_resource("mssql.instance", instance(#{ "install_tools": Value::Bool(false) }))?
+    status_is("install_tools = false without sqlcmd", without, "error")?
+    if !without.message.contains("sqlcmd is not installed") { return Err("install_tools = false without sqlcmd: " + without.message) }
+    status_is("check without sqlcmd", m.check_resource("mssql.instance", instance(#{}))?, "not_configured")?
+    status_is("run without sqlcmd", m.apply_resource("mssql.instance", instance(#{}))?, "configured")?
+    expect("sqlcmd.exe installed", psh(m, "looking for sqlcmd", "Test-Path 'C:\\Program Files\\sqlcmd\\sqlcmd.exe'")?, "True")?
+    status_is("second run", m.apply_resource("mssql.instance", instance(#{}))?, "already_configured")
+}
+
 fn feature_state(m: Machine) -> Result[string, string] {
     psh(m, "reading the installed features",
         "$k = 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER'\n" +
@@ -147,6 +160,9 @@ fn run(lab: Lab) -> Result[bool, string] {
     if let Err(e) = failed_restart(m) { bad.push(e) }
     lab.log("features added later are installed")
     if let Err(e) = features_added(m, lab) { bad.push(e) }
+
+    lab.log("a missing sqlcmd is installed")
+    if let Err(e) = tools_added(m) { bad.push(e) }
 
     // How setup records its other engine features.
     lab.log("installing the other engine features with setup")

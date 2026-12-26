@@ -1069,6 +1069,47 @@ SETUP
     }
   }
 
+  // An engine that is set up without mssql-tools18.
+  test "linux_tools_added" {
+    description = "Install sqlcmd on an existing Linux engine that lacks it"
+    template = "x86_64/ubuntu-24.04"
+    memory = "6GiB"
+    verify = "tests/linux_instance_verify.ws"
+    setup = <<'SETUP'
+set -e
+curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --batch --yes --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+curl -fsSL https://packages.microsoft.com/config/ubuntu/24.04/mssql-server-2025.list -o /etc/apt/sources.list.d/mssql-server.list
+apt-get update
+export DEBIAN_FRONTEND=noninteractive ACCEPT_EULA=Y MSSQL_PID=Developer MSSQL_SA_PASSWORD='Str0ng!Passw0rd' MSSQL_COLLATION=Latin1_General_CI_AS
+apt-get install -y mssql-server
+/opt/mssql/bin/mssql-conf -n setup
+systemctl enable --now mssql-server
+SETUP
+
+    step "tools" {
+      description = "Add sqlcmd; the engine itself is as wanted"
+      resource = "instance"
+      properties { version = "2025" sa_password = "Str0ng!Passw0rd" collation = "Latin1_General_CI_AS" }
+    }
+  }
+
+  // An engine entry in the registry with no engine behind it: sqlcmd is
+  // installed before anything is compared or changed, and the comparison
+  // then fails, because nothing answers.
+  test "win_tools_added" {
+    description = "Install sqlcmd on an existing Windows engine that lacks it, before anything else is changed"
+    template = "x86_64/windows-server-2025"
+    verify = "tests/win_tools_added_verify.ws"
+    setup = "reg add \"HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL\" /v CWTOOLS /d MSSQL16.CWTOOLS /f"
+
+    step "tools" {
+      description = "Reach the comparison through a sqlcmd that this step installs"
+      resource = "instance"
+      expect = "error"
+      properties { instance = "CWTOOLS" }
+    }
+  }
+
   test "linux_instance_absent" {
     description = "Remove an installed mssql-server package"
     template = "x86_64/ubuntu-24.04"
