@@ -266,8 +266,9 @@ fn refuse_changes(dest: string, what: string, ignored: bool) -> Result[unit, str
 
 // [action, revision]. action is "converged", "checkout", "update", "remove"
 // or "wait" (svn is not installed, which an earlier step can still do);
-// revision is the number to check out or update to (empty for removal). Every refusal is an Err here, so check reports it before
-// apply runs, and check never changes anything.
+// revision is the number to check out or update to (empty for removal). Every
+// refusal is an Err here, so check reports it before apply runs, and check
+// never changes anything.
 fn plan(params: Value) -> Result[List[string], string] {
     let dest = dest_param(params)?
     let rev = revision_param(params)?
