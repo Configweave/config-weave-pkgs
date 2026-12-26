@@ -3391,16 +3391,27 @@ package "windows_powershell" {
   // Its own VM: setup installs the 7.5.4 MSI for the :winget step to
   // upgrade, and the Visual C++ runtime, which is what the stock App
   // Installer's winget lacks to start as SYSTEM (App Installer itself ships
-  // with the template). Every converging step starts from drift, so the
-  // :msi step is the floor check: the LTS release is older than any build
-  // here, so it is already configured throughout. The preview goes by zip:
-  // 7.7 previews ship no MSI. No double quotes in a Windows setup.
+  // with the template).
+  //
+  // The newest PowerShell release need not have an MSI (7.7 ships none, and
+  // winget offers it only as MSIX), and winget can trail a release. So setup
+  // asks winget for the newest version it offers as an MSI and serves that
+  // as the stable release from a metadata document of its own, which the
+  // :winget step tracks through latest_url. A scheduled task serves it, so
+  // that it outlives setup. The document's LTS release is 7.4.6, older than
+  // any build here, so the :msi step is the floor check: it is already
+  // configured throughout. The zip steps track the stable and the preview
+  // release that PowerShell itself publishes, both of which ship a zip.
   test "pwsh7_tracks_latest" {
-    description = "version = \"latest\" upgrades an older MSI install through winget, treats the release as a floor, extracts the latest preview zip into a fixed root, and errors when the lookup fails"
+    description = "version = \"latest\" upgrades an older MSI install through winget, treats the release as a floor, extracts the latest stable and preview zips into fixed roots, and errors when the lookup fails. Needs the network: winget's source and its downloads, aka.ms, raw.githubusercontent.com and the PowerShell releases on GitHub"
     template = "x86_64/windows-server-2025"
     group = "win2025ps7latest"
     memory = "4GiB"
-    setup = "powershell -NoProfile -NonInteractive -Command $ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\\Windows\\System32\\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\\cw-vcr.exe; $null = Start-Process C:\\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; if (-not (Test-Path 'C:\\Program Files\\PowerShell\\7\\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\\cw-pwsh.msi', '/quiet', '/norestart' -Wait }"
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\Windows\System32\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\cw-vcr.exe; $null = Start-Process C:\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
+powershell -NoProfile -NonInteractive -Command "$w = (Get-ChildItem 'C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe\winget.exe' | Sort-Object { [version]($_.Directory.Name -split '_')[1] } | Select-Object -Last 1).FullName; $show = 'show', '--id', 'Microsoft.PowerShell', '--exact', '--source', 'winget', '--accept-source-agreements', '--disable-interactivity'; $all = @(& $w @show --versions | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+(\.\d+){1,3}$' } | Sort-Object { [version]$_ } -Descending); $found = ''; foreach ($v in $all) { if ((& $w @show --version $v --scope machine --installer-type wix) -match 'Installer Url: .*\.msi') { $found = $v -replace '^(\d+\.\d+\.\d+)\.0$', '$1'; break } }; if (-not $found) { [Console]::Error.WriteLine('winget offers no MSI of PowerShell among ' + $all.Count + ' versions'); exit 1 }; $null = New-Item -ItemType Directory -Force C:\cw-latest; ConvertTo-Json @{ StableReleaseTag = 'v' + $found; LTSReleaseTag = @('v7.4.6') } | Set-Content -Encoding Ascii C:\cw-latest\metadata.json" || exit /b 1
+powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; Set-Content C:\cw-latest\serve.ps1 '$l = New-Object Net.HttpListener; $l.Prefixes.Add(''http://localhost:8099/''); $l.Start(); while ($true) { $c = $l.GetContext(); try { $b = [IO.File]::ReadAllBytes(''C:\cw-latest\metadata.json''); $c.Response.OutputStream.Write($b, 0, $b.Length); $c.Response.Close() } catch { } }'; $a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\cw-latest\serve.ps1'; $null = Register-ScheduledTask -Force -TaskName cw-latest -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest; Start-ScheduledTask cw-latest; for ($n = 0; $n -lt 30; $n++) { try { $null = Invoke-WebRequest -UseBasicParsing http://localhost:8099/; exit 0 } catch { Start-Sleep 1 } }; [Console]::Error.WriteLine('the metadata server does not answer'); exit 1" || exit /b 1
+CMD
     verify = "tests/pwsh7_latest_verify.ws"
 
     step "lookup_unreachable" {
@@ -3425,11 +3436,12 @@ package "windows_powershell" {
     }
 
     step "winget_latest" {
-      description = "winget (found under WindowsApps, as SYSTEM) upgrades the 7.5.4 MSI install to the current release, as the MSI"
+      description = "winget (found under WindowsApps, as SYSTEM) upgrades the 7.5.4 MSI install to the newest release it offers as an MSI"
       resource = "pwsh_installed"
       properties {
         method = :winget
         version = "latest"
+        latest_url = "http://localhost:8099/metadata.json"
       }
     }
 
@@ -3441,6 +3453,18 @@ package "windows_powershell" {
         method = :msi
         channel = :lts
         version = "latest"
+        latest_url = "http://localhost:8099/metadata.json"
+      }
+    }
+
+    step "zip_stable_latest" {
+      description = "The stable release that PowerShell's own metadata names is extracted into a fixed root"
+      resource = "pwsh_installed"
+      requires = ["winget_latest"]
+      properties {
+        method = :zip
+        version = "latest"
+        install_root = "C:\\cw-pwsh-stable"
       }
     }
 
@@ -3458,16 +3482,19 @@ package "windows_powershell" {
   }
 
   test "pwsh7_session_configuration" {
-    description = "Session configuration registration and drift, remoting removal and the PowerShell 7 machine execution policy converge"
+    description = "Session configuration registration and drift, remoting removal and the PowerShell 7 machine execution policy converge. Needs the network when PowerShell 7 is not installed yet: its MSI from the GitHub releases"
     template = "x86_64/windows-server-2025"
     group = "win2025ps7"
     memory = "4GiB"
     // Two endpoints to converge away from: one registered for remote access
     // that the step wants local-only, and one the :absent step removes.
-    // No double quotes in a Windows setup: they reach PowerShell escaped,
-    // and it reads the whole command as one string literal. Clearing the
-    // cwtest.* endpoints first keeps the setup repeatable on a shared VM.
-    setup = "powershell -NoProfile -NonInteractive -Command Unregister-PSSessionConfiguration -Name cwtest.* -Force -NoServiceRestart -ErrorAction SilentlyContinue; Register-PSSessionConfiguration -Name cwtest.drift -AccessMode Remote -Force -NoServiceRestart; Register-PSSessionConfiguration -Name cwtest.gone -Force -NoServiceRestart"
+    // Clearing the cwtest.* endpoints first keeps the setup repeatable on a
+    // shared VM. The machine_policy step needs a PowerShell 7 to configure:
+    // setup installs the MSI when no earlier test of the group has.
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
+powershell -NoProfile -NonInteractive -Command Unregister-PSSessionConfiguration -Name cwtest.* -Force -NoServiceRestart -ErrorAction SilentlyContinue; Register-PSSessionConfiguration -Name cwtest.drift -AccessMode Remote -Force -NoServiceRestart; Register-PSSessionConfiguration -Name cwtest.gone -Force -NoServiceRestart
+CMD
     verify = "tests/pwsh7_session_verify.ws"
 
     // Not :remote_signed — the PowerShell 7 MSI already leaves the machine
