@@ -124,17 +124,73 @@ fn prefix_of_mask(mask: List[int]) -> Option[int] {
     Some(n)
 }
 
-// An address entry the way Windows stores it: IPv4 a.b.c.d/n (or a dotted
-// mask) becomes network/m.m.m.m with the host bits cleared, and a
-// single-host /32 (IPv6 /128) becomes the bare address. Ranges and keywords
-// (LocalSubnet, 10.0.0.1-10.0.0.5) pass through.
+// One side of an IPv6 '::' as its 16-bit groups; an IPv4 tail gives two.
+fn v6_groups(text: string) -> Option[List[int]] {
+    let out: List[int] = []
+    if text == "" { return Some(out) }
+    for g in text.split(":") {
+        if let Some(v4) = common::octets(g) {
+            out.push(v4[0] * 256 + v4[1])
+            out.push(v4[2] * 256 + v4[3])
+            continue
+        }
+        if g == "" || g.len() > 4 { return None }
+        let n = 0
+        for c in g.chars() {
+            if let Some(d) = "0123456789abcdef".find(str(c)) { n = n * 16 + d } else { return None }
+        }
+        out.push(n)
+    }
+    Some(out)
+}
+
+// A lowercase IPv6 address with only its first `bits` bits kept, as eight
+// decimal groups: one text for every spelling, used for comparison alone.
+fn v6_network(addr: string, bits: int) -> Option[string] {
+    if !common::is_ipv6(addr) { return None }
+    let sides = addr.split("::")
+    let groups = v6_groups(sides[0])?
+    if sides.len() == 2 {
+        let tail = v6_groups(sides[1])?
+        while groups.len() + tail.len() < 8 { groups.push(0) }
+        for g in tail { groups.push(g) }
+    }
+    if groups.len() != 8 { return None }
+    let out: List[string] = []
+    let left = bits
+    for g in groups {
+        // A group's low bits below the prefix are its remainder modulo
+        // 2^(16 - kept bits).
+        let drop = 1
+        for i in 0..16 { if i >= left { drop = drop * 2 } }
+        out.push(str(g - (g % drop)))
+        left = left - 16
+    }
+    Some(out.join(":"))
+}
+
+fn canonical_v6(addr: string) -> Option[string] {
+    let parts = addr.split("/")
+    if parts.len() == 2 {
+        let n = parts[1].parse_int()?
+        if n < 0 || n > 128 { return None }
+        let net = v6_network(parts[0], n)?
+        return Some(if n == 128 { net } else { net + "/" + str(n) })
+    }
+    let ends = addr.split("-")
+    if ends.len() == 2 { return Some(v6_network(ends[0], 128)? + "-" + v6_network(ends[1], 128)?) }
+    v6_network(addr, 128)
+}
+
+// One text for every spelling of an address entry, so the param and what
+// Windows stores compare equal: IPv4 a.b.c.d/n (or a dotted mask) becomes
+// network/m.m.m.m with the host bits cleared, and a single-host /32 the bare
+// address; IPv6 likewise, through canonical_v6. IPv4 ranges and keywords
+// (LocalSubnet) pass through.
 fn canonical_address(addr: string) -> string {
+    if addr.contains(":") { return canonical_v6(addr).unwrap_or(addr) }
     let parts = addr.split("/")
     if parts.len() != 2 { return addr }
-    if parts[0].contains(":") {
-        if parts[1] == "128" { return parts[0] }
-        return addr
-    }
     if let Some(ip) = common::octets(parts[0]) {
         let n = if let Some(m) = common::octets(parts[1]) { prefix_of_mask(m) } else { parts[1].parse_int() }
         if let Some(n) = n {
