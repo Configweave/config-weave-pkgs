@@ -119,6 +119,14 @@ fn hms(ns: int) -> string {
 // under that rule and hands back nothing for a missing place. A section IIS
 // does not know, such as rewrite without its module, is no failure: the
 // cmdlet returns nothing.
+//
+// A site or virtual directory whose physical directory does not exist fails
+// the read too, because IIS looks for its web.config. There is none, so only
+// applicationHost.config can hold the element. CwHere looks for it there, in
+// the <location> elements for $loc and its parents: IIS cannot change those
+// while the directory is missing, so an element that is there is an error. An
+// attribute the file leaves out has its default, which is not known here, and
+// so counts as a match.
 fn ps_head() -> string {
     "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " +
     "Import-Module WebAdministration; " +
@@ -133,7 +141,17 @@ fn ps_head() -> string {
     "New-Object Microsoft.Web.Administration.ServerManager }}; " +
     "function CwMissing($e) {{ $x = $e.Exception; $x -is [Management.Automation.ItemNotFoundException] -or " +
     "($x -is [IO.FileNotFoundException] -and $x.Message.Contains('MACHINE/WEBROOT/APPHOST/')) }}; " +
-    "function CwRead($read) {{ try {{ & $read }} catch {{ if (-not (CwMissing $_)) {{ throw }} }} }}; " +
+    "function CwHere($loc, $section, $keys) {{ " +
+    "$x = [xml][IO.File]::ReadAllText((Join-Path $env:windir 'system32\\inetsrv\\config\\applicationHost.config')); " +
+    "foreach ($l in $x.SelectNodes('/configuration/location')) {{ $p = $l.GetAttribute('path').Trim('/'); " +
+    "if ($p -eq '' -or -not ($loc + '/').StartsWith($p + '/', [StringComparison]::OrdinalIgnoreCase)) {{ continue }}; " +
+    "foreach ($n in $l.SelectNodes($section.Trim('/') + '/*')) {{ if ('remove', 'clear' -contains $n.LocalName) {{ continue }}; " +
+    "if (@($keys.Keys | Where-Object {{ $n.HasAttribute($_) -and $n.GetAttribute($_) -ne $keys[$_] }}).Count -eq 0) {{ return $true }} }} }}; " +
+    "return $false }}; " +
+    "function CwRead($read, $loc, $section, $keys) {{ try {{ & $read }} catch {{ $err = $_; " +
+    "if ($loc -and $err.Exception -is [IO.DirectoryNotFoundException]) {{ if (CwHere $loc $section $keys) {{ " +
+    "throw ('applicationHost.config holds this element for ' + $loc + ', and IIS cannot change it while the physical directory does not exist: ' + $err.Exception.Message) }} }} " +
+    "elseif (-not (CwMissing $err)) {{ throw $err }} }} }}; " +
     "function CwMkdir($p) {{ [void][IO.Directory]::CreateDirectory($p) }}; " +
     "function CwEp($x) {{ $f = [int]$x.GetAttributeValue('sslFlags'); $p = ([string]$x.bindingInformation).Split(':'); " +
     "$i = $p[0]; if ($i -eq '*' -or $i -eq '') {{ $i = '0.0.0.0' }}; " +
@@ -283,6 +301,19 @@ fn scope_delegated(params: Value) -> Result[string, string] {
         return Ok(" -PSPath " + ps_q(full))
     }
     Err("invalid 'store' value '" + store + "' (expected :apphost or :web_config)")
+}
+
+// PowerShell reading `filter` in a delegated scope with CwRead. `section` is
+// the collection that holds the element and `keys` the [attribute, text]
+// rows that identify it, for a site whose physical directory is missing.
+fn read(params: Value, scope: string, filter: string, section: string, keys: List[List[string]]) -> string {
+    let site = param_str(params, "site", "")
+    let loc = if site == "" { "" } else { site + param_str(params, "path", "") }
+    if loc.ends_with("/") { loc = loc.slice(0, loc.len() - 1) }
+    let parts: List[string] = []
+    for k in keys { parts.push(ps_q(k.get(0).unwrap_or("")) + "=" + ps_q(k.get(1).unwrap_or(""))) }
+    "CwRead {{ Get-WebConfiguration" + scope + " -Filter " + ps_q(filter) + " }} " +
+        ps_q(loc) + " " + ps_q(section) + " @{{" + parts.join("; ") + "}}"
 }
 
 // Sections under system.applicationHost are never delegated: the site or
