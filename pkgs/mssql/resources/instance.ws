@@ -347,19 +347,22 @@ fn win_check(params: Value) -> Result[CheckResult, string] {
     let drift = split[1].map(|c| "features:" + c)
     for f in win_missing_features(params)? { drift.push("features:" + f) }
     if have.contains("SQL") {
-        if common::param_bool(params, "install_tools", true) && !tools_installed() { drift.push("install_tools") }
+        let tools = tools_installed()
+        if !tools {
+            if !common::param_bool(params, "install_tools", true) {
+                return Err("sqlcmd is not installed, so the instance's collation, edition and logins cannot be compared; set install_tools = true or install sqlcmd")
+            }
+            // apply installs it first, and compares the rest then.
+            drift.push("install_tools")
+        }
         for r in win_reg_drift(params)? { drift.push(r[0]) }
         // The engine may be down after a restart that failed, so apply
         // restarts it and compares the rest then.
         let pending = common::restart_pending(common::win_service_name(inst))?
         if pending { drift.push("restart") }
-        if pending && tools_installed() {
-            log::info("not comparing collation, edition and logins before the restart")
-        } else if tools_installed() {
+        if tools && !pending {
             for d in sql_drift(params)? { drift.push(d) }
             for d in win_tsql_drift(params)? { drift.push(d) }
-        } else {
-            return Err("sqlcmd is not installed, so the instance's collation, edition and logins cannot be compared; set install_tools = true or install sqlcmd")
         }
     }
     if have.contains("OLAP") {
@@ -528,6 +531,13 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
     let split = win_split_components(params)?
     let wanted = components(params)?
     let engine = wanted.contains("SQL")
+    if split[0].contains("SQL") && common::param_bool(params, "install_tools", true) && !tools_installed() {
+        // check could not compare the collation and the edition without
+        // sqlcmd. A difference is an error, so it comes before any change;
+        // an engine that waits for its restart is compared after that.
+        win_install_tools(params)?
+        if !common::restart_pending(common::win_service_name(inst))? { sql_drift(params)? }
+    }
     let added = win_missing_features(params)?
     if !split[1].is_empty() || !added.is_empty() {
         // A new instance gets every feature; an existing one only the
@@ -711,8 +721,12 @@ fn linux_check(params: Value) -> Result[CheckResult, string] {
         return Err("SQL Server " + have + " is installed, not " + want +
             "; a major version upgrade is one-way and needs a backup first, so config-weave leaves it to you")
     }
+    if common::param_bool(params, "install_tools", true) && !tools_installed() {
+        // apply installs it first, and compares the rest then.
+        log::info("mssql-server differs in: install_tools")
+        return Ok(CheckResult::NotConfigured)
+    }
     let drift = []
-    if common::param_bool(params, "install_tools", true) && !tools_installed() { drift.push("install_tools") }
     if !linux_sa_ok(params)? {
         drift.push("sa_password")
     } else if tools_installed() {
