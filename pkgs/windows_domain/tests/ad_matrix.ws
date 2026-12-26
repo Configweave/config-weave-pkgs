@@ -251,6 +251,12 @@ fn run(lab: Lab) -> Result[bool, string] {
     let bare = Value::Map(#{ "domain_name": s("corp.example.com"), "ou_path": s("OU=Servers,DC=corp,DC=example,DC=com") })
     let no_cred = expect_local(mem, "check", bare, "error")?
     if !no_cred.contains("credential_user") { return Err("ou_path without a credential: the error does not name credential_user: " + no_cred) }
+    // Leaving does not read the OU, so there it needs no credential.
+    expect_local(mem, "check", Value::Map(#{
+        "domain_name": s("corp.example.com"),
+        "ensure": s("absent"),
+        "ou_path": s("OU=Servers,DC=corp,DC=example,DC=com")
+    }), "not_configured")?
     // SYSTEM reads the directory with the machine's account, so it needs no
     // credential, and a credential that no longer works does not matter.
     let sys = mem.check_resource("windows_domain.domain_member", bare)?

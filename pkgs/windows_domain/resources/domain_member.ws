@@ -19,18 +19,44 @@ fn secrets(params: Value) -> Map[string, Value] {
     #{ "CW_CRED_PW": Value::String(common::param_str(params, "credential_password", "")) }
 }
 
-// PowerShell binding $comp to this machine's computer object (found through
-// the machine's own account, which may always read itself) and $ouOk to
-// whether it sits in ou_path. The OU's DN is read back from AD, so spelling
-// and case differences do not count.
-fn ou_ps(ou: string) -> string {
-    "$comp = ([adsisearcher]('(&(objectCategory=computer)(sAMAccountName=' + $env:COMPUTERNAME + '$))')).FindOne(); " +
+// PowerShell binding $cdn to the DN of this machine's computer object, $ouDn
+// to that of ou_path, and $ouOk to whether the one sits in the other. The
+// OU's DN is read back from AD, so spelling and case differences do not
+// count.
+//
+// SYSTEM (through the machine's account) and domain accounts read the
+// directory as themselves, so a stale credential does not break their check.
+// The credential is used when that read fails, and at once for a local
+// account, which has no access of its own. Needs common::dsrole_ps().
+fn ou_ps(ou: string, user: string) -> string {
+    let cred = user != ""
+    "function Read-CwOu($user, $pw) {{ " +
+    "$filter = '(&(objectCategory=computer)(sAMAccountName=' + $env:COMPUTERNAME + '$))'; " +
+    "$dn = " + common::ps_q(ou) + ".Replace('/', '\\/'); " +
+    "if ($user) {{ " +
+        "$at = 'LDAP://' + (Get-CwDsRole).dns; " +
+        "$root = New-Object System.DirectoryServices.DirectoryEntry($at, $user, $pw, 'Secure'); " +
+        "$search = New-Object System.DirectoryServices.DirectorySearcher($root, $filter); " +
+        "$entry = New-Object System.DirectoryServices.DirectoryEntry(($at + '/' + $dn), $user, $pw, 'Secure') " +
+    "}} else {{ $search = [adsisearcher]$filter; $entry = [ADSI]('LDAP://' + $dn) }}; " +
+    "$comp = $search.FindOne(); " +
     "if ($null -eq $comp) {{ throw 'this computer''s account cannot be found in the domain' }}; " +
-    "$cdn = [string]$comp.Properties['distinguishedname'][0]; " +
-    "$parent = $cdn -replace '^(?:[^,\\\\]|\\\\.)+,', ''; " +
-    "$ouDn = [string]([ADSI]('LDAP://' + " + common::ps_q(ou) + ".Replace('/', '\\/'))).distinguishedName; " +
+    "$ouDn = [string]$entry.distinguishedName; " +
     "if (-not $ouDn) {{ throw ('the OU ' + " + common::ps_q(ou) + " + ' cannot be read') }}; " +
-    "$ouOk = ($parent -eq $ouDn); "
+    "[pscustomobject]@{{ comp = [string]$comp.Properties['distinguishedname'][0]; ou = $ouDn }} }}; " +
+    "$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name; " +
+    "$local = $me -like ($env:COMPUTERNAME + '\\*'); $found = $null; $why = @(); " +
+    (if cred { "if (-not $local) {{ " } else { "" }) +
+    "try {{ $found = Read-CwOu }} catch {{ $why += ('as ' + $me + ': ' + $_.Exception.Message) }}; " +
+    (if cred {
+        "}}; if (-not $found) {{ try {{ $found = Read-CwOu " + common::ps_q(user) + " $env:CW_CRED_PW }} " +
+        "catch {{ $why += ('as ' + " + common::ps_q(user) + " + ': ' + $_.Exception.Message) }} }}; "
+    } else {
+        "if (-not $found -and $local) {{ $why += 'a local account cannot read the directory, so ou_path needs credential_user and credential_password' }}; "
+    }) +
+    "if (-not $found) {{ throw ('cannot compare this computer''s OU with ou_path: ' + ($why -join '; ')) }}; " +
+    "$cdn = $found.comp; $ouDn = $found.ou; " +
+    "$ouOk = (($cdn -replace '^(?:[^,\\\\]|\\\\.)+,', '') -eq $ouDn); "
 }
 
 // 'REBOOT', 'OUT' (not a member of this domain), 'OTHER' (a member of another
@@ -38,16 +64,19 @@ fn ou_ps(ou: string) -> string {
 // The domain is matched by DNS or NetBIOS name, case-insensitively.
 fn probe(params: Value, domain: string) -> Result[string, string] {
     let nn = common::param_str(params, "new_name", "")
-    let ou = common::param_str(params, "ou_path", "")
-    common::ps("reading this machine's domain membership",
+    // Leaving the domain does not depend on the OU, so it is not read then.
+    let ou = if common::want_present(params)? { common::param_str(params, "ou_path", "") } else { "" }
+    let user = common::param_str(params, "credential_user", "")
+    common::ps_env("reading this machine's domain membership",
         common::dsrole_ps() + common::pending_ps("domain_member") +
         "$ds = Get-CwDsRole; " +
         "if ($pending -or $ds.role_reboot) {{ 'REBOOT' }} " +
         "elseif ($ds.role -ne 1 -and $ds.role -lt 3) {{ 'OUT' }} " +
         "elseif ($ds.dns -ine " + common::ps_q(domain) + " -and $ds.netbios -ine " + common::ps_q(domain) + ") {{ 'OTHER' }} " +
-        "else {{ " + (if ou != "" { ou_ps(ou) } else { "$ouOk = $true; " }) +
+        "else {{ " + (if ou != "" { ou_ps(ou, user) } else { "$ouOk = $true; " }) +
         "[pscustomobject]@{{ name_ok = " + (if nn != "" { "($env:COMPUTERNAME -ieq " + common::ps_q(nn) + ")" } else { "$true" }) +
-        "; ou_ok = [bool]$ouOk }} | ConvertTo-Json -Compress }}")
+        "; ou_ok = [bool]$ouOk }} | ConvertTo-Json -Compress }}",
+        if ou != "" { secrets(params) } else { #{} })
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
@@ -97,11 +126,12 @@ fn reconcile(params: Value, domain: string, user: string, m: Value) -> Result[Ap
     let reboot = !common::get_bool(m, "name_ok")
     let move = if !common::get_bool(m, "ou_ok") {
         log::info("moving this computer's account to " + ou)
-        ou_ps(ou) +
+        common::dsrole_ps() + ou_ps(ou, user) +
         // Both entries are bound on the same DC by DN, with the credential;
         // a serverless <GUID=...> binding failed MoveTo with "Unspecified
         // error".
-        "$dc = ([System.DirectoryServices.ActiveDirectory.Domain]::GetComputerDomain()).FindDomainController().Name; " +
+        "$ctx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext('Domain', (Get-CwDsRole).dns, " + common::ps_q(user) + ", $env:CW_CRED_PW); " +
+        "$dc = [System.DirectoryServices.ActiveDirectory.Domain]::GetDomain($ctx).FindDomainController().Name; " +
         "function Entry($dn) {{ New-Object System.DirectoryServices.DirectoryEntry(('LDAP://' + $dc + '/' + $dn.Replace('/', '\\/')), " + common::ps_q(user) + ", $env:CW_CRED_PW, 'Secure') }}; " +
         "(Entry $cdn).MoveTo((Entry $ouDn)); "
     } else { "" }
