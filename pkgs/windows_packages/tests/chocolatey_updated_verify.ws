@@ -7,7 +7,7 @@ use common
 fn verify(facts: Value) -> Result[bool, string] {
     let script = common::choco_ps() +
         "$d = 'C:\\cw-choco-updated'\n" +
-        "$stamp = 'C:\\ProgramData\\config-weave\\chocolatey-updated'\n" +
+        "$stamp = (Get-ItemProperty 'HKLM:\\SOFTWARE\\config-weave\\update-stamps' -ErrorAction SilentlyContinue).'chocolatey-updated'\n" +
         "$mode = (Get-Content ($d + '\\mode') -Raw).Trim()\n" +
         "$before = (Get-Content ($d + '\\before') -Raw).Trim()\n" +
         "$unchanged = $mode -eq 'fresh' -or $mode -eq 'failure'\n" +
@@ -19,10 +19,9 @@ fn verify(facts: Value) -> Result[bool, string] {
         "if ($mode -ne 'failure' -and $marker -ne $version) {{ throw 'wrong install marker' }}\n" +
         "$attempts = @(Get-Content ($d + '\\attempts') -ErrorAction SilentlyContinue)\n" +
         "if ($mode -eq 'fresh') {{ if ($attempts.Count -ne 0) {{ throw 'fresh window invoked upgrade' }} }} else {{ if ($attempts.Count -lt 1) {{ throw 'upgrade was never attempted' }}; if ($mode -ne 'failure' -and $attempts.Count -ne 1) {{ throw 'upgrade repeated after success' }} }}\n" +
-        "if (-not (Test-Path -LiteralPath $stamp)) {{ throw 'stamp missing' }}\n" +
-        "$item = Get-Item -LiteralPath $stamp\n" +
-        "$content = (Get-Content -LiteralPath $stamp -Raw).Trim()\n" +
-        "if ($unchanged) {{ if ($content -ne 'sentinel' -or [string]$item.LastWriteTimeUtc.Ticks -ne $before) {{ throw 'stamp refreshed without successful upgrade' }} }} else {{ if ($content -ne 'chocolatey' -or $item.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddMinutes(-30)) {{ throw 'success did not write fresh stamp' }}; if ($before -ne 'missing' -and $item.LastWriteTimeUtc.Ticks -le [long]$before) {{ throw 'stale stamp was not advanced' }} }}\n"
+        "if ($null -eq $stamp) {{ throw 'stamp missing' }}\n" +
+        "$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()\n" +
+        "if ($unchanged) {{ if ([string]$stamp -ne $before) {{ throw 'stamp refreshed without successful upgrade' }} }} else {{ if ($stamp -lt $now - 1800 -or $stamp -gt $now) {{ throw 'success did not write fresh stamp' }}; if ($before -ne 'missing' -and $stamp -le [long]$before) {{ throw 'stale stamp was not advanced' }} }}\n"
     let out = common::query(script, #{})?
     if !out.success { return Err(common::failure("verifying chocolatey_updated", out)) }
     Ok(true)
