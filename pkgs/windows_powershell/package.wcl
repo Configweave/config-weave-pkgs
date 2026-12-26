@@ -3706,4 +3706,16 @@ package "windows_powershell" {
       properties { ensure = :absent }
     }
   }
+
+  test "tmp_probe" {
+    description = "Temporary measurement of read errors"
+    template = "x86_64/windows-server-2025"
+    verify = "tests/tmp_probe.ws"
+    step "ghost" {
+      description = "Nothing to do"
+      resource = "session_configuration"
+      expect = "already_configured"
+      properties { name = "cwtest.never" ensure = :absent edition = :windows_powershell }
+    }
+  }
 }
