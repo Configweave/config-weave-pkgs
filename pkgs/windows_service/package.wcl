@@ -98,6 +98,17 @@ package "windows_service" {
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $d='C:\\weave svc'; $e=$d+'\\weave-svc.exe'; $q=[char]34+$e+[char]34; if (-not (Test-Path $e)) { $null = New-Item -ItemType Directory -Force -Path $d; Add-Type -TypeDefinition 'using System.ServiceProcess; public class S : ServiceBase { public S() { ServiceName = typeof(S).Name; CanPauseAndContinue = true; } public static void Main() { ServiceBase.Run(new S()); } }' -OutputAssembly $e -OutputType ConsoleApplication -ReferencedAssemblies System.ServiceProcess }; function Mk($n) { if (-not (Get-Service -Name $n -ErrorAction SilentlyContinue)) { $null = New-Service -Name $n -BinaryPathName $q -StartupType Manual; Start-Service -Name $n } }; if (-not (Get-Service -Name weave-drift -ErrorAction SilentlyContinue)) { $null = New-Service -Name weave-drift -BinaryPathName $e -DisplayName 'Old Name' -Description 'old' -StartupType Manual }; Mk weave-paused; $null = sc.exe pause weave-paused; $null = sc.exe config weave-paused start= delayed-auto; if (-not (Get-Service -Name weave-delayed -ErrorAction SilentlyContinue)) { $null = New-Service -Name weave-delayed -BinaryPathName $q -StartupType Manual; $null = sc.exe config weave-delayed start= delayed-auto }; Mk weave-gone; Mk weave-marked; $null = sc.exe delete weave-marked; $null = net user weavesvc Wv-Pa55w0rd1 /add; $null = net user weavesvc2 Wv-Old-Pa55w1 /add; if (-not (Get-Service -Name weave-rotate -ErrorAction SilentlyContinue)) { $c = New-Object System.Management.Automation.PSCredential('.\\weavesvc2', (ConvertTo-SecureString 'Wv-Old-Pa55w1' -AsPlainText -Force)); $null = New-Service -Name weave-rotate -BinaryPathName $q -StartupType Manual -Credential $c; $k='HKLM:\\SOFTWARE\\ConfigWeave\\windows_service\\weave-rotate'; $null = New-Item -Force -Path $k; Set-ItemProperty -Path $k -Name PasswordRevision -Value '1'; $null = net user weavesvc2 Wv-New-Pa55w2 }"
     verify = "tests/service_verify.ws"
 
+    step "register_before_install" {
+      description = "Register a service before its executable exists in a directory containing a spaced hyphen"
+      resource = "service"
+      properties {
+        name = "weave-pending"
+        path = "C:\\Apps\\Shop - Prod\\svc.exe"
+        startup = :manual
+        state = :stopped
+      }
+    }
+
     step "create_service" {
       description = "Create a service with a quoted path, arguments, a built-in account, automatic startup, and start it"
       resource = "service"
