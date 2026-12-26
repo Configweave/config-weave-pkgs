@@ -97,8 +97,8 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
 - `linux_systemd` / `linux_openrc` / `linux_runit` / `linux_sysvinit`: one
   `service` resource per init system covering the service script/unit, boot
   enablement and running state, with `ensure = :absent` removing the service
-  outright (systemd also has `unit_file` for timers, sockets and other unit
-  types).
+  outright (systemd also has `unit` for timers, sockets, mounts and every
+  other unit type, with masking, and `unit_file` for the file alone).
 - `linux_accounts`: users, groups and per-user sudo rules.
 - `linux_ssh`: authorized keys, known hosts and ssh/sshd config drop-ins.
 - `git`: global and system git config — typed resources per section
@@ -329,8 +329,17 @@ Differences:
   `:stopped` and `:absent` also stop a service that is starting, reloading,
   stopping or waiting for an automatic restart. Writing a masked unit is an
   error, and any other link at the unit's path is replaced by a real file.
-  `unit_file` writes any unit type or drop-in (`foo.service.d/x.conf`),
-  takes `ensure`, and skips `daemon_reload` when systemd is not running.
+  `unit` does the same for every unit type. `name` carries the suffix
+  (`backup.timer`), the body is `content`, and `masked` (`:masked`,
+  `:unmasked`, `:unmanaged`) adds the mask. A mask alone does not stop a
+  running service, and a unit with its file in `/etc/systemd/system` cannot be
+  masked. A changed mount is unmounted and mounted again, a changed socket
+  stops the service it triggers for the restart, and a changed target, slice
+  or device is only reloaded.
+  `unit_file` writes only the file, of any unit type or drop-in
+  (`foo.service.d/x.conf`), takes `ensure`, and skips `daemon_reload` when
+  systemd is not running. Its `:absent` first stops and disables the unit
+  when no unit of that name is left without the file.
 - `linux_openrc` reads `rc-service status` exit codes. A crashed service
   (32) is zapped, then started for `:running` or left stopped for
   `:stopped`. `enabled` manages one `runlevel` (default `default`).
@@ -719,7 +728,12 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   `modules_updated` and `help_updated` — the package-manager shape.
   PowerShell has two generations of these cmdlets, so `provider` defaults to
   `:auto` and prefers PSResourceGet when it can be imported, falling back to
-  the PowerShellGet v2 a stock Windows Server ships. `trust_repository` is
+  the PowerShellGet v2 a stock Windows Server ships. The `version` of
+  `module` and `script_resource` is what `Install-PSResource -Version`
+  takes, not the npm syntax above: an exact version, a NuGet range
+  (`[1.0.0, 3.0.0)`) or a wildcard (`2.*`). An installed version outside the
+  range is drift. PowerShellGet v2 cannot install a range, so there the step
+  fails when no installed version satisfies it. `trust_repository` is
   off by default, so an untrusted repository fails rather than being
   trusted silently. `module_from_path` is the manual install: a directory,
   zip or nupkg, local or fetched, copied into the `<Name>/<Version>/` layout
@@ -809,8 +823,11 @@ Behaviour worth knowing before writing a playbook:
   self-signed certificates (issuer equal to subject) and, when it replaces
   one — renewal, or changed `dns_names` or `key_length` — moves every https
   binding on the old thumbprint to the new certificate before deleting the
-  old one. `certificate` refuses to remove by subject when more than one
-  certificate matches, and checks a `sha256` when given.
+  old one. `certificate` does not count an expired certificate when it is
+  identified by `subject`: it imports the PFX beside it, and fails when that
+  has expired too. `renew_before` (default `0s`) imports a newer PFX before
+  the expiry. It refuses to remove by subject when more than one certificate
+  matches, expired ones included, and checks a `sha256` when given.
 - **URL Rewrite conditions** are `"input|pattern"` strings with an optional
   last field of flags: `"{REQUEST_FILENAME}||isFile,negate"`. The pattern
   runs to the flags field, so a regex alternation keeps its `|`.

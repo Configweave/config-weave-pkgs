@@ -38,12 +38,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if versions.is_empty() { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
-    if versions.is_empty() { return Ok(CheckResult::NotConfigured) }
-    let version = common::param_str(params, "version", "")
-    if version == "" || psget::is_range(version) { return Ok(CheckResult::AlreadyConfigured) }
-    for v in versions {
-        if psget::version_eq(v, version) { return Ok(CheckResult::AlreadyConfigured) }
-    }
+    if psget::satisfied(versions, psget::wanted(params), common::param_bool(params, "prerelease", false))? { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -53,7 +48,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     if !common::ps_installed(edition) { return Err(common::not_installed(edition)) }
     let kind = psget::provider(params)?
     let present = common::want_present(params)?
-    let version = common::param_str(params, "version", "")
+    let version = psget::wanted(params)
     let repository = common::param_str(params, "repository", "")
     let scope = common::pascal(common::param_str(params, "scope", "current_user"))
     let trust = common::param_bool(params, "trust_repository", false)
@@ -64,13 +59,14 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
             let args = " -Name " + common::ps_q(n) + " -Scope " + scope
             if version != "" { args = args + " -Version " + common::ps_q(version) }
             if repository != "" { args = args + " -Repository " + common::ps_q(repository) }
-            if common::param_bool(params, "prerelease", false) { args = args + " -Prerelease" }
+            if psget::with_prerelease(version, common::param_bool(params, "prerelease", false)) { args = args + " -Prerelease" }
             if trust { args = args + " -TrustRepository" }
             script = psget::import_line(kind) + "Install-PSResource" + args
         } else {
             script = psget::import_line(kind) + "Uninstall-PSResource -Name " + common::ps_q(n) + " -Scope " + scope
         }
     } else if present {
+        psget::require_exact(version)?
         // Install-Script has no per-call trust switch; -Force is what skips
         // the untrusted-repository prompt, so it follows trust_repository.
         let args = " -Name " + common::ps_q(n) + " -Scope " + scope
