@@ -161,14 +161,14 @@ fn as_failed_restart(m: Machine) -> Result[bool, string] {
     Ok(true)
 }
 
-fn state(m: Machine) -> Result[string, string] {
+fn state(m: Machine, id: string) -> Result[string, string] {
     psh(m, "reading the setup log",
-        "$k = Get-Item 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER\\ConfigurationState'\n" +
-        "'RECORDED: ' + (($k.GetValueNames() | ForEach-Object {{ $_ + '=' + $k.GetValue($_) }}) -join ', ')\n" +
+        "$k = Get-Item 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\" + id + "\\ConfigurationState' -ErrorAction SilentlyContinue\n" +
+        "if ($k) {{ 'RECORDED: ' + (($k.GetValueNames() | ForEach-Object {{ $_ + '=' + $k.GetValue($_) }}) -join ', ') }}\n" +
         "$log = 'C:\\Program Files\\Microsoft SQL Server\\160\\Setup Bootstrap\\Log'\n" +
         "Get-Content ($log + '\\Summary.txt') | Where-Object {{ $_.Trim() }} | Select-Object -First 90\n" +
         "$d = Get-ChildItem $log -Directory | Sort-Object LastWriteTime | Select-Object -Last 1\n" +
-        "'DETAIL ' + $d.Name; Get-ChildItem $d.FullName -Filter Detail*.txt | Select-String -Pattern 'Error|Exception|rule.*fail' | Select-Object -Last 40 | ForEach-Object {{ $_.Line }}")
+        "'DETAIL ' + $d.Name; Get-ChildItem $d.FullName -Filter Detail*.txt | Select-String -Pattern 'Exception type|Message:|Rule .* failed' | Select-Object -Last 15 | ForEach-Object {{ $_.Line }}")
 }
 
 fn run(lab: Lab) -> Result[bool, string] {
@@ -184,10 +184,10 @@ fn run(lab: Lab) -> Result[bool, string] {
     converge(m, "install", instance(#{}))?
 
     let out = []
-    for extra in ["", "/PBENGSVCACCOUNT=\"NT AUTHORITY\\NETWORK SERVICE\" /PBDMSSVCACCOUNT=\"NT AUTHORITY\\NETWORK SERVICE\"", "/FEATURES=POLYBASECORE"] {
-        lab.log("trying POLYBASE with " + extra)
-        let r = m.apply_resource("mssql.instance", instance(#{ "features": s("SQLENGINE,POLYBASE"), "extra_args": s(extra) }))?
-        out.push("=== [" + extra + "] " + r.status + " (" + r.message + ")\n" + state(m)?)
+    for c in [["MSSQLSERVER", "/FEATURES=SQLENGINE,POLYBASE"], ["CWPB", ""]] {
+        lab.log("trying POLYBASE on " + c[0] + " " + c[1])
+        let r = m.apply_resource("mssql.instance", instance(#{ "instance": s(c[0]), "features": s("SQLENGINE,POLYBASE"), "extra_args": s(c[1]) }))?
+        out.push("=== " + c[0] + " [" + c[1] + "] " + r.status + " (" + r.message + ")\n" + state(m, "MSSQL16." + c[0])?)
         if r.status == "configured" || r.status == "reboot_required" { break }
     }
     Err(out.join("\n"))
