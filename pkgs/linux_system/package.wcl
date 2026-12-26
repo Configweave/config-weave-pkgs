@@ -148,8 +148,15 @@ SH
 set -e
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd-cron
-test -x /lib/systemd/system-generators/systemd-crontab-generator
-if command -v cron || command -v crond; then exit 1; fi
+dpkg -L systemd-cron | grep generator >&2
+test -x /lib/systemd/system-generators/systemd-crontab-generator || test -x /usr/lib/systemd/system-generators/systemd-crontab-generator
+for daemon in cron crond; do
+  if file=$(command -v "$daemon"); then
+    ls -l "$file" >&2
+    dpkg -S "$file" >&2 || true
+    exit 1
+  fi
+done
 SH
     verify = "tests/cron_job_systemd_verify.ws"
     step "add" {
