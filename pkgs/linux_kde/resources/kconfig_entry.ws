@@ -1,5 +1,6 @@
 use value
 use common
+use links
 use fs
 use json
 use path
@@ -130,7 +131,11 @@ fn entry(params: Value) -> Result[Entry, string] {
     }
     let home = common::home(params)
     let section = if subgroup == "" { "[" + group + "]" } else { "[" + group + "][" + subgroup + "]" }
-    Ok(Entry { path: home + "/.config/" + f, home: home, section: section, key: key, present: present, value: value })
+    // Links on the way to the file that may be followed are replaced; one at
+    // the file itself is left for user_file to refuse.
+    let file = home + "/.config/" + f
+    let real = path::join(links::resolve(path::parent(file))?, path::filename(file))
+    Ok(Entry { path: real, home: home, section: section, key: key, present: present, value: value })
 }
 
 // ---- the file -------------------------------------------------------------
@@ -262,7 +267,9 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     }
     let text = common::read_user_file(e.path)?
     if let Some(next) = changed(text, e) {
+        links::still_real(path::parent(e.path))?
         fs::mkdir(path::parent(e.path))?
+        links::still_real(path::parent(e.path))?
         // the agent runs as root in a user's tree: a symlink planted at the
         // path is refused, never written through (user_file already refused
         // one; this catches a link planted since)

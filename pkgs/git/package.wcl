@@ -61,7 +61,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "core" {
@@ -135,7 +135,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "init" {
@@ -166,7 +166,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   // ---------------------------------------------------------------------
@@ -199,7 +199,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "push" {
@@ -246,7 +246,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "pull" {
@@ -281,7 +281,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "fetch" {
@@ -328,7 +328,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "merge" {
@@ -385,7 +385,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "rebase" {
@@ -432,7 +432,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   // ---------------------------------------------------------------------
@@ -516,7 +516,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "status" {
@@ -555,7 +555,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "log" {
@@ -599,7 +599,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "color" {
@@ -727,7 +727,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   // ---------------------------------------------------------------------
@@ -756,7 +756,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "safe_directory" {
@@ -782,7 +782,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   resource "config_entry" {
@@ -813,7 +813,7 @@ package "git" {
       symbol "global" { description = "The user's own config, ~/.gitconfig" }
       symbol "system" { description = "The machine-wide config, /etc/gitconfig" }
     }
-    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Ignored for :system" type = "string" default = "" }
+    param "home" { description = "Home directory for global scope, holding .gitconfig; empty = the current user home. Except on Windows, a symlink on the way to the file, or at .gitconfig, that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise. Ignored for :system" type = "string" default = "" }
   }
 
   // ---------------------------------------------------------------------
@@ -1392,6 +1392,73 @@ package "git" {
   // The other scope. The container runs as root, so /etc/gitconfig is
   // writable; `home` is irrelevant here, and one step passes it anyway to
   // prove it is ignored.
+  // Each home's .gitconfig is a link: cwgitp's to a file in a directory of
+  // root, cwgito's to one of its own, cwgitr's was made by root, and cwgitd's
+  // points at a missing file of root. cwgitc's .gitconfig is a chain that
+  // starts at its own directory and ends in one of root.
+  test "linked_config" {
+    description = "A symlink at .gitconfig is followed only to a directory of the link's owner, or when root made it"
+    image = "debian:12"
+    group = "git"
+    setup = "(command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)) && for u in cwgitp cwgito cwgitr cwgitd cwgitc; do id $u >/dev/null 2>&1 || useradd -m $u; done && mkdir -p /root/cw-protected-git /home/cwgito/dots /home/cwgitc/dots && printf '[cw]\\n\\tsecret = 1\\n' > /root/cw-protected-git/config && printf '[cw]\\n\\tseeded = 1\\n' > /home/cwgito/dots/gitconfig && printf '[cw]\\n\\tseeded = 1\\n' > /root/cw-protected-git/shared && ln -sfn /root/cw-protected-git/config /home/cwgitp/.gitconfig && ln -sfn dots/gitconfig /home/cwgito/.gitconfig && ln -sfn /root/cw-protected-git/shared /home/cwgitr/.gitconfig && ln -sfn /root/cw-protected-git/missing /home/cwgitd/.gitconfig && ln -sfn dots/gitconfig /home/cwgitc/.gitconfig && ln -sfn /root/cw-protected-git/config /home/cwgitc/dots/gitconfig && for u in cwgitp cwgito cwgitd cwgitc; do chown -h $u: /home/$u/.gitconfig; done && chown -hR cwgito: /home/cwgito/dots && chown -hR cwgitc: /home/cwgitc/dots"
+    verify = "tests/linked_config_verify.ws"
+
+    step "other_owner" {
+      description = "A link to another account's file is not written through"
+      resource = "user"
+      expect = "error"
+      properties { name = "Linked" home = "/home/cwgitp" }
+    }
+
+    step "other_owner_absent" {
+      description = "Nor is a key removed through it"
+      resource = "config_entry"
+      expect = "error"
+      properties { key = "cw.secret" ensure = :absent home = "/home/cwgitp" }
+    }
+
+    step "other_owner_read" {
+      description = "Nor is it read: a value that is already there is an error, not converged"
+      resource = "config_entry"
+      expect = "error"
+      properties { key = "cw.secret" value = "1" home = "/home/cwgitp" }
+    }
+
+    step "dangling" {
+      description = "A link to a missing file in another account's directory does not create it"
+      resource = "alias"
+      expect = "error"
+      properties { name = "co" command = "checkout" home = "/home/cwgitd" }
+    }
+
+    step "chain" {
+      description = "Each link of a chain is checked"
+      resource = "safe_directory"
+      expect = "error"
+      properties { path = "/srv/linked" home = "/home/cwgitc" }
+    }
+
+    step "own_directory" {
+      description = "A link to a file in the user's own directory is followed"
+      resource = "user"
+      properties { name = "Own Dotfiles" home = "/home/cwgito" }
+    }
+
+    // git leaves the file with root as its owner, and it is still followed
+    step "own_directory_again" {
+      description = "Also after an earlier step rewrote that file"
+      resource = "alias"
+      requires = ["own_directory"]
+      properties { name = "co" command = "checkout" home = "/home/cwgito" }
+    }
+
+    step "made_by_root" {
+      description = "A link that root made is followed"
+      resource = "user"
+      properties { name = "Shared" home = "/home/cwgitr" }
+    }
+  }
+
   test "system_scope_converges" {
     description = "System scope writes /etc/gitconfig rather than a home directory"
     image = "debian:12"

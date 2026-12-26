@@ -2,7 +2,7 @@ package "linux_ssh" {
   description = "Manage SSH authorized keys, known hosts and ssh/sshd configuration drop-ins"
 
   resource "authorized_key" {
-    description = "Ensure an SSH key is present in or absent from a user's ~/.ssh/authorized_keys. Lines match on key type and base64 blob, so a line for the same key with other options or another comment is rewritten to the wanted text when :present, and removed when :absent. When :present, check also requires what sshd's StrictModes requires: .ssh mode 700 and authorized_keys mode 600, both owned by the user (group: the user's login group). The home directory itself must not be group- or world-writable either; that is not managed here. The file is replaced through a temp file and rename. A symlink at authorized_keys, dangling or not, is an error in both check and apply: it is never read, written or replaced"
+    description = "Ensure an SSH key is present in or absent from a user's ~/.ssh/authorized_keys. Lines match on key type and base64 blob, so a line for the same key with other options or another comment is rewritten to the wanted text when :present, and removed when :absent. When :present, check also requires what sshd's StrictModes requires: .ssh mode 700 and authorized_keys mode 600, both owned by the user (group: the user's login group). The home directory itself must not be group- or world-writable either; that is not managed here. The file is replaced through a temp file and rename. A symlink at authorized_keys, dangling or not, is an error in both check and apply: it is never read, written or replaced. When :present, a symlink at .ssh is an error too. Elsewhere on the path, and at .ssh when :absent, a symlink that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise"
     script = "resources/authorized_key.ws"
     // read-modify-write on a shared authorized_keys file — parallel steps lose updates
     concurrency = "exclusive"
@@ -20,7 +20,7 @@ package "linux_ssh" {
   }
 
   resource "known_host" {
-    description = "Ensure a known_hosts entry is present or absent. Entries match on marker, host list, key type and key blob, so a different comment is rewritten rather than duplicated. Hashed host names (HashKnownHosts) are not matched by `name`. Without `path` the file is ~/.ssh/known_hosts in `home`, or in the home of the user config-weave runs as, read from its passwd entry (not $HOME). In a home, apply makes .ssh mode 700 and hands .ssh and the file to the home directory's owner, and check compares both; with an explicit `path` only the content is managed. A symlink at the file, dangling or not, is an error in both check and apply: it is never read, written or replaced"
+    description = "Ensure a known_hosts entry is present or absent. Entries match on marker, host list, key type and key blob, so a different comment is rewritten rather than duplicated. Hashed host names (HashKnownHosts) are not matched by `name`. Without `path` the file is ~/.ssh/known_hosts in `home`, or in the home of the user config-weave runs as, read from its passwd entry (not $HOME). In a home, apply makes .ssh mode 700 and hands .ssh and the file to the home directory's owner, and check compares both; with an explicit `path` only the content is managed. A symlink at the file, dangling or not, is an error in both check and apply: it is never read, written or replaced. When :present, a symlink at .ssh in a home is an error too. Elsewhere on the path, and at .ssh when :absent, a symlink that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise"
     script = "resources/known_host.ws"
     // read-modify-write on a shared known_hosts file
     concurrency = "exclusive"
@@ -81,7 +81,7 @@ package "linux_ssh" {
     description = "authorized_key matches keys by type and blob, enforces StrictModes attributes, and serves a user without a same-named group"
     image = "debian:12"
     group = "ssh"
-    setup = "(id cwkey >/dev/null 2>&1 || useradd -m -g users cwkey) && mkdir -p /root/.ssh && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRotateCommentKey old-comment\\nfrom=\"10.0.0.1\",command=\"echo a b\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOptionedKeyGoesAway cw-old\\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepThisKeyUntouched keep\\n' > /root/.ssh/authorized_keys && chmod 755 /root/.ssh && chmod 644 /root/.ssh/authorized_keys && (id cwlink >/dev/null 2>&1 || useradd -m -g users cwlink) && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey root\\n' > /root/cw-secret-keys && chmod 600 /root/cw-secret-keys && mkdir -p /home/cwlink/.ssh /home/cwdangle/.ssh && ln -sfn /root/cw-secret-keys /home/cwlink/.ssh/authorized_keys && ln -sfn /root/cw-nowhere-keys /home/cwdangle/.ssh/authorized_keys && chown -hR cwlink:users /home/cwlink/.ssh"
+    setup = "(id cwkey >/dev/null 2>&1 || useradd -m -g users cwkey) && mkdir -p /root/.ssh && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRotateCommentKey old-comment\\nfrom=\"10.0.0.1\",command=\"echo a b\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOptionedKeyGoesAway cw-old\\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepThisKeyUntouched keep\\n' > /root/.ssh/authorized_keys && chmod 755 /root/.ssh && chmod 644 /root/.ssh/authorized_keys && (id cwlink >/dev/null 2>&1 || useradd -m -g users cwlink) && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey root\\n' > /root/cw-secret-keys && chmod 600 /root/cw-secret-keys && mkdir -p /home/cwlink/.ssh /home/cwdangle/.ssh && ln -sfn /root/cw-secret-keys /home/cwlink/.ssh/authorized_keys && ln -sfn /root/cw-nowhere-keys /home/cwdangle/.ssh/authorized_keys && chown -hR cwlink:users /home/cwlink/.ssh && (id cwdir >/dev/null 2>&1 || useradd -m -g users cwdir) && (id cwown >/dev/null 2>&1 || useradd -m -g users cwown) && mkdir -p /root/cw-protected /home/cwown/dotssh && chmod 700 /root/cw-protected && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey root\\n' > /root/cw-protected/authorized_keys && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway a\\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays b\\n' > /home/cwown/dotssh/authorized_keys && ln -sfn /root/cw-protected /home/cwdir/.ssh && ln -sfn dotssh /home/cwown/.ssh && chown -h cwdir:users /home/cwdir/.ssh && chown -hR cwown:users /home/cwown/dotssh /home/cwown/.ssh"
     verify = "tests/authorized_key_verify.ws"
 
     step "modes" {
@@ -147,6 +147,34 @@ package "linux_ssh" {
       properties { user = "root" home = "/home/cwdangle" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINonRootUserKey x" }
     }
 
+    // cwdir's .ssh is a link to a directory of root, cwown's to one of its own.
+    step "linked_dir" {
+      description = "A symlink at .ssh is an error, and nothing is written in the directory it leads to"
+      resource = "authorized_key"
+      expect = "error"
+      properties { user = "cwdir" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINonRootUserKey x" }
+    }
+
+    step "linked_dir_absent" {
+      description = "Removing a key through a .ssh that leads to another account's directory is an error"
+      resource = "authorized_key"
+      expect = "error"
+      properties { user = "cwdir" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey" ensure = :absent }
+    }
+
+    step "own_linked_dir" {
+      description = "A symlink at .ssh is an error for a present key also when it leads to the user's own directory"
+      resource = "authorized_key"
+      expect = "error"
+      properties { user = "cwown" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINonRootUserKey x" }
+    }
+
+    step "own_linked_dir_absent" {
+      description = "Removing a key follows a .ssh that leads to the user's own directory"
+      resource = "authorized_key"
+      properties { user = "cwown" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway" ensure = :absent }
+    }
+
     step "bad_user" {
       description = "A user name that would be read as an option is rejected"
       resource = "authorized_key"
@@ -161,7 +189,7 @@ package "linux_ssh" {
     description = "known_host adds, rotates and removes entries, in the right home and with the home owner's ownership"
     image = "debian:12"
     group = "ssh"
-    setup = "(id cwkh >/dev/null 2>&1 || useradd -m -g users cwkh) && mkdir -p /root/.ssh && printf 'cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldRotatedHostKey\\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\\ncw-gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneHostKeyBlob1\\ncw-gone.example,10.0.0.9 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABGoneRsaBlob1\\ncw-bykey.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemoveByKeyBlob old comment\\n' > /root/.ssh/known_hosts && printf 'cw-secret.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey\\n' > /root/cw-secret-hosts && chmod 600 /root/cw-secret-hosts && mkdir -p /home/cwkhl/.ssh /home/cwkhd/.ssh && ln -sfn /root/cw-secret-hosts /home/cwkhl/.ssh/known_hosts && ln -sfn /root/cw-nowhere-hosts /home/cwkhd/.ssh/known_hosts"
+    setup = "(id cwkh >/dev/null 2>&1 || useradd -m -g users cwkh) && mkdir -p /root/.ssh && printf 'cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldRotatedHostKey\\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\\ncw-gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneHostKeyBlob1\\ncw-gone.example,10.0.0.9 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABGoneRsaBlob1\\ncw-bykey.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemoveByKeyBlob old comment\\n' > /root/.ssh/known_hosts && printf 'cw-secret.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey\\n' > /root/cw-secret-hosts && chmod 600 /root/cw-secret-hosts && mkdir -p /home/cwkhl/.ssh /home/cwkhd/.ssh && ln -sfn /root/cw-secret-hosts /home/cwkhl/.ssh/known_hosts && ln -sfn /root/cw-nowhere-hosts /home/cwkhd/.ssh/known_hosts && (id cwkhp >/dev/null 2>&1 || useradd -m -g users cwkhp) && (id cwkho >/dev/null 2>&1 || useradd -m -g users cwkho) && mkdir -p /root/cw-protected-kh /home/cwkho/dotssh && chmod 700 /root/cw-protected-kh && printf 'cw-prot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey\\n' > /root/cw-protected-kh/known_hosts && printf 'cw-own.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway\\ncw-stay.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays\\n' > /home/cwkho/dotssh/known_hosts && ln -sfn /root/cw-protected-kh /home/cwkhp/.ssh && ln -sfn dotssh /home/cwkho/.ssh && chown -h cwkhp:users /home/cwkhp/.ssh && chown -hR cwkho:users /home/cwkho/dotssh /home/cwkho/.ssh"
     verify = "tests/known_host_verify.ws"
 
     step "default_home" {
@@ -221,6 +249,34 @@ package "linux_ssh" {
       resource = "known_host"
       expect = "error"
       properties { home = "/home/cwkhd" key = "cw-dangle.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUserHomeHostKey" }
+    }
+
+    // cwkhp's .ssh is a link to a directory of root, cwkho's to one of its own.
+    step "linked_dir" {
+      description = "A symlink at .ssh is an error, and nothing is written in the directory it leads to"
+      resource = "known_host"
+      expect = "error"
+      properties { home = "/home/cwkhp" key = "cw-new.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUserHomeHostKey" }
+    }
+
+    step "linked_dir_absent" {
+      description = "Removing an entry through a .ssh that leads to another account's directory is an error"
+      resource = "known_host"
+      expect = "error"
+      properties { home = "/home/cwkhp" name = "cw-prot.example" ensure = :absent }
+    }
+
+    step "linked_dir_path" {
+      description = "The same directory reached through an explicit path is an error"
+      resource = "known_host"
+      expect = "error"
+      properties { path = "/home/cwkhp/.ssh/known_hosts" key = "cw-new.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUserHomeHostKey" }
+    }
+
+    step "own_linked_dir_absent" {
+      description = "Removing an entry follows a .ssh that leads to the user's own directory"
+      resource = "known_host"
+      properties { home = "/home/cwkho" name = "cw-own.example" ensure = :absent }
     }
 
     step "multi_line" {
