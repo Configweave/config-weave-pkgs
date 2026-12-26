@@ -1583,7 +1583,7 @@ files and compares them byte for byte. The `win_install` vmlab scenario
 covers the Windows install, instance reconcile, TCP restart and availability
 group; `win_bi` covers Analysis Services, Reporting Services and Master Data
 Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
-`win_reconcile` covers a failed restart, added features and a missing
+`win_reconcile` covers failed restarts, added features and a missing
 `sqlcmd` on an existing engine. Two scenarios need no SQL Server media:
 `win_restart_retry` covers failed restarts with stand-in services, and
 `win_download_checks` what `instance` runs from a URL.

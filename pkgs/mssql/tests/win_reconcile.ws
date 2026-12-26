@@ -71,18 +71,23 @@ fn sql(m: Machine, query: string) -> Result[string, string] {
         "$c.Open(); $q = $c.CreateCommand(); $q.CommandText = '" + query.replace("'", "''") + "'; [string]$q.ExecuteScalar()")
 }
 
-fn deny_stop(m: Machine) -> Result[string, string] {
-    psh(m, "denying stop on the engine",
-        "$sd = (& sc.exe sdshow MSSQLSERVER | Where-Object {{ $_ }}) -join ''\n" +
+// Denies everyone the right to stop a service, and gives it back.
+fn deny_stop(m: Machine, svc: string) -> Result[string, string] {
+    psh(m, "denying stop on " + svc,
+        "$sd = (& sc.exe sdshow " + svc + " | Where-Object {{ $_ }}) -join ''\n" +
         "Set-Content C:\\sqlsetup\\sd.txt $sd\n" +
-        "& sc.exe sdset MSSQLSERVER $sd.Replace('D:', 'D:(D;;WP;;;WD)') | Out-Null\n" +
+        "& sc.exe sdset " + svc + " $sd.Replace('D:', 'D:(D;;WP;;;WD)') | Out-Null\n" +
         "if ($LASTEXITCODE -ne 0) {{ throw 'sc.exe sdset failed' }}")
 }
 
-fn allow_stop(m: Machine) -> Result[string, string] {
-    psh(m, "allowing stop on the engine",
-        "& sc.exe sdset MSSQLSERVER (Get-Content C:\\sqlsetup\\sd.txt) | Out-Null\n" +
+fn allow_stop(m: Machine, svc: string) -> Result[string, string] {
+    psh(m, "allowing stop on " + svc,
+        "& sc.exe sdset " + svc + " (Get-Content C:\\sqlsetup\\sd.txt) | Out-Null\n" +
         "if ($LASTEXITCODE -ne 0) {{ throw 'sc.exe sdset failed' }}")
+}
+
+fn pid(m: Machine, svc: string) -> Result[string, string] {
+    psh(m, "reading the process of " + svc, "(Get-CimInstance Win32_Service -Filter 'Name=''" + svc + "''').ProcessId")
 }
 
 fn listening(m: Machine, port: int) -> Result[string, string] {
@@ -94,17 +99,17 @@ fn listening(m: Machine, port: int) -> Result[string, string] {
 // The login mode and the port the engine uses, not only the ones configured.
 fn failed_restart(m: Machine) -> Result[bool, string] {
     let mixed = instance(#{ "security_mode": s("sql"), "sa_password": s("Str0ng!Passw0rd") })
-    deny_stop(m)?
+    deny_stop(m, "MSSQLSERVER")?
     let r = m.apply_resource("mssql.instance", mixed)?
-    allow_stop(m)?
+    allow_stop(m, "MSSQLSERVER")?
     status_is("security_mode, stop denied", r, "error")?
     converge(m, "security_mode after a failed restart", mixed)?
     expect("IsIntegratedSecurityOnly in use", sql(m, "SELECT SERVERPROPERTY('IsIntegratedSecurityOnly')")?, "0")?
 
     let tcp = Value::Map(#{ "port": Value::Int(14331) })
-    deny_stop(m)?
+    deny_stop(m, "MSSQLSERVER")?
     let t = m.apply_resource("mssql.tcp", tcp)?
-    allow_stop(m)?
+    allow_stop(m, "MSSQLSERVER")?
     status_is("port, stop denied", t, "error")?
     expect("port 14331 in use after the failed restart", listening(m, 14331)?, "False")?
     status_is("port, check after a failed restart", m.check_resource("mssql.tcp", tcp)?, "not_configured")?
@@ -139,6 +144,23 @@ fn features_added(m: Machine) -> Result[bool, string] {
     status_is("check with the engine alone", m.check_resource("mssql.instance", instance(#{}))?, "already_configured")
 }
 
+// The same for Analysis Services, which keeps its settings in msmdsrv.ini.
+fn as_failed_restart(m: Machine) -> Result[bool, string] {
+    let svc = "MSSQLServerOLAPService"
+    converge(m, "Analysis Services added", instance(#{ "features": s("SQLENGINE,AS") }))?
+    let old = pid(m, svc)?
+    let want = instance(#{ "features": s("SQLENGINE,AS"), "as_collation": s("Latin1_General_CS_AS") })
+    deny_stop(m, svc)?
+    let r = m.apply_resource("mssql.instance", want)?
+    allow_stop(m, svc)?
+    status_is("as_collation, stop denied", r, "error")?
+    expect("Analysis Services process while stop was denied", pid(m, svc)?, old)?
+    status_is("as_collation, check after a failed restart", m.check_resource("mssql.instance", want)?, "not_configured")?
+    converge(m, "as_collation after a failed restart", want)?
+    if pid(m, svc)? == old { return Err("the run after a failed restart did not restart Analysis Services") }
+    Ok(true)
+}
+
 fn run(lab: Lab) -> Result[bool, string] {
     let iso = media(lab)?
     let m = lab.machine("rec01")?
@@ -160,6 +182,8 @@ fn run(lab: Lab) -> Result[bool, string] {
 
     lab.log("a missing sqlcmd is installed")
     if let Err(e) = tools_added(m) { bad.push(e) }
+    lab.log("Analysis Services: a restart that failed is done by the next run")
+    if let Err(e) = as_failed_restart(m) { bad.push(e) }
     if !bad.is_empty() { return Err(bad.join("; ")) }
     Ok(true)
 }
