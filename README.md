@@ -863,7 +863,15 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   an explicit `install_root`. `version = "latest"` tracks the channel's current
   release, read from PowerShell's `tools/metadata.json` on
   raw.githubusercontent.com (or `latest_url`) by check and apply alike: an older build is drift, and a
-  failed lookup is an error that names the URL. The archive methods need an
+  failed lookup is an error that names the URL. A newer installed build is
+  never downgraded. With `:msi` and `:winget` on the stable channel,
+  `"latest"` is the newest stable release that offers an MSI, looked up on
+  github.com: 7.7.0 and 7.7.1 have none. When a newer release has no MSI, the
+  step is still converged and the log names that release and `:zip`. `:zip`
+  follows the newest stable release. An exact version without an MSI is an
+  error with `:msi` and `:winget` that names the version and `:zip`, and so is
+  `"latest"` on the `:lts` and `:preview` channels when their release has no
+  MSI. The archive methods need an
   explicit `install_root` with `"latest"`. `:winget` runs the newest
   `winget.exe` under `WindowsApps`, so it works as SYSTEM, and asks for the
   MSI installer at machine scope so the build lands in the MSI's root.
@@ -1193,14 +1201,16 @@ partitions and change nothing, unless `allow_clear_other_partitions = true`
 is set as well. A partition without a drive letter or of an unknown type
 counts. EFI system, Microsoft Reserved and Recovery partitions do not, nor
 does the MBR extended partition that only contains others. When no volume is
-at `drive_letter`, one data partition on the selected disk is taken for the
-volume that drifted and needs only `allow_reformat`. With two or more, all of
-them count as others.
+at `drive_letter`, every data partition on the selected disk counts, also when
+there is only one. A step that changes the letter and the format of a volume
+at the same time therefore needs both parameters. A matching volume that is
+only moved to `drive_letter` needs neither.
 
 **Behaviour change:** `allow_reformat = true` alone used to clear a disk that
-holds other data partitions. Set `allow_clear_other_partitions = true` next
-to it for the old behaviour. Blank disks and disks with one volume behave as
-before.
+holds other data partitions, and a selected disk whose only data partition is
+not at `drive_letter`. Set `allow_clear_other_partitions = true` next to it for
+the old behaviour. Blank disks, and disks whose only data partition is the
+volume at `drive_letter`, behave as before.
 
 ### `windows_share`
 

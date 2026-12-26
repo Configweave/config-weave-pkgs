@@ -220,6 +220,14 @@ fn winget_reboot_code() -> int { -1978334967 }
 // newest version the source offers.
 fn winget_no_upgrade_code() -> int { -1978335189 }
 
+// APPINSTALLER_CLI_ERROR_NO_APPLICABLE_INSTALLER: the package version has no
+// installer of the requested type, scope or architecture.
+fn winget_no_installer_code() -> int { -1978335216 }
+
+// APPINSTALLER_CLI_ERROR_NO_MANIFEST_FOUND: the source does not list the
+// requested version of the package.
+fn winget_no_version_code() -> int { -1978335209 }
+
 // A read-only query. None means the edition is not installed, which is a fact
 // rather than a failure: run 1 checks every step before the install step has
 // applied. A query that ran and failed is an error, never "absent", so a
