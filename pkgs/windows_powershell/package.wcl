@@ -3481,6 +3481,111 @@ CMD
     }
   }
 
+  // "latest" when the channel's release has no MSI. The metadata comes from
+  // local documents, so nothing here moves with a new PowerShell release:
+  // 7.4.9 is a tag without an MSI, and 7.4.7 is the newest release below it
+  // with one (7.4.8 has none either). 7.7.1 is a release with a zip and an
+  // MSIX but no MSI. Setup installs the 7.4.6 MSI.
+  test "pwsh7_latest_without_msi" {
+    description = "With :msi, version = \"latest\" installs the newest stable release that has an MSI when the newest release has none, never downgrades, and says so. :zip still installs the newest release, and a fixed version without an MSI is an error. Needs the network: the PowerShell releases and tags on GitHub"
+    template = "x86_64/windows-server-2025"
+    group = "win2025ps7nomsi"
+    memory = "4GiB"
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
+powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $null = New-Item -ItemType Directory -Force C:\cw-latest; foreach ($t in '7.4.9', '7.7.1', '7.2.20') { ConvertTo-Json @{ StableReleaseTag = 'v' + $t } | Set-Content -Encoding Ascii ('C:\cw-latest\stable-' + $t + '.json') }; Set-Content C:\cw-latest\serve.ps1 '$l = New-Object Net.HttpListener; $l.Prefixes.Add(''http://localhost:8099/''); $l.Start(); while ($true) { $c = $l.GetContext(); try { $b = [IO.File]::ReadAllBytes(''C:\cw-latest'' + $c.Request.Url.LocalPath); $c.Response.OutputStream.Write($b, 0, $b.Length) } catch { $c.Response.StatusCode = 404 }; try { $c.Response.Close() } catch { } }'; $a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\cw-latest\serve.ps1'; $null = Register-ScheduledTask -Force -TaskName cw-latest -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest; Start-ScheduledTask cw-latest; for ($n = 0; $n -lt 30; $n++) { try { $null = Invoke-WebRequest -UseBasicParsing http://localhost:8099/stable-7.4.9.json; exit 0 } catch { Start-Sleep 1 } }; [Console]::Error.WriteLine('the metadata server does not answer'); exit 1" || exit /b 1
+CMD
+    verify = "tests/pwsh7_latest_without_msi_verify.ws"
+
+    step "newer_kept" {
+      description = "The served release (7.2.20) is older than the installed 7.4.6, which is not downgraded"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :msi
+        version = "latest"
+        latest_url = "http://localhost:8099/stable-7.2.20.json"
+      }
+    }
+
+    step "msi_latest" {
+      description = "The served release (7.4.9) has no MSI: 7.4.6 is upgraded to 7.4.7, and later runs report no change"
+      resource = "pwsh_installed"
+      properties {
+        method = :msi
+        version = "latest"
+        latest_url = "http://localhost:8099/stable-7.4.9.json"
+      }
+    }
+
+    step "msi_fixed" {
+      description = "A fixed version without an MSI is an error"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        version = "7.7.1"
+      }
+    }
+
+    step "zip_latest" {
+      description = ":zip follows the newest stable release, also when it has no MSI"
+      resource = "pwsh_installed"
+      properties {
+        method = :zip
+        version = "latest"
+        latest_url = "http://localhost:8099/stable-7.7.1.json"
+        install_root = "C:\\cw-pwsh-stable"
+      }
+    }
+  }
+
+  // The same through winget, in a VM of its own because both methods share
+  // the MSI's root. Setup also installs the Visual C++ runtime, which winget
+  // needs to start as SYSTEM.
+  test "pwsh7_latest_without_msi_winget" {
+    description = "With :winget, version = \"latest\" installs the newest stable release that has an MSI when the newest release has none, never downgrades, and says so. A fixed version that winget offers only as MSIX is an error. Needs the network: aka.ms, winget's source and the PowerShell releases and tags on GitHub"
+    template = "x86_64/windows-server-2025"
+    group = "win2025ps7nomsiwinget"
+    memory = "4GiB"
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\Windows\System32\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\cw-vcr.exe; $null = Start-Process C:\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
+powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $null = New-Item -ItemType Directory -Force C:\cw-latest; foreach ($t in '7.4.9', '7.7.1', '7.2.20') { ConvertTo-Json @{ StableReleaseTag = 'v' + $t } | Set-Content -Encoding Ascii ('C:\cw-latest\stable-' + $t + '.json') }; Set-Content C:\cw-latest\serve.ps1 '$l = New-Object Net.HttpListener; $l.Prefixes.Add(''http://localhost:8099/''); $l.Start(); while ($true) { $c = $l.GetContext(); try { $b = [IO.File]::ReadAllBytes(''C:\cw-latest'' + $c.Request.Url.LocalPath); $c.Response.OutputStream.Write($b, 0, $b.Length) } catch { $c.Response.StatusCode = 404 }; try { $c.Response.Close() } catch { } }'; $a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\cw-latest\serve.ps1'; $null = Register-ScheduledTask -Force -TaskName cw-latest -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest; Start-ScheduledTask cw-latest; for ($n = 0; $n -lt 30; $n++) { try { $null = Invoke-WebRequest -UseBasicParsing http://localhost:8099/stable-7.4.9.json; exit 0 } catch { Start-Sleep 1 } }; [Console]::Error.WriteLine('the metadata server does not answer'); exit 1" || exit /b 1
+CMD
+    verify = "tests/pwsh7_latest_without_msi_winget_verify.ws"
+
+    step "newer_kept" {
+      description = "The served release (7.2.20) is older than the installed 7.4.6, which is not downgraded"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :winget
+        version = "latest"
+        latest_url = "http://localhost:8099/stable-7.2.20.json"
+      }
+    }
+
+    step "winget_latest" {
+      description = "The served release (7.4.9) has no MSI: 7.4.6 is upgraded to 7.4.7, and later runs report no change"
+      resource = "pwsh_installed"
+      properties {
+        method = :winget
+        version = "latest"
+        latest_url = "http://localhost:8099/stable-7.4.9.json"
+      }
+    }
+
+    step "winget_fixed" {
+      description = "A fixed version that winget offers only as MSIX is an error"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :winget
+        version = "7.7.1"
+      }
+    }
+  }
+
   test "pwsh7_session_configuration" {
     description = "Session configuration registration and drift, remoting removal and the PowerShell 7 machine execution policy converge. Needs the network when PowerShell 7 is not installed yet: its MSI from the GitHub releases"
     template = "x86_64/windows-server-2025"
