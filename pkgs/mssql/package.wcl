@@ -980,6 +980,56 @@ SETUP
     }
   }
 
+  // mssql.tcp needs only mssql-conf and systemctl, so both are stand-ins: a
+  // restart gives the unit a new InvocationID, as systemd does. The two tests
+  // share one container; the first leaves the restart failed.
+  test "linux_restart_fails" {
+    description = "A restart of mssql-server that fails after the port was written is an error"
+    image = "debian:12"
+    group = "linux_restart"
+    setup = <<'SETUP'
+set -e
+mkdir -p /opt/mssql/bin /var/opt/mssql
+cat > /opt/mssql/bin/mssql-conf <<'EOF'
+#!/bin/sh
+printf '[network]\ntcpport = %s\n' "$3" > /var/opt/mssql/mssql.conf
+EOF
+cat > /usr/bin/systemctl <<'EOF'
+#!/bin/sh
+case "$1" in
+  restart)
+    if [ -e /tmp/fail ]; then echo 'Job for mssql-server.service failed' >&2; exit 1; fi
+    n=$(cat /tmp/invocation); echo $((n + 1)) > /tmp/invocation ;;
+  show) printf 'ActiveState=active\nInvocationID=%s\n' "$(cat /tmp/invocation)" ;;
+esac
+EOF
+chmod +x /opt/mssql/bin/mssql-conf /usr/bin/systemctl
+echo 1 > /tmp/invocation
+touch /tmp/fail
+SETUP
+
+    step "port" {
+      description = "Set the port while the service cannot restart"
+      resource = "tcp"
+      expect = "error"
+      properties { port = 14331 }
+    }
+  }
+
+  test "linux_restart_retried" {
+    description = "The next run restarts mssql-server although the port in mssql.conf is right, and only once"
+    image = "debian:12"
+    group = "linux_restart"
+    setup = "grep -q 'tcpport = 14331' /var/opt/mssql/mssql.conf && rm /tmp/fail"
+    verify = "tests/linux_restart_verify.ws"
+
+    step "port" {
+      description = "Finish the restart that failed"
+      resource = "tcp"
+      properties { port = 14331 }
+    }
+  }
+
   // The Linux install path on a real VM: the repository is derived from
   // /etc/os-release (Ubuntu 24.04 has SQL Server 2025 but no 2022), the
   // collation is set by mssql-conf setup, and sqlcmd comes with the instance.
@@ -1082,6 +1132,20 @@ SETUP
     description = "Files from setup_path and tools_msi_url run only when they match setup_sha256 or tools_sha256, or carry a valid Microsoft signature"
     lab = "tests/win-download-lab"
     script = "tests/win_download_checks.ws"
+  }
+
+  // Stand-in services, so it needs no SQL Server media.
+  scenario "win_restart_retry" {
+    description = "A service restart that failed after tcp or analysis_services_setting wrote its value is done by the next run"
+    lab = "tests/win-restart-lab"
+    script = "tests/win_restart_retry.ws"
+  }
+
+  // An existing engine, on the media win_install uses.
+  scenario "win_reconcile" {
+    description = "On an existing Windows engine, finish a restart that failed and install features added later"
+    lab = "tests/win-reconcile-lab"
+    script = "tests/win_reconcile.ws"
   }
 
   // Analysis Services, Reporting Services and Master Data Services on a real

@@ -1,0 +1,21 @@
+// vmlab lab for the mssql `win_reconcile` scenario: a single Windows
+// Server VM with enough memory for a SQL Server install. config-weave's scenario runner
+// copies this dir, gives the lab a unique name, and brings the VM up by name.
+
+import <vmlab.wcl>
+
+lab "cw-mssql-reconcile" {
+
+  segment "lan" {
+    subnet = "10.77.0.0/24"
+    nat = true
+  }
+
+  vm "rec01" {
+    template = "x86_64/windows-server-2025"
+    cpus     = 4
+    memory   = 8GiB
+    agent_update = false
+    nic { segment = "lan" }
+  }
+}
