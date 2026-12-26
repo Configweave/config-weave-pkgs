@@ -136,7 +136,7 @@ fn family_of(label: string, addr: string) -> Result[string, string] {
 // -Profile takes a comma list, which is why the combinations are their own
 // symbols rather than something the caller composes.
 fn ps_profile(params: Value, fallback: string) -> Result[string, string] {
-    let p = common::param_str(params, "profile", fallback)
+    let p = param_str(params, "profile", fallback)
     if p == "any" { return Ok("Any") }
     if p == "domain" { return Ok("Domain") }
     if p == "private" { return Ok("Private") }
