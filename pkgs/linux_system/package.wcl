@@ -49,7 +49,7 @@ package "linux_system" {
   }
 
   resource "cron_job" {
-    description = "Manage one named job. Without cron or crond, check reports a valid :present job as not_configured and apply fails if cron is still missing. Removal still deletes a stale /etc/cron.d/<name> file. Standalone cron uses /etc/cron.d/<name>. With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. This resource does not start the daemon"
+    description = "Manage one named job in /etc/cron.d/<name> with Debian cron, Cronie (crond) or systemd-cron (systemd-crontab-generator). With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. Without cron, crond or systemd-cron, check reports a valid :present job as not_configured and apply fails if still missing. Removal still deletes a stale /etc/cron.d/<name> file. The resource does not start the scheduler"
     script = "resources/cron_job.ws"
     concurrency = "exclusive"
     lock = "crontab"
@@ -63,7 +63,7 @@ package "linux_system" {
       symbol "absent"  { description = "Remove the job. On BusyBox specify the same user as for creation" }
     }
     param "schedule" { description = "Cron schedule: five fields such as '*/5 * * * *', or an @keyword such as @daily (required when present)" type = "string" default = "" }
-    param "command" { description = "Command to run (required when present), on one line. In cron.d write a literal % as \\%. BusyBox passes the command to the shell unchanged" type = "string" default = "" }
+    param "command" { description = "Command to run (required when present), on one line. With Debian cron, Cronie or systemd-cron 2.4.0 or later, escape a literal % as \\%. Older systemd-cron versions (including Debian 12's) and BusyBox pass the command unchanged to the shell" type = "string" default = "" }
     param "user" { description = "User to run as, a single name without whitespace. On BusyBox the job name is local to this user" type = "string" default = "root" }
   }
 
@@ -138,6 +138,26 @@ SH
       resource = "cron_job"
       expect = "error"
       properties { name = "new" schedule = "* * * * *" command = "/bin/true" }
+    }
+  }
+
+  test "cron_job_systemd" {
+    description = "Debian systemd-cron reads cron.d without a cron daemon"
+    image = "debian:12"
+    setup = <<'SH'
+set -e
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd-cron
+test -x /lib/systemd/system-generators/systemd-crontab-generator || test -x /usr/lib/systemd/system-generators/systemd-crontab-generator
+# The test lab adds its own BusyBox crond to PATH.
+if file=$(command -v crond); then mv "$file" "$file.disabled"; fi
+if command -v cron || command -v crond; then exit 1; fi
+SH
+    verify = "tests/cron_job_systemd_verify.ws"
+    step "add" {
+      description = "Write a system job with the user field"
+      resource = "cron_job"
+      properties { name = "cw-systemd" schedule = "5 * * * *" user = "nobody" command = "/bin/true" }
     }
   }
 
