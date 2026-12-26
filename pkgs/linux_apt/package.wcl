@@ -20,7 +20,7 @@ package "linux_apt" {
   }
 
   resource "cache_updated" {
-    description = "Run apt-get update when the last refresh this resource made is older than max_age, or when anything under /etc/apt/sources.list, sources.list.d, keyrings or trusted.gpg.d changed since then, so a repository or key added after the last refresh is indexed on the next run. The refresh time is the mtime of /var/lib/config-weave/apt-cache-updated; a refresh run outside config-weave does not count"
+    description = "Run apt-get update when the last refresh this resource made is older than max_age, or when anything under /etc/apt/sources.list, sources.list.d, keyrings or trusted.gpg.d changed since then, so a repository or key added after the last refresh is indexed on the next run. A failed fetch is an error and leaves the refresh stamp unchanged, even when apt-get exits successfully. The refresh time is the mtime of /var/lib/config-weave/apt-cache-updated. A refresh run outside config-weave does not count"
     script = "resources/cache_updated.ws"
     concurrency = "exclusive"
     lock = "dpkg"
