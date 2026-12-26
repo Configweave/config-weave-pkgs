@@ -593,7 +593,9 @@ if exist %USERPROFILE%\scoop\buckets\main\bucket (echo MAIN-YES >>C:\cw-all.txt)
 echo ## USERPROFILE\scoop\shims\scoop.cmd install which >>C:\cw-all.txt
 call %USERPROFILE%\scoop\shims\scoop.cmd install which >>C:\cw-all.txt 2>&1
 if exist %USERPROFILE%\scoop\buckets\main\bucket (echo MAIN-YES >>C:\cw-all.txt) else (echo MAIN-NO >>C:\cw-all.txt)
-powershell -NoProfile -Command "[Console]::Error.WriteLine((@(Get-Content C:\cw-all.txt) -join ' ~ '))"
+call %USERPROFILE%\scoop\shims\scoop.cmd bucket add main >C:\cw-fix.txt 2>&1
+call %USERPROFILE%\scoop\shims\scoop.cmd install which >>C:\cw-fix.txt 2>&1
+powershell -NoProfile -Command "$t = @(Get-Content C:\cw-all.txt) -join '~'; $m = ([regex]::Matches($t, 'MAIN-(YES|NO)') | ForEach-Object { $_.Value }) -join ','; $w = $t.Substring($t.LastIndexOf('##')); $f = @(Get-Content C:\cw-fix.txt) -join '~'; foreach ($x in $w, ($m + ' FIX ' + $f)) { [Console]::Error.WriteLine($x.Substring(0, [Math]::Min(390, $x.Length))) }; if ($w.Length -gt 390) { $r = $w.Substring(390); [Console]::Error.WriteLine($r.Substring(0, [Math]::Min(390, $r.Length))) }"
 exit /b 7
 CMD
     verify = "tests/scoop_verify.ws"
