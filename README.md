@@ -899,6 +899,21 @@ that is not blank is only wiped with `allow_reformat = true`. That covers a
 changed file system, cluster size or partition style, and `ensure = :absent`,
 which clears the disk back to RAW.
 
+Wiping always clears the whole disk. When it holds another data partition
+than the volume at `drive_letter`, `check` and `apply` fail, name the other
+partitions and change nothing, unless `allow_clear_other_partitions = true`
+is set as well. A partition without a drive letter or of an unknown type
+counts. EFI system, Microsoft Reserved and Recovery partitions do not, nor
+does the MBR extended partition that only contains others. When no volume is
+at `drive_letter`, one data partition on the selected disk is taken for the
+volume that drifted and needs only `allow_reformat`. With two or more, all of
+them count as others.
+
+**Behaviour change:** `allow_reformat = true` alone used to clear a disk that
+holds other data partitions. Set `allow_clear_other_partitions = true` next
+to it for the old behaviour. Blank disks and disks with one volume behave as
+before.
+
 ### `windows_share`
 
 `share` manages an SMB share: its `path`, `description`, `encrypt_data`,

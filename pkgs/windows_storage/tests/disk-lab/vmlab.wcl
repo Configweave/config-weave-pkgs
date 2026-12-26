@@ -1,5 +1,5 @@
-// vmlab lab for the windows_storage `data_disks` scenario: one server with
-// two blank data disks besides its system disk.
+// vmlab lab for the windows_storage scenarios `data_disks` and `shared_disk`:
+// one server with two blank data disks besides its system disk.
 
 import <vmlab.wcl>
 
