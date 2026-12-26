@@ -318,6 +318,9 @@ Differences:
   disabling a generated or alias unit, is an error. `name` may end in
   `.service`. `:absent` deletes only the `/etc/systemd/system` copy: a
   vendor unit under `/usr/lib` is stopped and disabled but stays.
+  `:stopped` and `:absent` also stop a service that is starting, reloading,
+  stopping or waiting for an automatic restart. Writing a masked unit is an
+  error, and any other link at the unit's path is replaced by a real file.
   `unit_file` writes any unit type or drop-in (`foo.service.d/x.conf`),
   takes `ensure`, and skips `daemon_reload` when systemd is not running.
 - `linux_openrc` reads `rc-service status` exit codes. A crashed service
@@ -1302,8 +1305,13 @@ four VMs.
 - `dns_servers`: the interface's static DNS servers, read from the registry
   rather than the effective list, so DHCP-assigned servers never count. An
   empty list removes them.
-- `firewall_rule`: direction, action, protocol, profile, ports, remote
-  addresses and enabled state, all compared the way Windows stores them.
+- `firewall_rule`: direction, action, protocol, profile, program, service,
+  interface, local and remote ports and addresses, display name, group and
+  enabled state, all compared the way Windows stores them. A filter the step
+  leaves out means any, so a rule narrowed by hand is widened back.
+- `firewall_profile`: enabled state, default inbound and outbound action, and
+  logging of the Domain, Private and Public profiles. Settings left out are
+  not managed.
 
 Names and interface aliases holding wildcard characters (`*?[]`) are
 refused, because the cmdlets would expand them to other rules or adapters.
