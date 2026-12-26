@@ -777,8 +777,11 @@ sq() { /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b "$@"; }
 for i in $(seq 1 120); do sq -l 2 -Q 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
 mv /opt/mssql-tools18 /opt/tools-off
 rm -rf /opt/mssql-tools
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl bzip2
 curl -fsSL https://github.com/microsoft/go-sqlcmd/releases/download/v1.11.0/sqlcmd-linux-amd64.tar.bz2 -o /tmp/sqlcmd.tar.bz2
-python3 -c "import tarfile; tarfile.open('/tmp/sqlcmd.tar.bz2').extract('sqlcmd', '/usr/local/bin')" || tar -xjf /tmp/sqlcmd.tar.bz2 -C /usr/local/bin sqlcmd
+echo '2e41111d2e00782d50b9f8887bf603890af1e85e308708703e4ce27dc3c410e7  /tmp/sqlcmd.tar.bz2' | sha256sum -c
+tar -xjf /tmp/sqlcmd.tar.bz2 -C /usr/local/bin sqlcmd
 # Without -C and -N this sqlcmd accepts a certificate for another name.
 echo 'SELECT 1' | /usr/local/bin/sqlcmd -S other.weave.test -U sa -b
 SETUP
