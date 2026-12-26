@@ -1,0 +1,15 @@
+package "windows_environment" {
+  description = "probe"
+  resource "variable" {
+    description = "probe"
+    script = "resources/variable.ws"
+    param "name" { description = "n" type = "string" required = true }
+  }
+  test "variable_converges" {
+    description = "probe"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    verify = "tests/variable_verify.ws"
+    step "a" { description = "a" resource = "variable" properties { name = "x" } }
+  }
+}
