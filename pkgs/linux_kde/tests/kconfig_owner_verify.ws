@@ -23,5 +23,15 @@ fn verify(facts: Value) -> Result[bool, string] {
     if fs::read("/root/cw-secretrc")? != "[S]\nsecret=1\n" { return Err("the symlink target was changed") }
     if owner("/root/cw-secretrc")? != "root" { return Err("the symlink target was handed to cwkde") }
     if fs::lexists("/root/cw-nowhere") { return Err("a file was created at the dangling symlink's target") }
+
+    // linked directories: another account's is untouched, the others are written
+    if fs::read_link("/home/cwkdp/.config")? != "/root/cw-protected-cfg" { return Err("cwkdp .config is no longer the planted symlink") }
+    if !fs::list_dir("/root/cw-protected-cfg")?.is_empty() { return Err("something was created in the directory the planted links lead to") }
+    if fs::read_link("/home/cwkdo/.config")? != "dots/config" { return Err("cwkdo .config is no longer a symlink") }
+    for p in ["/home/cwkdo/dots/config/sub", "/home/cwkdo/dots/config/sub/newrc"] {
+        if owner(p)? != "cwkdo" { return Err(p + " is owned by " + owner(p)?) }
+    }
+    if fs::read("/home/cwkdo/dots/config/sub/newrc")? != "[G]\nk=v\n" { return Err("cwkdo newrc content is wrong") }
+    if fs::read("/home/cwkdr/realcfg/newrc")? != "[G]\nk=v\n" { return Err("cwkdr newrc content is wrong") }
     Ok(true)
 }

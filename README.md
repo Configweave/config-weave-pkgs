@@ -350,7 +350,15 @@ Local users, groups and per-user sudo rules. 3 resources:
   user's primary group, so remove the user first with `requires`.
 - `sudoers_user` — one rule, `<user> ALL=(ALL:ALL) [NOPASSWD: ]<commands>`,
   in `/etc/sudoers.d/<user>`, owned by root with mode 0440. A dotted user
-  (`john.doe`) gets `john_doe`, since sudo skips file names with a dot.
+  (`john.doe`) gets `john^doe`, since sudo skips file names with a dot and
+  no account name contains `^`: each user has a file of their own. Earlier
+  versions used `john_doe`, also the file of the user `john_doe`. A step for
+  `john.doe` finds its rule there by the name in it, and moves it to the new
+  file or removes it. A `:present` step for `john_doe` moves that rule to
+  `john^doe` before it writes its own, and an `:absent` step for `john_doe`
+  leaves it alone. A file edited by hand, where the rule of `john.doe` stands
+  next to a rule of `john_doe` or after any other rule, is an error for the
+  user whose step would lose a rule: split it by hand.
   The rule is checked with `visudo -cf` under a name sudo ignores and only
   then renamed into place, so an invalid rule never goes live. `user` may be
   `%group`.
@@ -369,13 +377,14 @@ Keys, known hosts and ssh/sshd configuration. 4 resources:
   or another comment is rewritten (`:present`) or removed (`:absent`). check
   also requires what sshd's StrictModes requires: `.ssh` 700 and the file
   600, both owned by the user. A symlink at `authorized_keys` is an error,
-  never read through or replaced.
+  never read through or replaced, and so is one at `.ssh` when `:present`.
 - `known_host` — one `known_hosts` entry, with `ensure`. `name` makes the
   step own a host: a new key of the same type replaces the old one, and
   `:absent` with only `name` removes every plain entry for that host. The
   default file is in the passwd home of the user config-weave runs as, not
   `$HOME`. In a home, `.ssh` and the file belong to the home's owner. A
-  symlink at the file is an error, never read through or replaced.
+  symlink at the file is an error, never read through or replaced, and so is
+  one at `.ssh` in a home when `:present`.
 - `ssh_config_setting` — one `/etc/ssh/ssh_config.d` drop-in per key and
   `host` pattern.
 - `sshd_config_setting` — one `/etc/ssh/sshd_config.d` drop-in per key. When
@@ -384,6 +393,11 @@ Keys, known hosts and ssh/sshd configuration. 4 resources:
   `sshd -T`, so a key set earlier by another file is an error, not a false
   converge. `reload = true` reloads a running sshd; otherwise the running
   daemon keeps its old settings until it is restarted.
+
+Any other symlink on the way to `authorized_keys` or `known_hosts` that
+belongs neither to root nor to the account config-weave runs as is followed
+only when it leads to a directory of the link's own owner. Otherwise it is an
+error.
 
 Drop-ins are named `10-config-weave-…` so they sort ahead of
 `50-cloud-init.conf` and other distribution drop-ins: ssh and sshd keep the
@@ -435,7 +449,11 @@ KDE Plasma configuration files, edited directly with no KDE tools needed.
   writes them, and a duplicate key is removed. `value` is required when
   `:present`; `""` writes an empty value. Files and directories it creates
   belong to the owner of `home`, and `home` must already exist. A symlink at
-  the file is an error, never read or written through. Steps run
+  the file is an error, never read or written through. A symlink on a
+  directory above it that belongs neither to root nor to the account
+  config-weave runs as is followed only when it leads to a directory of the
+  link's own owner (a `~/.config` in a dotfiles directory), and is an error
+  otherwise. Steps run
   exclusively, so several steps can edit one file.
 - `kde_paths` — the home, `~/.config` and `~/.local/share` paths, and
   whether `kreadconfig6`, `kwriteconfig6` and `plasma-apply-colorscheme` are
@@ -496,7 +514,11 @@ git 2.30 or later.
   its command line, so a secret such as an `http.extraHeader` token is
   briefly visible in the process list while git runs.
 - `scope` is `:global` (the default) or `:system`. `home` points global
-  scope at `<home>/.gitconfig` and is ignored under `:system`.
+  scope at `<home>/.gitconfig` and is ignored under `:system`. Except on
+  Windows, a symlink at the global config file, or on the way to it, that
+  belongs neither to root nor to the account config-weave runs as is followed
+  only when it leads to a directory of the link's own owner (a `.gitconfig`
+  in a dotfiles directory), and is an error otherwise.
 
 `checkout` manages a working tree rather than config. It runs the git CLI
 through bash on Linux, takes no `scope` or `home`, and changes no git

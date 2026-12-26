@@ -28,5 +28,13 @@ fn verify(facts: Value) -> Result[bool, string] {
     if fs::lexists("/root/cw-nowhere-hosts") { return Err("a file was created at the dangling symlink's target") }
 
     if fs::read("/etc/ssh/ssh_known_hosts")? != "@cert-authority *.cw.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICertAuthorityKey\n" { return Err("ssh_known_hosts not written") }
+
+    // a linked .ssh: another account's directory is untouched, the user's own is edited
+    if fs::read_link("/home/cwkhp/.ssh")? != "/root/cw-protected-kh" { return Err("cwkhp .ssh is no longer the planted symlink") }
+    if fs::list_dir("/root/cw-protected-kh")? != ["known_hosts"] { return Err("files were left in the directory cwkhp .ssh leads to") }
+    if fs::read("/root/cw-protected-kh/known_hosts")? != "cw-prot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey\n" { return Err("known_hosts was changed through the linked .ssh") }
+    if stat("/root/cw-protected-kh")? != "700 root root" { return Err("/root/cw-protected-kh is now " + stat("/root/cw-protected-kh")?) }
+    if fs::read_link("/home/cwkho/.ssh")? != "dotssh" { return Err("cwkho .ssh is no longer a symlink") }
+    if fs::read("/home/cwkho/dotssh/known_hosts")? != "cw-stay.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays\n" { return Err("cwkho known_hosts is\n" + fs::read("/home/cwkho/dotssh/known_hosts")?) }
     Ok(true)
 }

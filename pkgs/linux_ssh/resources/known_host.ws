@@ -1,5 +1,6 @@
 use value
 use common
+use links
 use fs
 use path
 
@@ -60,13 +61,21 @@ fn validate(params: Value) -> Result[unit, string] {
 }
 
 // [file, owner-managed .ssh dir or ""]. Without `path` or `home` the file
-// is in the home of the user this runs as, from its passwd entry.
+// is in the home of the user this runs as, from its passwd entry. Links on
+// the way that may be followed are replaced in both paths. A link at the
+// known_hosts file itself is left for user_file to refuse, and one at .ssh is
+// an error for a present entry: .ssh has to be 700 and owned by the user,
+// which a link can never be.
 fn target(params: Value) -> Result[List[string], string] {
     let p = common::param_str(params, "path", "")
-    if p != "" { return Ok([p, ""]) }
+    if p != "" { return Ok([path::join(links::resolve(path::parent(p))?, path::filename(p)), ""]) }
     let h = common::param_str(params, "home", "")
     let home = if h != "" { h } else { common::user_home(common::current_user()?)? }
     let dir = path::join(home, ".ssh")
+    if common::want_present(params)? && links::is_link(dir)? {
+        return Err(dir + " is a symlink; config-weave will not follow it to write known_hosts (replace it with a real directory or remove it)")
+    }
+    dir = links::resolve(dir)?
     Ok([path::join(dir, "known_hosts"), dir])
 }
 
@@ -154,6 +163,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let text = common::read_user_file(p)?
     let next = rewrite(text, params)?
     if present && !fs::is_dir(path::parent(p)) { fs::mkdir(path::parent(p))? }
+    links::still_real(path::parent(p))?
     if next != text || !existed { common::write_atomic(p, next)? }
     if present && dir != "" {
         // the agent runs as root: hand what it created back to the home's

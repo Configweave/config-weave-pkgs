@@ -23,7 +23,7 @@ package "linux_kde" {
   }
 
   resource "kconfig_entry" {
-    description = "Ensure a KConfig key is present in or absent from a KDE configuration file under ~/.config. Keys match the way KConfig reads them: the line is split at the first '=' and whitespace around the key is ignored, and the value is compared after decoding KConfig escapes. Values are written escaped the way kwriteconfig6 writes them (\\n, \\t, \\r, \\\\, \\xNN for other control characters, \\s for a leading or trailing space), so a multi-line value stays one line. A duplicate of the key in the section is removed. A new file or directory is handed to the owner of `home`, and an existing file owned by anyone else is drift and is handed over too. A symlink at the file's own path, dangling or not, is an error in both check and apply: it is never read, written or handed over through. `home` must exist. A file that is not valid UTF-8 is reported as drift and apply errors rather than overwrite it. A running Plasma session can overwrite the edit: see the package description"
+    description = "Ensure a KConfig key is present in or absent from a KDE configuration file under ~/.config. Keys match the way KConfig reads them: the line is split at the first '=' and whitespace around the key is ignored, and the value is compared after decoding KConfig escapes. Values are written escaped the way kwriteconfig6 writes them (\\n, \\t, \\r, \\\\, \\xNN for other control characters, \\s for a leading or trailing space), so a multi-line value stays one line. A duplicate of the key in the section is removed. A new file or directory is handed to the owner of `home`, and an existing file owned by anyone else is drift and is handed over too. A symlink at the file's own path, dangling or not, is an error in both check and apply: it is never read, written or handed over through. A symlink on a directory above the file that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, such as a ~/.config kept among the user's dotfiles, and is an error otherwise. `home` must exist. A file that is not valid UTF-8 is reported as drift and apply errors rather than overwrite it. A running Plasma session can overwrite the edit: see the package description"
     script = "resources/kconfig_entry.ws"
     // read-modify-write on one config file — parallel steps on the same file
     // lose writes
@@ -197,7 +197,7 @@ package "linux_kde" {
     // rootrc is seeded root-owned with the wanted content already in it.
     // linkrc is a symlink the user planted at a root-only file that already
     // holds the wanted entry; danglerc points at nothing.
-    setup = "id cwkde >/dev/null 2>&1 || useradd -m cwkde; mkdir -p /home/cwkde/.config && chown cwkde: /home/cwkde/.config && printf '[X]\\nk=v\\n' > /home/cwkde/.config/rootrc && chown root:root /home/cwkde/.config/rootrc && printf '[S]\\nsecret=1\\n' > /root/cw-secretrc && chmod 600 /root/cw-secretrc && ln -sfn /root/cw-secretrc /home/cwkde/.config/linkrc && ln -sfn /root/cw-nowhere /home/cwkde/.config/danglerc && chown -h cwkde: /home/cwkde/.config/linkrc /home/cwkde/.config/danglerc"
+    setup = "id cwkde >/dev/null 2>&1 || useradd -m cwkde; mkdir -p /home/cwkde/.config && chown cwkde: /home/cwkde/.config && printf '[X]\\nk=v\\n' > /home/cwkde/.config/rootrc && chown root:root /home/cwkde/.config/rootrc && printf '[S]\\nsecret=1\\n' > /root/cw-secretrc && chmod 600 /root/cw-secretrc && ln -sfn /root/cw-secretrc /home/cwkde/.config/linkrc && ln -sfn /root/cw-nowhere /home/cwkde/.config/danglerc && chown -h cwkde: /home/cwkde/.config/linkrc /home/cwkde/.config/danglerc && for u in cwkdp cwkdo cwkdr; do id $u >/dev/null 2>&1 || useradd -m $u; done && mkdir -p /root/cw-protected-cfg /home/cwkdo/dots/config /home/cwkdr/realcfg && ln -sfn /root/cw-protected-cfg /home/cwkdp/.config && ln -sfn dots/config /home/cwkdo/.config && ln -sfn /home/cwkdr/realcfg /home/cwkdr/.config && ln -sfn /root/cw-protected-cfg /home/cwkde/.config/linkdir && chown -h cwkdp: /home/cwkdp/.config && chown -h cwkde: /home/cwkde/.config/linkdir && chown -hR cwkdo: /home/cwkdo/dots /home/cwkdo/.config && chown cwkdr: /home/cwkdr/realcfg"
     verify = "tests/kconfig_owner_verify.ws"
 
     step "nested" {
@@ -237,6 +237,34 @@ package "linux_kde" {
       resource = "kconfig_entry"
       expect = "error"
       properties { home = "/home/cwkde" file = "danglerc" group = "G" key = "k" value = "v" }
+    }
+
+    // cwkdp's .config and cwkde's linkdir are links to a directory of root,
+    // cwkdo's .config is a link to its own, and cwkdr's is a link root made.
+    step "linked_config" {
+      description = "A ~/.config that leads to another account's directory is an error"
+      resource = "kconfig_entry"
+      expect = "error"
+      properties { home = "/home/cwkdp" file = "newrc" group = "G" key = "k" value = "v" }
+    }
+
+    step "linked_subdir" {
+      description = "So is a linked directory below ~/.config, and none is created in it"
+      resource = "kconfig_entry"
+      expect = "error"
+      properties { home = "/home/cwkde" file = "linkdir/sub/newrc" group = "G" key = "k" value = "v" }
+    }
+
+    step "own_linked_config" {
+      description = "A ~/.config that leads to the user's own directory is followed"
+      resource = "kconfig_entry"
+      properties { home = "/home/cwkdo" file = "sub/newrc" group = "G" key = "k" value = "v" }
+    }
+
+    step "root_linked_config" {
+      description = "A ~/.config link that root made is followed"
+      resource = "kconfig_entry"
+      properties { home = "/home/cwkdr" file = "newrc" group = "G" key = "k" value = "v" }
     }
   }
 
