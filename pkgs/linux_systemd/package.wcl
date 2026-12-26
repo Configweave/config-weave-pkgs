@@ -34,7 +34,7 @@ package "linux_systemd" {
       type = "symbol"
       default = :unmanaged
 
-      symbol "enabled"   { description = "Enable the service at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error" }
+      symbol "enabled"   { description = "Enable the service at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error. A masked or missing unit is one only when the step is applied, because an earlier step can still unmask or install it: check reports it as not configured" }
       symbol "disabled"  { description = "Disable the service at boot. `disabled`, `linked`, `static`, `indirect`, `transient` and `masked` units already satisfy this; a generated or alias unit is an error, since systemctl cannot disable it" }
       symbol "unmanaged" { description = "Leave boot enablement alone" }
     }
@@ -70,7 +70,7 @@ package "linux_systemd" {
       type = "symbol"
       default = :unmanaged
 
-      symbol "enabled"   { description = "Enable the unit at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error" }
+      symbol "enabled"   { description = "Enable the unit at boot. Only `enabled` and `enabled-runtime` count; a static, masked, alias, generated or missing unit cannot be enabled, which is an error. A masked or missing unit is one only when the step is applied, because an earlier step can still unmask or install it: check reports it as not configured" }
       symbol "disabled"  { description = "Disable the unit at boot. `disabled`, `linked`, `static`, `indirect`, `transient` and `masked` units already satisfy this; a generated or alias unit is an error, since systemctl cannot disable it" }
       symbol "unmanaged" { description = "Leave boot enablement alone" }
     }
@@ -820,6 +820,85 @@ SH
       resource = "unit"
       expect = "error"
       properties { name = "cw-off" state = :stopped }
+    }
+  }
+
+  // Every step is checked before the first one is applied, so check meets
+  // units that an earlier step has yet to install or unmask.
+  test "new_units" {
+    description = "service and unit wait in check for a unit that an earlier step installs or unmasks, and fail in apply when nothing does"
+    template = "x86_64/ubuntu-24.04"
+    setup = <<'SH'
+set -e
+L=/usr/lib/systemd/system
+for n in cw-masked cw-masked2 cw-stays; do printf '[Service]\nExecStart=/bin/sleep 3600\n[Install]\nWantedBy=multi-user.target\n' > $L/$n.service; done
+systemctl daemon-reload
+systemctl mask -q cw-masked cw-masked2 cw-stays
+SH
+
+    step "units" {
+      description = "Install the units, as a package does"
+      resource = "weave.execute"
+      properties {
+        check = "test -e /usr/lib/systemd/system/cw-new.timer"
+        run = <<'SH'
+set -e
+L=/usr/lib/systemd/system
+printf '[Service]\nExecStart=/bin/sleep 3600\n[Install]\nWantedBy=multi-user.target\n' > $L/cw-new.service
+printf '[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n' > $L/cw-new.timer
+systemctl daemon-reload
+systemctl unmask cw-masked cw-masked2
+SH
+      }
+    }
+
+    step "service" {
+      description = "Enable and start the new service"
+      resource = "service"
+      requires = ["units"]
+      properties { name = "cw-new" enabled = :enabled state = :running }
+    }
+
+    step "timer" {
+      description = "Enable the new timer"
+      resource = "unit"
+      requires = ["units"]
+      properties { name = "cw-new.timer" enabled = :enabled }
+    }
+
+    step "unmasked_service" {
+      description = "Enable a service that was masked"
+      resource = "service"
+      requires = ["units"]
+      properties { name = "cw-masked" enabled = :enabled }
+    }
+
+    step "unmasked_unit" {
+      description = "Enable a unit that was masked"
+      resource = "unit"
+      requires = ["units"]
+      properties { name = "cw-masked2.service" enabled = :enabled }
+    }
+
+    step "never_service" {
+      description = "A service that no step installs is an error"
+      resource = "service"
+      expect = "error"
+      properties { name = "cw-never" enabled = :enabled }
+    }
+
+    step "never_unit" {
+      description = "A unit that no step installs is an error"
+      resource = "unit"
+      expect = "error"
+      properties { name = "cw-never.timer" enabled = :enabled }
+    }
+
+    step "stays_masked" {
+      description = "A service that no step unmasks is an error"
+      resource = "service"
+      expect = "error"
+      properties { name = "cw-stays" enabled = :enabled }
     }
   }
 }

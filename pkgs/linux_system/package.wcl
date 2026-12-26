@@ -2,7 +2,7 @@ package "linux_system" {
   description = "Manage core Linux system configuration"
 
   resource "sysctl" {
-    description = "Ensure a sysctl value at runtime and persisted in its own drop-in, /etc/sysctl.d/99-config-weave-<key>.conf, or that the drop-in is absent. Multi-value keys compare field by field, so whitespace between values does not matter. Another sysctl.d file sorting after 99-config-weave-* can still override the value at boot"
+    description = "Ensure a sysctl value at runtime and persisted in its own drop-in, /etc/sysctl.d/99-config-weave-<key>.conf, or that the drop-in is absent. Multi-value keys compare field by field, so whitespace between values does not matter. Another sysctl.d file sorting after 99-config-weave-* can still override the value at boot. A key that the kernel does not have, or a missing sysctl program, is reported as not configured, and is an error when the step is applied"
     script = "resources/sysctl.ws"
     concurrency = "global"
     param "key" { description = "Sysctl key, dotted (net.ipv4.ip_forward) or with slashes (net/ipv4/conf/eth0.100/forwarding, the only spelling for an interface name with a dot)" type = "string" required = true }
@@ -32,7 +32,7 @@ package "linux_system" {
   }
 
   resource "locale" {
-    description = "Ensure a locale is built, or not. Where locale-gen exists (Debian, Ubuntu, Arch) the locale is a 'name charset' line in /etc/locale.gen and present means that line is enabled and the locale appears in locale -a; absent comments the line out. Elsewhere (RHEL, Fedora) the locale is compiled with localedef, which needs the locale sources (glibc-locale-source) or a glibc-langpack-* package; absent deletes it from the locale archive, and a langpack-provided locale must be removed with its package. With neither tool, both check and apply error rather than editing a file that nothing reads"
+    description = "Ensure a locale is built, or not. Where locale-gen exists (Debian, Ubuntu, Arch) the locale is a 'name charset' line in /etc/locale.gen and present means that line is enabled and the locale appears in locale -a; absent comments the line out. Elsewhere (RHEL, Fedora) the locale is compiled with localedef, which needs the locale sources (glibc-locale-source) or a glibc-langpack-* package; absent deletes it from the locale archive, and a langpack-provided locale must be removed with its package. With neither tool the step is reported as not configured, and is an error when the step is applied: no file is edited that nothing reads"
     script = "resources/locale.ws"
     // read-modify-write on the shared /etc/locale.gen
     concurrency = "exclusive"
@@ -49,7 +49,7 @@ package "linux_system" {
   }
 
   resource "cron_job" {
-    description = "Manage one named job in /etc/cron.d/<name> with Debian cron, Cronie (crond) or systemd-cron (systemd-crontab-generator). With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. Without cron, crond or systemd-cron, check reports a valid :present job as not_configured and apply fails if still missing. Removal still deletes a stale /etc/cron.d/<name> file. The resource does not start the scheduler"
+    description = "Manage one named job in /etc/cron.d/<name> with Debian cron, Cronie (crond) or systemd-cron (systemd-crontab-generator). With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. Without cron, crond or systemd-cron, check reports a valid :present job as not_configured and apply fails if still missing. Removal still deletes a stale /etc/cron.d/<name> file. A user that BusyBox does not know yet is handled in the same way. The resource does not start the scheduler"
     script = "resources/cron_job.ws"
     concurrency = "exclusive"
     lock = "crontab"
@@ -463,6 +463,100 @@ SH
       requires = ["timezone"]
       expect = "error"
       properties { name = "Mars/Olympus_Mons" }
+    }
+  }
+
+  // The tests from here on have an earlier step that brings what a resource
+  // needs. Every step is checked before the first one is applied, so check
+  // meets a host without it. Setup takes a program away and the first step
+  // brings it back.
+  test "sysctl_new_tool" {
+    description = "sysctl waits in check for a sysctl program that an earlier step installs"
+    image = "debian:12"
+    setup = "p=$(command -v sysctl) && mv $p $p.cw"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "command -v sysctl" run = "p=$(command -v sysctl.cw) && mv $p $(dirname $p)/sysctl" }
+    }
+
+    step "value" {
+      description = "Set a value"
+      resource = "sysctl"
+      requires = ["tool"]
+      properties { key = "net.ipv4.ip_forward" value = "1" }
+    }
+  }
+
+  // The keys of a network interface exist only while the interface does. The
+  // kernel of a container can make none, so this is a VM.
+  test "sysctl_new_key" {
+    description = "sysctl waits in check for a key that comes with a network interface, and fails in apply when nothing brings the key"
+    template = "x86_64/ubuntu-24.04"
+
+    step "interface" {
+      description = "Make a network interface"
+      resource = "weave.execute"
+      properties { check = "test -d /proc/sys/net/ipv4/conf/cw.new" run = "ip link add cw.new type bridge" }
+    }
+
+    step "value" {
+      description = "Set a value of the interface"
+      resource = "sysctl"
+      requires = ["interface"]
+      properties { key = "net/ipv4/conf/cw.new/forwarding" value = "1" }
+    }
+
+    step "never" {
+      description = "A key that nothing brings is an error"
+      resource = "sysctl"
+      expect = "error"
+      properties { key = "net.ipv4.conf.cwnever.forwarding" value = "1" }
+    }
+  }
+
+  test "locale_new_tool" {
+    description = "locale waits in check for a locale-gen that an earlier step installs"
+    image = "debian:12"
+    setup = "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq locales >/dev/null && mv /usr/sbin/locale-gen /usr/sbin/locale-gen.cw && mv /usr/bin/localedef /usr/bin/localedef.cw"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "test -e /usr/sbin/locale-gen && test -e /usr/bin/localedef" run = "mv /usr/sbin/locale-gen.cw /usr/sbin/locale-gen && mv /usr/bin/localedef.cw /usr/bin/localedef" }
+    }
+
+    step "locale" {
+      description = "Enable and generate a locale"
+      resource = "locale"
+      requires = ["tool"]
+      properties { name = "en_AU.UTF-8" }
+    }
+  }
+
+  test "cron_job_new_user" {
+    description = "On BusyBox, cron_job waits in check for a user that an earlier step makes, and fails in apply when nothing makes the user"
+    image = "alpine:3.20"
+
+    step "user" {
+      description = "Make a user"
+      resource = "weave.execute"
+      properties { check = "id cwcron" run = "adduser -D cwcron" }
+    }
+
+    step "job" {
+      description = "Give the new user a job"
+      resource = "cron_job"
+      requires = ["user"]
+      properties { name = "new" user = "cwcron" schedule = "*/5 * * * *" command = "/bin/true" }
+    }
+
+    step "never" {
+      description = "A user that no step makes is an error"
+      resource = "cron_job"
+      expect = "error"
+      properties { name = "new" user = "cwnever" schedule = "*/5 * * * *" command = "/bin/true" }
     }
   }
 }

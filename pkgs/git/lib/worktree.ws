@@ -145,6 +145,8 @@ fn run(script: string, vars: Map[string, Value]) -> Result[CmdOutput, string] {
     shell::bash(script, Value::Map(#{ "env": Value::Map(vars) }))
 }
 
+fn installed() -> Result[bool, string] { Ok(run("command -v git >/dev/null 2>&1", #{})?.success) }
+
 fn in_dest(dest: string, script: string) -> Result[CmdOutput, string] {
     run(script, #{ "CW_DEST": Value::String(dest) })
 }
@@ -216,7 +218,8 @@ fn resolve(repo: string, r: string) -> Result[List[string], string] {
 // What is at dest: "missing", "empty" (an empty directory), "symlink",
 // "file" (anything that is not a directory), "foreign" (a non-empty
 // directory that is not the top of a git work tree with its own .git
-// directory) or "checkout".
+// directory), "checkout", or "unknown" when only a git that is not installed
+// could tell.
 fn inspect(dest: string) -> Result[string, string] {
     if !fs::lexists(dest) { return Ok("missing") }
     if fs::read_link(dest).is_ok() { return Ok("symlink") }
@@ -224,6 +227,7 @@ fn inspect(dest: string) -> Result[string, string] {
     if fs::list_dir(dest)?.is_empty() { return Ok("empty") }
     let gd = path::join(dest, ".git")
     if fs::read_link(gd).is_ok() || !fs::is_dir(gd) { return Ok("foreign") }
+    if !installed()? { return Ok("unknown") }
     // The top of the work tree must be dest itself, not a parent repo
     // that dest happens to sit inside. Both sides are physical paths.
     let out = in_dest(dest, "cd -- \"$CW_DEST\" && top=$(git rev-parse --show-toplevel) && [ \"$top\" = \"$(pwd -P)\" ]")?
@@ -294,8 +298,9 @@ fn is_ancestor(dest: string, a: string, b: string) -> Result[bool, string] {
 // Plan: one decision shared by check and apply
 // ---------------------------------------------------------------------
 
-// [action, kind, name, sha]. action is "converged", "clone", "update" or
-// "remove"; kind/name/sha are the resolved target (empty for removal).
+// [action, kind, name, sha]. action is "converged", "clone", "update",
+// "remove" or "wait" (git is not installed, which an earlier step can still
+// do); kind/name/sha are the resolved target (empty for removal).
 // Every refusal is an Err here, so check reports it before apply runs.
 fn plan(params: Value) -> Result[List[string], string] {
     let dest = dest_param(params)?
@@ -306,6 +311,7 @@ fn plan(params: Value) -> Result[List[string], string] {
         if repo != "" { repo = repo_param(params)? }
         let st = inspect(dest)?
         if st == "missing" { return Ok(["converged", "", "", ""]) }
+        if st == "unknown" { return Ok(["wait", "", "", ""]) }
         if st == "symlink" { return Err("refusing to remove '" + dest + "': it is a symlink, not a checkout") }
         if st != "checkout" { return Err("refusing to remove '" + dest + "': it is not a git checkout") }
         if repo != "" {
@@ -322,6 +328,7 @@ fn plan(params: Value) -> Result[List[string], string] {
     if st == "symlink" { return Err("'dest' " + dest + " is a symlink; point dest at a real directory") }
     if st == "file" { return Err("'dest' " + dest + " exists and is not a directory") }
     if st == "foreign" { return Err("'dest' " + dest + " is a non-empty directory that is not a git checkout; refusing to overwrite it") }
+    if !installed()? { return Ok(["wait", "", "", ""]) }
     if st == "checkout" {
         let o = origin(dest)?
         if o != repo { return Err("'dest' " + dest + " is a checkout of " + redact(o) + ", not " + redact(repo) + "; refusing to change it") }

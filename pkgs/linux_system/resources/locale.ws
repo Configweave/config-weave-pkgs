@@ -10,7 +10,7 @@ use common
 //   localedef (RHEL, Fedora and anything else with glibc but no
 //     locale-gen): compiled straight into the locale archive.
 // Without either tool there is nothing that can make a locale exist, so
-// that is an error rather than a file edit reported as success.
+// apply fails rather than reporting a file edit as success.
 
 fn validate(params: Value) -> Result[unit, string] {
     for key in ["name", "charset"] {
@@ -92,6 +92,8 @@ fn commented_out(text: string, line: string) -> string {
     out
 }
 
+fn no_tool() -> string { "cannot manage locales here: neither locale-gen nor localedef is installed" }
+
 fn use_locale_gen() -> bool { common::on_path("locale-gen") }
 
 fn check(params: Value) -> Result[CheckResult, string] {
@@ -104,9 +106,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if on && generated(name)? { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
-    if !common::on_path("localedef") {
-        return Err("cannot manage locales here: neither locale-gen nor localedef is installed")
-    }
+    if !common::on_path("localedef") { return Ok(common::later(no_tool())) }
     if generated(name)? == present { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }
 
@@ -128,9 +128,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         common::run("locale-gen", "locale-gen")?
         return Ok(ApplyResult::Success)
     }
-    if !common::on_path("localedef") {
-        return Err("cannot manage locales here: neither locale-gen nor localedef is installed")
-    }
+    if !common::on_path("localedef") { return Err(no_tool()) }
     let input = name.split("@")[0].split(".")[0] + if name.contains("@") { "@" + name.split("@")[1] } else { "" }
     let pack = "glibc-langpack-" + input.split("_")[0]
     if present {

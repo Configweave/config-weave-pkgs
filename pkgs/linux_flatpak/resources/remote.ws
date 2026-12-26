@@ -54,6 +54,7 @@ fn strip_slash(url: string) -> string {
 fn check(params: Value) -> Result[CheckResult, string] {
     let present = common::want_present(params)?
     let inst = validate(params, present)?
+    if !common::installed()? { return Ok(common::later(common::missing())) }
     let r = remote(inst, common::param_str(params, "name", ""))?
     let ok = if present { r.len() == 2 && drift(params, r).len() == 0 } else { r.len() == 0 }
     if ok { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
@@ -62,6 +63,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let present = common::want_present(params)?
     let inst = validate(params, present)?
+    if !common::installed()? { return Err(common::missing()) }
     let name = common::param_str(params, "name", "")
     let r = remote(inst, name)?
     if !present {

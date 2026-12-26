@@ -91,11 +91,14 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if rewrite(text, identity(key), "") == text { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
+    let no_user = "user '" + user + "' does not exist"
+    if common::param_str(params, "home", "") == "" && common::no_user(user)? { return Ok(common::later(no_user)) }
     let d = real_dir(dir?, true)?
     let p = path::join(d, "authorized_keys")
     if !common::user_file(p)? { return Ok(CheckResult::NotConfigured) }
     let text = if let Ok(t) = common::read_user_file(p) { t } else { return Ok(CheckResult::NotConfigured) }
     if rewrite(text, identity(key), key) != text { return Ok(CheckResult::NotConfigured) }
+    if common::no_user(user)? { return Ok(common::later(no_user)) }
     if !attrs_ok(d, p, common::user_uid(user)?)? { return Ok(CheckResult::NotConfigured) }
     Ok(CheckResult::AlreadyConfigured)
 }

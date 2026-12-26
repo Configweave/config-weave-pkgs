@@ -14,8 +14,10 @@ fn path_param(params: Value) -> Result[string, string] {
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let p = path_param(params)?
+    let present = common::want_present(params)?
+    if !common::ready(params)? { return Ok(CheckResult::NotConfigured) }
     let listed = common::cfg_get_all(params, "safe.directory")?.contains(p)
-    if common::want_present(params)? == listed { return Ok(CheckResult::AlreadyConfigured) }
+    if present == listed { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
 

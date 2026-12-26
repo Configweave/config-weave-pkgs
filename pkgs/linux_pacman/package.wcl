@@ -99,7 +99,7 @@ package "linux_pacman" {
   }
 
   resource "key" {
-    description = "Ensure a key is in pacman's keyring and locally signed (pacman-key --add or --recv-keys, then --lsign-key), so packages it signed are trusted, or that it is deleted (pacman-key --delete). Needs an initialised keyring (pacman-key --init)"
+    description = "Ensure a key is in pacman's keyring and locally signed (pacman-key --add or --recv-keys, then --lsign-key), so packages it signed are trusted, or that it is deleted (pacman-key --delete). Needs an initialised keyring (pacman-key --init): a missing one is reported as not configured, and is an error when the step is applied"
     script = "resources/key.ws"
     concurrency = "exclusive"
     lock = "pacman-db"
@@ -509,6 +509,68 @@ SETUP
       description = "Sync through the helper as the build user"
       resource = "aur_cache_updated"
       properties { user = "cwbuild" }
+    }
+  }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // host where an earlier step has yet to initialise the keyring.
+  test "key_new_keyring" {
+    description = "key waits in check for a keyring that an earlier step initialises"
+    image = "archlinux:latest"
+    setup = "rm -rf /etc/pacman.d/gnupg"
+
+    step "keyring" {
+      description = "Initialise the keyring"
+      resource = "weave.execute"
+      properties { check = "test -d /etc/pacman.d/gnupg" run = "pacman-key --init" }
+    }
+
+    step "key" {
+      description = "Import and locally sign a key"
+      resource = "key"
+      requires = ["keyring"]
+      properties {
+        fingerprint = "BF7DF9F280EE40347C9A69FFDC4883058AE970F7"
+        content = <<'KEY'
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEas4HMRYJKwYBBAHaRw8BAQdA6GpKgpx403GDq180f3u7p8lPlp6KtudvnGfI
+l8u+Zty0KGN3IHRlc3Qga2V5IDEgPGN3MUBjb25maWctd2VhdmUuaW52YWxpZD6I
+kAQTFgoAOBYhBL99+fKA7kA0fJpp/9xIgwWK6XD3BQJqzgcxAhsDBQsJCAcCBhUK
+CQgLAgQWAgMBAh4BAheAAAoJENxIgwWK6XD3tfIBAIF0lIqZQPX6/p3edqt/FrWF
+DcEOjycYmv4I1Zb/W4uUAP9tbX19kBo2mLnSRbqXA2eEvypM2VDv4rL2H4BVsT9U
+Dg==
+=qb1p
+-----END PGP PUBLIC KEY BLOCK-----
+KEY
+      }
+    }
+  }
+
+  test "key_no_keyring" {
+    description = "Without a keyring, applying a key is an error"
+    image = "archlinux:latest"
+    setup = "rm -rf /etc/pacman.d/gnupg"
+
+    step "key" {
+      description = "Import and locally sign a key"
+      resource = "key"
+      expect = "error"
+      properties {
+        fingerprint = "BF7DF9F280EE40347C9A69FFDC4883058AE970F7"
+        content = <<'KEY'
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEas4HMRYJKwYBBAHaRw8BAQdA6GpKgpx403GDq180f3u7p8lPlp6KtudvnGfI
+l8u+Zty0KGN3IHRlc3Qga2V5IDEgPGN3MUBjb25maWctd2VhdmUuaW52YWxpZD6I
+kAQTFgoAOBYhBL99+fKA7kA0fJpp/9xIgwWK6XD3BQJqzgcxAhsDBQsJCAcCBhUK
+CQgLAgQWAgMBAh4BAheAAAoJENxIgwWK6XD3tfIBAIF0lIqZQPX6/p3edqt/FrWF
+DcEOjycYmv4I1Zb/W4uUAP9tbX19kBo2mLnSRbqXA2eEvypM2VDv4rL2H4BVsT9U
+Dg==
+=qb1p
+-----END PGP PUBLIC KEY BLOCK-----
+KEY
+      }
     }
   }
 }

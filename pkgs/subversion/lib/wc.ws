@@ -125,6 +125,8 @@ fn run(script: string, vars: Map[string, Value]) -> Result[CmdOutput, string] {
     shell::bash(script, Value::Map(#{ "env": Value::Map(vars) }))
 }
 
+fn installed() -> Result[bool, string] { Ok(run("command -v svn >/dev/null 2>&1 && command -v svnversion >/dev/null 2>&1", #{})?.success) }
+
 fn in_dest(dest: string, script: string) -> Result[CmdOutput, string] {
     run(script, #{ "CW_DEST": Value::String(dest) })
 }
@@ -174,8 +176,9 @@ fn remote(repo: string, rev: string) -> Result[List[string], string] {
 
 // [state, url]. state is "missing", "symlink", "file" (anything that is
 // not a directory), "empty" (an empty directory), "foreign" (a directory
-// that is not the root of a working copy with its own .svn directory) or
-// "checkout"; url is the working copy's URL for "checkout", else "".
+// that is not the root of a working copy with its own .svn directory),
+// "checkout", or "unknown" when only an svn that is not installed could tell;
+// url is the working copy's URL for "checkout", else "".
 fn inspect(dest: string) -> Result[List[string], string] {
     if !fs::lexists(dest) { return Ok(["missing", ""]) }
     if fs::read_link(dest).is_ok() { return Ok(["symlink", ""]) }
@@ -183,11 +186,11 @@ fn inspect(dest: string) -> Result[List[string], string] {
     if fs::list_dir(dest)?.is_empty() { return Ok(["empty", ""]) }
     let adm = path::join(dest, ".svn")
     if fs::read_link(adm).is_ok() || !fs::is_dir(adm) { return Ok(["foreign", ""]) }
+    if !installed()? { return Ok(["unknown", ""]) }
     let out = in_dest(dest, "cd -- \"$CW_DEST\" && svn info --non-interactive -- \"$(pwd -P)\" && echo \"CW-Physical: $(pwd -P)\"")?
     if !out.success {
-        // Not a working copy at all: not ours. Anything else (a missing
-        // svn, a working copy that needs `svn upgrade` or `svn cleanup`)
-        // is an error.
+        // Not a working copy at all: not ours. Anything else (a working
+        // copy that needs `svn upgrade` or `svn cleanup`) is an error.
         if out.stderr.contains("155007") { return Ok(["foreign", ""]) }
         return Err(cmd_err("svn info " + dest, out, ""))
     }
@@ -261,10 +264,11 @@ fn refuse_changes(dest: string, what: string, ignored: bool) -> Result[unit, str
 // Plan: one decision shared by check and apply
 // ---------------------------------------------------------------------
 
-// [action, revision]. action is "converged", "checkout", "update" or
-// "remove"; revision is the number to check out or update to (empty for
-// removal). Every refusal is an Err here, so check reports it before
-// apply runs, and check never changes anything.
+// [action, revision]. action is "converged", "checkout", "update", "remove"
+// or "wait" (svn is not installed, which an earlier step can still do);
+// revision is the number to check out or update to (empty for removal). Every
+// refusal is an Err here, so check reports it before apply runs, and check
+// never changes anything.
 fn plan(params: Value) -> Result[List[string], string] {
     let dest = dest_param(params)?
     let rev = revision_param(params)?
@@ -275,6 +279,7 @@ fn plan(params: Value) -> Result[List[string], string] {
         let st = inspect(dest)?
         let state = st.get(0).unwrap_or("")
         if state == "missing" { return Ok(["converged", ""]) }
+        if state == "unknown" { return Ok(["wait", ""]) }
         if state == "symlink" { return Err("refusing to remove '" + dest + "': it is a symlink, not a working copy") }
         if state != "checkout" { return Err("refusing to remove '" + dest + "': it is not the root of a Subversion working copy") }
         if repo != "" {
@@ -296,6 +301,7 @@ fn plan(params: Value) -> Result[List[string], string] {
     if state == "file" { return Err("'dest' " + dest + " exists and is not a directory") }
     if state == "empty" { return Err("'dest' " + dest + " is an existing empty directory, not a working copy; refusing to check out into it (remove it, or let the resource create dest)") }
     if state == "foreign" { return Err("'dest' " + dest + " is a directory that is not the root of a Subversion working copy; refusing to overwrite it") }
+    if !installed()? { return Ok(["wait", ""]) }
     let r = remote(repo, rev)?
     let want_url = r.get(0).unwrap_or("")
     let want_rev = r.get(1).unwrap_or("")

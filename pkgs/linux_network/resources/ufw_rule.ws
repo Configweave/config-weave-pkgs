@@ -40,20 +40,29 @@ fn valid_from(from: string) -> Result[unit, string] {
     Ok(())
 }
 
-// The rule as two parallel token lists: `shown` is how `ufw show added`
-// prints it (an application name with a space is single-quoted there),
-// `argv` the same tokens shell-quoted for the command line.
-fn rule_tokens(params: Value) -> Result[List[List[string]], string] {
+// "any" is ufw's own spelling of no source
+fn source(params: Value) -> string {
+    let from = common::param_str(params, "from", "")
+    if from == "any" { "" } else { from }
+}
+
+fn validate(params: Value) -> Result[unit, string] {
     let action = common::param_str(params, "action", "allow")
     if action != "allow" && action != "deny" && action != "reject" && action != "limit" {
         return Err("invalid 'action' value '" + action + "' (expected :allow, :deny, :reject or :limit)")
     }
+    valid_port(common::param_str(params, "port", ""))?
+    valid_from(source(params))
+}
+
+// The rule as two parallel token lists: `shown` is how `ufw show added`
+// prints it (an application name with a space is single-quoted there),
+// `argv` the same tokens shell-quoted for the command line.
+fn rule_tokens(params: Value) -> Result[List[List[string]], string] {
+    validate(params)?
+    let action = common::param_str(params, "action", "allow")
     let port = common::param_str(params, "port", "")
-    valid_port(port)?
-    // "any" is ufw's own spelling of no source
-    let from = common::param_str(params, "from", "")
-    if from == "any" { from = "" }
-    valid_from(from)?
+    let from = source(params)
     let shown = [action]
     let argv = [action]
     if from != "" {
@@ -117,7 +126,8 @@ fn rule_recorded(shown: string) -> Result[bool, string] {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    require_ufw()?
+    validate(params)?
+    if let Err(why) = require_ufw() { return Ok(common::later(why)) }
     let toks = rule_tokens(params)?
     let recorded = rule_recorded(toks.get(0).unwrap_or([]).join(" "))?
     if recorded == common::want_present(params)? { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }

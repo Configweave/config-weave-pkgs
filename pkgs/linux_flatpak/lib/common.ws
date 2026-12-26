@@ -1,4 +1,5 @@
 use value
+use log
 use shell
 
 // Helpers shared by linux_flatpak's resources. Imported with `use common`;
@@ -27,6 +28,18 @@ fn param_bool(params: Value, key: string, fallback: bool) -> bool {
     if let Some(v) = params.get(key) { if let Some(b) = v.as_bool() { return b } }
     fallback
 }
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
+}
+
+fn missing() -> string { "flatpak not found; is it installed?" }
+
+fn installed() -> Result[bool, string] { Ok(shell::bash("command -v flatpak >/dev/null 2>&1", Value::Null)?.success) }
 
 // A failed command's error: stderr, else stdout, always with the exit code.
 fn cmd_err(what: string, out: CmdOutput) -> string {
