@@ -154,8 +154,6 @@ package "windows_network" {
     param "log_blocked" { description = "Whether dropped packets are logged" type = "bool" }
   }
 
-  // Firewall rules are safe on the shared instance. Verify reads each rule
-  // back field by field.
   test "firewall_rule_all_profiles_2025" {
     description = "All three profiles match an omitted profile and explicit any on Server 2025"
     template = "x86_64/windows-server-2025"
@@ -212,6 +210,8 @@ package "windows_network" {
     }
   }
 
+  // Firewall rules are safe on the shared instance. Verify reads each rule
+  // back field by field.
   test "firewall_rule_converges" {
     description = "Firewall rules of each shape converge, and absent detection works"
     template = "x86_64/windows-server-2025"

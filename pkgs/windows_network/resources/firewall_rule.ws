@@ -227,12 +227,19 @@ fn norm_list(s: string, addresses: bool) -> string {
     items.join(",")
 }
 
+// Windows can report all three profile names instead of Any.
+fn norm_profile(s: string) -> string {
+    let profile = norm_list(s, false)
+    if profile == "domain,private,public" { return "any" }
+    profile
+}
+
 // An error naming every limit of the existing rule `m` that the step does not
 // name. Removing one would open the rule, and leaving it would report a rule
 // narrower than the step reads, so the author has to choose.
 fn refuse_unnamed_limits(name: string, m: Value, params: Value) -> Result[unit, string] {
     let limits: List[string] = []
-    let profile = norm_list(common::get_str(m, "profile"), false)
+    let profile = norm_profile(common::get_str(m, "profile"))
     // The sorted, joined profiles are the symbol that stands for them.
     if !common::has(params, "profile") && profile != "any" { limits.push("profile is :" + profile.replace(",", "_")) }
     for key in ["program", "service", "interface", "local_address", "remote_address"] {
@@ -273,7 +280,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     if common::get_bool(m, "enabled") != common::param_bool(params, "enabled", true) { return Ok(CheckResult::NotConfigured) }
     if common::get_str(m, "direction") != ps_direction(params)? { return Ok(CheckResult::NotConfigured) }
     if common::get_str(m, "action") != ps_action(params)? { return Ok(CheckResult::NotConfigured) }
-    if norm_list(common::get_str(m, "profile"), false) != norm_list(common::ps_profile(params, "any")?, false) { return Ok(CheckResult::NotConfigured) }
+    if norm_profile(common::get_str(m, "profile")) != norm_profile(common::ps_profile(params, "any")?) { return Ok(CheckResult::NotConfigured) }
     let protocol = ps_protocol(params)?
     if common::get_str(m, "protocol").to_lower() != protocol.to_lower() { return Ok(CheckResult::NotConfigured) }
     if has_ports(protocol) {
