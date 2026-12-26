@@ -100,7 +100,7 @@ package "linux_files" {
   }
 
   resource "permissions" {
-    description = "Ensure owner, group and mode on an existing path (not recursive). A symlink at path is followed: the target's attributes are compared and changed. A missing path is an error"
+    description = "Ensure owner, group and mode on an existing path (not recursive). A symlink at path is followed: the target's attributes are compared and changed. A missing path is reported as not configured, and is an error when the step is applied"
     script = "resources/permissions.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute target path (no .. segments)" type = "string" required = true }
