@@ -24,8 +24,8 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let dest = worktree::dest_param(params)?
     if action == "remove" {
         // plan has already proven this is the top of a git work tree,
-        // not a symlink, not / or a top-level directory, and clean unless
-        // force is set. The source repository is never touched.
+        // not a symlink, not / or a top-level directory, and without work
+        // that exists only here unless force is set. The source repository is never touched.
         log::info("removing checkout " + dest)
         fs::delete_dir(dest)?
         return Ok(ApplyResult::Success)

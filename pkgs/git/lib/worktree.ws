@@ -249,13 +249,40 @@ fn rev(dest: string, r: string) -> Result[string, string] {
     Ok(out.stdout.trim())
 }
 
-// Local modifications. Untracked files count only when asked: an update
-// leaves them in place, a removal would delete them.
+// Local modifications. Untracked and ignored files count only when asked:
+// an update leaves them in place, a removal would delete them.
 fn dirty(dest: string, untracked: bool) -> Result[bool, string] {
-    let flag = if untracked { "--untracked-files=normal" } else { "--untracked-files=no" }
+    let flag = if untracked { "--untracked-files=normal --ignored" } else { "--untracked-files=no" }
     let out = in_dest(dest, "git -C \"$CW_DEST\" status --porcelain " + flag)?
     if !out.success { return Err(cmd_err("git status in " + dest, out, "")) }
     Ok(out.stdout.trim() != "")
+}
+
+// A commit that a removal would lose, or "". Reads only the local
+// repository, so a removal needs no network. A local branch counts as
+// pushed when a remote-tracking branch contains it. A detached HEAD may
+// also be at a tag, or at a commit that was fetched by its id: a shallow
+// or pinned checkout has no remote-tracking branch for those.
+fn unpushed(dest: string) -> Result[string, string] {
+    let script = "git -C \"$CW_DEST\" rev-list --max-count=1 --branches --not --remotes"
+    if rev(dest, "HEAD")? != "" {
+        let fetched = if rev(dest, "FETCH_HEAD")? != "" { " FETCH_HEAD" } else { "" }
+        script = script + " && git -C \"$CW_DEST\" rev-list --max-count=1 HEAD --not --remotes --tags" + fetched
+    }
+    let out = in_dest(dest, script)?
+    if !out.success { return Err(cmd_err("git rev-list in " + dest, out, "")) }
+    Ok(out.stdout.trim().split("\n").get(0).unwrap_or(""))
+}
+
+// Everything a removal without force refuses to delete.
+fn refuse_local_work(dest: string) -> Result[unit, string] {
+    let head = "refusing to remove '" + dest + "': "
+    let tail = "; set force = true to discard "
+    if dirty(dest, true)? { return Err(head + "it has local changes, untracked files or ignored files" + tail + "them") }
+    let c = unpushed(dest)?
+    if c != "" { return Err(head + "commit " + c + " was never pushed" + tail + "it") }
+    if rev(dest, "refs/stash")? != "" { return Err(head + "it has stashed changes" + tail + "them") }
+    Ok(())
 }
 
 fn is_ancestor(dest: string, a: string, b: string) -> Result[bool, string] {
@@ -285,9 +312,7 @@ fn plan(params: Value) -> Result[List[string], string] {
             let o = origin(dest)?
             if o != repo { return Err("refusing to remove '" + dest + "': its origin is " + redact(o) + ", not " + redact(repo)) }
         }
-        if !force && dirty(dest, true)? {
-            return Err("refusing to remove '" + dest + "': it has local changes or untracked files; set force = true to discard them")
-        }
+        if !force { refuse_local_work(dest)? }
         return Ok(["remove", "", "", ""])
     }
     let repo = repo_param(params)?
