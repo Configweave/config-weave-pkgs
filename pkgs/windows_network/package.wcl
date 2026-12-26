@@ -40,7 +40,7 @@ package "windows_network" {
   // and app packages. 'profile' has no default, so that a step that omits it
   // can be told apart from one that says :any.
   resource "firewall_rule" {
-    description = "Ensure a Windows Firewall rule exists and matches every param. The filters profile, program, service, interface, local_port, remote_port, local_address and remote_address limit a rule. When an existing rule has such a limit and the step does not name that filter, the step fails with an error that names the limit and its value, and changes nothing: write the value to keep the limit, or any to remove it. So a step that manages a built-in Windows rule must name the rule's program and service, and each other limit it has. An author who takes a limit out of a step must write any in its place. On a new rule a filter that is not named means any. Deleting a rule needs no filters"
+    description = "Ensure a Windows Firewall rule exists and matches every param. The filters profile, program, service, interface, local_port, remote_port, local_address and remote_address limit a rule. When an existing rule has such a limit and the step does not name that filter, the step fails with an error that names the limit and its value, and changes nothing: write the value to keep the limit, or any to remove it. So a step that manages a built-in Windows rule must name the rule's program and service, and each other limit it has. An author who takes a limit out of a step must write any in its place. On a new rule a filter that is not named means any. A port with a protocol that has no ports (any protocol except :tcp and :udp) is an error that changes nothing. Deleting a rule needs no filters, and ignores the ports"
     script = "resources/firewall_rule.ws"
     concurrency = "exclusive"
     param "name" { description = "Rule Name, the key of the rule (also its display name when a new rule has no display_name); wildcards (*?[]) are refused, since the cmdlets would expand them to other rules" type = "string" required = true }
@@ -69,7 +69,7 @@ package "windows_network" {
       symbol "block" { description = "Drop matching traffic" }
     }
     param "protocol" {
-      description = "Protocol the rule matches"
+      description = "Protocol the rule matches. Only :tcp and :udp have ports: with any other protocol, local_port and remote_port must be empty or any, and a port there is an error"
       type = "symbol"
       default = :tcp
 
@@ -101,8 +101,8 @@ package "windows_network" {
     param "interface" { description = "InterfaceAlias of the adapters the rule applies to, comma-separated, e.g. Ethernet0; each must exist, and wildcards (*?[]) are refused; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit" type = "string" default = "" }
     // Addresses and ports stay strings: they carry ranges and CIDR, which a
     // closed symbol set cannot express.
-    param "local_port" { description = "Local ports, comma-separated, each a port or range, e.g. 443 or 80,8000-8010; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit. Only applied and compared for :tcp and :udp; other protocols get Any, so moving a rule with a port limit to one of them needs any here" type = "string" default = "" }
-    param "remote_port" { description = "Remote ports, spelled as local_port, with the same meaning of any and empty. Only applied and compared for :tcp and :udp; other protocols get Any" type = "string" default = "" }
+    param "local_port" { description = "Local ports, comma-separated, each a port or range, e.g. 443 or 80,8000-8010; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit. A port needs protocol :tcp or :udp: with any other protocol a value other than any is an error, and nothing is changed. Moving a TCP or UDP rule that has this limit to such a protocol needs any here, since empty is the error above" type = "string" default = "" }
+    param "remote_port" { description = "Remote ports, spelled as local_port, with the same meaning of any and empty, and the same error for a port with a protocol other than :tcp and :udp" type = "string" default = "" }
     param "local_address" { description = "Local addresses, spelled and compared as remote_address, with the same meaning of any and empty" type = "string" default = "" }
     param "remote_address" { description = "Remote addresses, comma-separated: addresses, ranges, CIDR subnets or keywords such as LocalSubnet, e.g. 10.0.0.0/8; any, in upper or lower case, removes the limit. Empty means any on a new rule, and is an error on an existing rule that has this limit. Every spelling of an address or subnet compares equal (a /32 or /128 is a bare address, host bits are ignored)" type = "string" default = "" }
     param "enabled" { description = "Whether the rule is enabled" type = "bool" default = true }

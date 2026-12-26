@@ -182,6 +182,23 @@ fn canonical_v6(addr: string) -> Option[string] {
     v6_network(addr, 128)
 }
 
+// A port together with a protocol that has no ports. apply could only write
+// Any for it, which opens the rule wider than the step reads.
+fn refuse_impossible_ports(params: Value) -> Result[unit, string] {
+    let protocol = ps_protocol(params)?
+    if has_ports(protocol) { return Ok(()) }
+    for key in ["local_port", "remote_port"] {
+        let v = common::param_str(params, key, "")
+        for port in items(v) {
+            if !is_any(port) {
+                return Err("'" + key + "' is '" + v + "', but 'protocol' is :" + protocol.to_lower() +
+                    ", which has no ports. Nothing was changed. Write any as the port, or use :tcp or :udp")
+            }
+        }
+    }
+    Ok(())
+}
+
 // One text for every spelling of an address entry, so the param and what
 // Windows stores compare equal: IPv4 a.b.c.d/n (or a dotted mask) becomes
 // network/m.m.m.m with the host bits cleared, and a single-host /32 the bare
@@ -268,8 +285,10 @@ fn same_list(m: Value, params: Value, key: string, addresses: bool) -> bool {
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let name = rule_name(params)?
+    let present = common::want_present(params)?
+    if present { refuse_impossible_ports(params)? }
     let st = probe(name, or_any(params, "program"))?
-    if !common::want_present(params)? {
+    if !present {
         if st == "ABSENT" { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
@@ -308,6 +327,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         common::ps("removing firewall rule '" + name + "'", fetch + "if ($r) {{ Remove-NetFirewallRule -Name " + qn + " }}")?
         return Ok(ApplyResult::Success)
     }
+    refuse_impossible_ports(params)?
     // The rule can have appeared or changed since check.
     let st = probe(name, or_any(params, "program"))?
     if st != "ABSENT" { refuse_unnamed_limits(name, common::parse(st)?, params)? }
