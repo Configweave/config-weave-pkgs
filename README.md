@@ -1461,7 +1461,9 @@ image. Two Ubuntu 24.04 VM tests cover the Linux install and removal, and the
 files and compares them byte for byte. The `win_install` vmlab scenario
 covers the Windows install, instance reconcile, TCP restart and availability
 group; `win_bi` covers Analysis Services, Reporting Services and Master Data
-Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media).
+Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
+`win_download_checks` covers what `instance` runs from a URL, without SQL
+Server media.
 
 ## Development
 
