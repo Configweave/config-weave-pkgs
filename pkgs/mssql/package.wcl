@@ -1453,7 +1453,7 @@ Q
 cat > /tmp/one.sh <<'Q'
 [ $(date +%s) -lt $end ] || exit 255
 f=/tmp/p/$1
-timeout 30 /opt/mssql-tools18/bin/sqlcmd -S localhost -C -x -l 30 -b -r 1 -h -1 -W -U sa < $f >/tmp/o.$2 2>&1; c=$?
+cat $f | timeout 30 /opt/mssql-tools18/bin/sqlcmd -S localhost -C -x -l 30 -b -r 1 -h -1 -W -U sa 2>&1 | cat >/tmp/o.$2; c=${PIPESTATUS[1]}
 echo "$1 $c" >> /tmp/res.$2
 [ $c = 0 ] || tail -c 120 /tmp/o.$2 | tr '\n' ' ' >> /tmp/err
 rm -f /tmp/o.$2
@@ -1461,7 +1461,7 @@ Q
 end=$(( $(date +%s) + 45 ))
 export end
 seq 1 100000 | awk 'BEGIN{split("a_trivial b_use c_check d_check_split e_dependents",f," ")} {print f[NR%5+1], NR}' | xargs -P 4 -L 1 bash /tmp/one.sh || true
-cat /tmp/res.* | sort | uniq -c > /tmp/result; nproc >> /tmp/result; $S -? | grep -i version >> /tmp/result; head -c 1500 /tmp/err >> /tmp/result
+cat /tmp/res.* | sort | uniq -c > /tmp/result; nproc >> /tmp/result; $S -? | grep -i version >> /tmp/result; head -c 1500 /tmp/err >> /tmp/result 2>/dev/null || true
 SETUP
     verify = "tests/probe_verify.ws"
     step "x" {
