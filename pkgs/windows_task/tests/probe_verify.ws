@@ -33,6 +33,6 @@ fn verify(facts: Value) -> Result[bool, string] {
             "$b += 'folder acl ' + $r.GetSecurityDescriptor(7)\n" +
             "$b += 'dir acl ' + (Get-Acl C:\\Windows\\System32\\Tasks).Sddl\n" +
             "$b += 'drift acl ' + $f.GetTask('drift').GetSecurityDescriptor(7)\n" +
-            "$b -join \"`n\"\n", Value::Null)?
-    Err(out.stdout + "\n" + out.stderr)
+            "(($b -join \" ## \") -replace \"\\s+\", \" \")\n", Value::Null)?
+    Err(out.stdout.trim() + " ## STDERR " + out.stderr.replace("\r", " ").replace("\n", " "))
 }
