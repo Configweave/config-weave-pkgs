@@ -39,9 +39,10 @@ struct Table {
     parts: List[Part],
 }
 
-// action is "none", "create", "relabel" (wipe the disk, write a new table,
-// create), "recreate" (delete, then create), "change" (type and name in
-// place) or "remove".
+// action is "none", "wait" (an earlier step can still bring what is missing:
+// check reports that, apply fails), "create", "relabel" (wipe the disk, write a
+// new table, create), "recreate" (delete, then create), "change" (type and name
+// in place) or "remove".
 struct Plan {
     action: string,
     disk: string,
@@ -94,10 +95,10 @@ fn sector_size(disk: string) -> Result[int, string] {
     common::sys_int(common::sysdir(disk) + "/queue/logical_block_size")
 }
 
-// The disk itself, resolved from its path to the kernel name.
+// The disk itself, resolved from its path to the kernel name, or "".
 fn find_disk(w: Want) -> Result[string, string] {
     let name = common::kernel_name(w.disk)?
-    if name == "" { return Err("there is no disk " + w.disk) }
+    if name == "" { return Ok(name) }
     if common::is_partition(name) { return Err(w.disk + " is a partition, not a whole disk") }
     if name.starts_with("dm-") { return Err(w.disk + " is a device mapper volume, which cannot be partitioned here") }
     Ok(name)
@@ -158,12 +159,14 @@ fn new_table(w: Want, disk: string) -> Result[Table, string] {
     Ok(Table { style: w.style, first: 0, end: if w.style == "gpt" { total - 16384 / ss - 1 } else { limit }, parts: parts })
 }
 
+fn waits(disk: string, why: string) -> Plan { Plan { action: "wait", disk: disk, start: 0, size: 0, why: why } }
+
 fn up(n: int, align: int) -> int { (n + align - 1) / align * align }
 
 // Where a new partition goes: the first gap that is large enough, or the
-// largest gap when no size is given. Both ends lie on a MiB boundary, and
-// the first MiB of the disk stays free. `skip` is a partition that is
-// deleted first.
+// largest gap when no size is given, else "wait". Both ends lie on a MiB
+// boundary, and the first MiB of the disk stays free. `skip` is a partition
+// that is deleted first.
 fn place(w: Want, disk: string, t: Table, skip: int) -> Result[Plan, string] {
     let ss = sector_size(disk)?
     let align = 1048576 / ss
@@ -186,7 +189,7 @@ fn place(w: Want, disk: string, t: Table, skip: int) -> Result[Plan, string] {
         if p.start + p.size > cur { cur = p.start + p.size }
     }
     if need > 0 || best < align {
-        return Err("there is no room for partition " + str(w.number) + " on " + w.disk + ": the largest free space is " + str(best / align) + " MiB")
+        return Ok(waits(disk, "there is no room for partition " + str(w.number) + " on " + w.disk + ": the largest free space is " + str(best / align) + " MiB"))
     }
     Ok(Plan { action: "create", disk: disk, start: best_start, size: best, why: "" })
 }
@@ -224,9 +227,28 @@ fn as_action(p: Plan, action: string, why: string) -> Plan {
     Plan { action: action, disk: p.disk, start: p.start, size: p.size, why: why }
 }
 
+// A place on the disk as if it were empty. No earlier step can make room when
+// even that is too small.
+fn place_empty(w: Want, disk: string) -> Result[Plan, string] {
+    let at = place(w, disk, new_table(w, disk)?, 0)?
+    if at.action == "wait" { return Err(at.why) }
+    Ok(at)
+}
+
+// A place between the partitions there are. When it is too small, an earlier
+// step can still remove one.
+fn in_free_space(w: Want, disk: string, t: Table, skip: int, action: string, why: string) -> Result[Plan, string] {
+    let at = place(w, disk, t, skip)?
+    if at.action != "wait" { return Ok(as_action(at, action, why)) }
+    place_empty(w, disk)?
+    Ok(at)
+}
+
 fn plan(w: Want) -> Result[Plan, string] {
-    common::need(["sfdisk", "wipefs"])?
+    let tool = common::missing_tool(["sfdisk", "wipefs"])?
+    if tool != "" { return Ok(waits("", tool)) }
     let disk = find_disk(w)?
+    if disk == "" { return Ok(waits("", "there is no disk " + w.disk)) }
     let ss = sector_size(disk)?
     let sigs = common::signatures(disk)?
     let t = read_table(disk, sigs)?
@@ -248,7 +270,7 @@ fn plan(w: Want) -> Result[Plan, string] {
     }
 
     if t.style != w.style {
-        let at = place(w, disk, new_table(w, disk)?, 0)?
+        let at = place_empty(w, disk)?
         if t.style == "" && sigs.len() == 0 && common::kernel_parts(disk)?.len() == 0 {
             free_to_write(disk, "partitioning " + w.disk)?
             return Ok(as_action(at, "relabel", w.disk + " is blank"))
@@ -271,17 +293,19 @@ fn plan(w: Want) -> Result[Plan, string] {
             let why = label + " has " + str(mib) + " MiB, want " + str(w.size / 1048576) + " MiB"
             if w.style == "dos" && ["5", "F", "85"].contains(p.kind) { return Err(label + " is an extended partition, which is not managed") }
             may_destroy(w, disk, why + ". Making it again")?
-            return Ok(as_action(place(w, disk, t, w.number)?, "recreate", why))
+            return in_free_space(w, disk, t, w.number, "recreate", why)
         }
         if w.kind != "" && p.kind != type_id(w.kind, w.style) { return Ok(as_action(none, "change", label + " has the type " + p.kind)) }
         if w.name != "" && p.name != w.name { return Ok(as_action(none, "change", label + " has the name '" + p.name + "'")) }
         return Ok(none)
     }
-    Ok(as_action(place(w, disk, t, 0)?, "create", label + " does not exist"))
+    in_free_space(w, disk, t, 0, "create", label + " does not exist")
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    if plan(want(params)?)?.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    let p = plan(want(params)?)?
+    if p.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    if p.action == "wait" { log::warn(p.why) }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -348,6 +372,7 @@ fn create(w: Want, p: Plan, kind: string, name: string) -> Result[unit, string] 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let w = want(params)?
     let p = plan(w)?
+    if p.action == "wait" { return Err(p.why) }
     if p.action == "none" { return Ok(ApplyResult::Success) }
     common::need(["partx"])?
     log::info(p.why + ": " + p.action)

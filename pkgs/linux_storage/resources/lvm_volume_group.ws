@@ -14,10 +14,10 @@ struct Want {
     present: bool,
 }
 
-// action is "none", "wait" (a device does not exist yet), "change" or
-// "remove". add, clear and grow hold kernel names: devices that become
-// physical volumes, those of them that are wiped first, and physical
-// volumes that are smaller than their device.
+// action is "none", "wait" (an earlier step can still bring what is missing or
+// remove what is in the way), "change" or "remove". add, clear and grow hold
+// kernel names: devices that become physical volumes, those of them that are
+// wiped first, and physical volumes that are smaller than their device.
 struct Plan {
     action: string,
     create: bool,
@@ -50,14 +50,15 @@ fn simple(action: string, why: string) -> Plan {
 }
 
 fn plan(w: Want) -> Result[Plan, string] {
-    common::need(["vgs", "pvs", "lvs", "wipefs"])?
+    let tool = common::missing_tool(["vgs", "pvs", "lvs", "wipefs"])?
+    if tool != "" { return Ok(simple("wait", tool)) }
     let vg = lvm::find_vg(w.name)?
     if !w.present {
         if vg.is_none() { return Ok(simple("none", "")) }
         let held: List[string] = []
         for l in lvm::lvs(w.name)? { held.push(l.name) }
         if held.len() > 0 {
-            return Err("removing the volume group " + w.name + " is refused, because it holds logical volumes (" + held.join(", ") + "); remove them with linux_storage.lvm_logical_volume first")
+            return Ok(simple("wait", "removing the volume group " + w.name + " is refused, because it holds logical volumes (" + held.join(", ") + "); remove them with linux_storage.lvm_logical_volume first"))
         }
         return Ok(simple("remove", "volume group " + w.name + " exists"))
     }
@@ -115,7 +116,9 @@ fn plan(w: Want) -> Result[Plan, string] {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    if plan(want(params)?)?.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    let p = plan(want(params)?)?
+    if p.action == "none" { return Ok(CheckResult::AlreadyConfigured) }
+    if p.action == "wait" { log::warn(p.why) }
     Ok(CheckResult::NotConfigured)
 }
 
