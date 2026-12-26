@@ -6,7 +6,9 @@ use common
 // One data volume on one disk: initialise a blank disk, make a single
 // partition of the whole disk at a drive letter and format it. The safety
 // rules decide everything else: the boot and system disks are never
-// touched, and a disk that is not blank is only wiped with allow_reformat.
+// touched, a disk that is not blank is only wiped with allow_reformat, and
+// a disk that holds another data partition than the volume of the step only
+// with allow_clear_other_partitions as well.
 
 struct Want {
     disk: string,
@@ -16,6 +18,7 @@ struct Want {
     aus: int,
     style: string,
     allow: bool,
+    allow_others: bool,
     present: bool,
 }
 
@@ -66,6 +69,7 @@ fn want(params: Value) -> Result[Want, string] {
         aus: aus,
         style: style,
         allow: common::param_bool(params, "allow_reformat", false),
+        allow_others: common::param_bool(params, "allow_clear_other_partitions", false),
         present: common::want_present(params)?,
     })
 }
@@ -73,10 +77,26 @@ fn want(params: Value) -> Result[Want, string] {
 
 // The disks and volumes that matter, as one JSON document: the partition
 // at the drive letter (and its disk), whatever else holds the letter, the
-// selected disk, and the RAW candidates.
+// selected disk, and the RAW candidates. A disk's `parts` are the volumes
+// that can be fixed in place. Its `data` is what clearing it would lose:
+// every partition except EFI, Microsoft Reserved, Recovery and the MBR
+// extended container, so also one of an unknown type or without a letter. An
+// error while listing them stops the step, so none is missed silently.
 fn gather(w: Want) -> Result[Value, string] {
     common::ps_json("reading disks", "$sel = " + common::ps_q(w.disk) + "\n$letter = " + common::ps_q(w.letter) + "\n" +
         "function Letter($c) {{ $s = [string]$c; if ($s -match '^[A-Za-z]$') {{ $s.ToUpper() }} else {{ '' }} }}\n" +
+        "$notData = '{{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}}', '{{e3c9e316-0b5c-4db8-817d-f92df00215ae}}', '{{de94bba4-06d1-4d40-a16a-bfd50179d6ac}}'\n" +
+        "function DataPartitions($d) {{\n" +
+        "  if ([string]$d.PartitionStyle -eq 'RAW') {{ return }}\n" +
+        "  $all = @()\n" +
+        "  try {{ $all = @(Get-Partition -DiskNumber $d.Number -ErrorAction Stop) }} catch {{ if ([string]$_.CategoryInfo.Category -ne 'ObjectNotFound') {{ throw }} }}\n" +
+        "  foreach ($p in $all) {{\n" +
+        "    if ($p.GptType) {{ if ($notData -contains [string]$p.GptType) {{ continue }} }}\n" +
+        "    elseif (@(5, 15, 39, 239) -contains [int]$p.MbrType) {{ continue }}\n" +
+        "    $v = $p | Get-Volume -ErrorAction SilentlyContinue\n" +
+        "    @{{ partition = [int]$p.PartitionNumber; letter = (Letter $p.DriveLetter); fs = [string]$v.FileSystem; label = [string]$v.FileSystemLabel; mb = [int64][math]::Round($p.Size / 1MB) }}\n" +
+        "  }}\n" +
+        "}}\n" +
         "function Info($d) {{\n" +
         "  $parts = @()\n" +
         "  if ([string]$d.PartitionStyle -ne 'RAW') {{\n" +
@@ -86,7 +106,7 @@ fn gather(w: Want) -> Result[Value, string] {
         "      $parts += @{{ partition = [int]$p.PartitionNumber; letter = (Letter $p.DriveLetter); fs = [string]$v.FileSystem; label = [string]$v.FileSystemLabel; aus = [int64]$v.AllocationUnitSize }}\n" +
         "    }}\n" +
         "  }}\n" +
-        "  @{{ number = [int]$d.Number; style = [string]$d.PartitionStyle; boot = [bool]$d.IsBoot; system = [bool]$d.IsSystem; unique_id = [string]$d.UniqueId; serial = ([string]$d.SerialNumber).Trim(); parts = $parts }}\n" +
+        "  @{{ number = [int]$d.Number; style = [string]$d.PartitionStyle; boot = [bool]$d.IsBoot; system = [bool]$d.IsSystem; unique_id = [string]$d.UniqueId; serial = ([string]$d.SerialNumber).Trim(); parts = $parts; data = @(DataPartitions $d) }}\n" +
         "}}\n" +
         "$r = @{{ at_letter = $null; letter_used = $false; selected = $null; raw = @() }}\n" +
         "$lp = Get-Partition -DriveLetter $letter -ErrorAction SilentlyContinue\n" +
@@ -132,6 +152,36 @@ fn format_drift(w: Want, vol: Value, disk: Value) -> List[string] {
     out
 }
 
+// The data partitions of a disk other than number `own` (-1: all of them),
+// for a message; "" when there are none.
+fn data_partitions(disk: Value, own: int) -> string {
+    let out: List[string] = []
+    for p in common::get_list(disk, "data") {
+        let n = common::get_int(p, "partition")
+        if n == own { continue }
+        let letter = common::get_str(p, "letter")
+        let label = common::get_str(p, "label")
+        let fs = common::get_str(p, "fs")
+        out.push("partition " + str(n) + " (" + (if letter == "" { "no drive letter" } else { letter + ":" }) +
+            (if label == "" { "" } else { ", label '" + label + "'" }) + ", " + (if fs == "" { "unknown file system" } else { fs }) + ", " + str(common::get_int(p, "mb")) + " MB)")
+    }
+    out.join(", ")
+}
+
+// The rule for every step that clears a disk that is not blank. `lost`
+// names the partitions the step does not name, "" when there are none.
+fn allow_clear(w: Want, disk: int, what: string, lost: string) -> Result[unit, string] {
+    if lost == "" {
+        if w.allow { return Ok(()) }
+        return Err(what + "; set allow_reformat = true to allow it")
+    }
+    if w.allow && w.allow_others { return Ok(()) }
+    let need = if w.allow { "allow_clear_other_partitions = true" } else if w.allow_others { "allow_reformat = true" } else { "allow_reformat = true and allow_clear_other_partitions = true" }
+    Err(what + ". That clears the whole of disk " + str(disk) + ", which also holds " + lost + "; set " + need + " to allow losing the data on all of them")
+}
+
+fn also(lost: string) -> string { if lost == "" { "" } else { "; also clearing " + lost } }
+
 fn plan(w: Want) -> Result[Plan, string] {
     let g = gather(w)?
     let sel_disk = g.get("selected").unwrap_or(Value::Null)
@@ -145,15 +195,16 @@ fn plan(w: Want) -> Result[Plan, string] {
         if !sel_disk.is_null() && common::get_int(sel_disk, "number") != n {
             return Err("drive letter " + w.letter + ": is a volume on disk " + str(n) + ", not on the selected disk " + str(common::get_int(sel_disk, "number")))
         }
+        let lost = data_partitions(disk, common::get_int(at, "partition"))
         if !w.present {
-            if !w.allow { return Err("removing volume " + w.letter + ": clears disk " + str(n) + " and destroys its data; set allow_reformat = true to allow it") }
-            return Ok(Plan { action: "wipe", disk: n, partition: -1, why: "volume " + w.letter + ": exists" })
+            allow_clear(w, n, "removing volume " + w.letter + ": clears disk " + str(n) + " and destroys its data", lost)?
+            return Ok(Plan { action: "wipe", disk: n, partition: -1, why: "volume " + w.letter + ": exists" + also(lost) })
         }
         let drift = format_drift(w, at, disk)
         if drift.len() > 0 {
             let why = "volume " + w.letter + ": on disk " + str(n) + ": " + drift.join("; ")
-            if !w.allow { return Err(why + ". Changing that means reformatting, which destroys the volume's data; set allow_reformat = true to allow it") }
-            return Ok(Plan { action: "reformat", disk: n, partition: -1, why: why })
+            allow_clear(w, n, why + ". Changing that means reformatting, which destroys the volume's data", lost)?
+            return Ok(Plan { action: "reformat", disk: n, partition: -1, why: why + also(lost) })
         }
         if common::get_str(at, "label") != w.label {
             return Ok(Plan { action: "label", disk: n, partition: common::get_int(at, "partition"), why: "label is '" + common::get_str(at, "label") + "'" })
@@ -194,11 +245,13 @@ fn plan(w: Want) -> Result[Plan, string] {
             return Ok(Plan { action: "letter", disk: n, partition: common::get_int(p, "partition"), why: "disk " + str(n) + "'s volume is not at " + w.letter + ":" })
         }
     }
-    let desc = common::get_str(sel_disk, "style") + ", " + str(parts.len()) + " data partition(s)"
-    if !w.allow {
-        return Err("disk " + str(n) + " is not blank (" + desc + "); windows_storage.volume only formats a RAW disk unless allow_reformat = true, which destroys everything on it")
-    }
-    Ok(Plan { action: "reformat", disk: n, partition: -1, why: "disk " + str(n) + " holds " + desc })
+    // One data partition is taken for the step's own volume that drifted.
+    // With more, nothing tells which one is, so all of them count as others.
+    let count = common::get_list(sel_disk, "data").len()
+    let lost = if count > 1 { data_partitions(sel_disk, -1) } else { "" }
+    let desc = common::get_str(sel_disk, "style") + ", " + str(count) + " data partition(s)"
+    allow_clear(w, n, "disk " + str(n) + " is not blank (" + desc + "), and creating volume " + w.letter + ": on it destroys everything on it", lost)?
+    Ok(Plan { action: "reformat", disk: n, partition: -1, why: "disk " + str(n) + " holds " + desc + also(lost) })
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {

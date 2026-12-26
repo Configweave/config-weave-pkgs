@@ -5,15 +5,16 @@ package "windows_storage" {
   // New-Partition, Format-Volume), so Windows Server 2012 or later, or
   // Windows 8 or later. The safety rules are not optional: the boot and
   // system disks are never touched, a disk that is not blank (RAW) is only
-  // wiped with allow_reformat = true, and disk = "raw" fails unless exactly
-  // one blank disk is attached.
+  // wiped with allow_reformat = true, a disk that also holds another data
+  // partition only with allow_clear_other_partitions = true as well, and
+  // disk = "raw" fails unless exactly one blank disk is attached.
   //
   // Disk numbers can change between boots when a machine has several data
   // disks; a serial number or UniqueId does not. The vmlab `disk` blocks
   // and Hyper-V/VHD disks have no serial number, so use the UniqueId that
   // Get-Disk reports.
   resource "volume" {
-    description = "Ensure a disk carries one volume of the whole disk at a drive letter, with a file system and label: a blank disk is brought online and writable, initialised, partitioned and formatted. A label that differs is changed in place, and a selected disk whose only volume matches but sits at another letter is moved to drive_letter. A different file system, allocation unit size or partition style needs a reformat, which is an error unless allow_reformat = true"
+    description = "Ensure a disk carries one volume of the whole disk at a drive letter, with a file system and label: a blank disk is brought online and writable, initialised, partitioned and formatted. A label that differs is changed in place, and a selected disk whose only volume matches but sits at another letter is moved to drive_letter. A different file system, allocation unit size or partition style needs a reformat, which is an error unless allow_reformat = true. A reformat and ensure = :absent clear the whole disk, so a disk that also holds another data partition is refused, with the partitions named, unless allow_clear_other_partitions = true"
     script = "resources/volume.ws"
     concurrency = "exclusive"
     param "disk" { description = "Which disk: \"raw\" for the only blank (RAW) disk that is not the boot or system disk (an error when there is none or more than one), a disk number such as \"1\" (one to four digits), or a serial number or UniqueId as Get-Disk reports it (a longer string of digits, like the UniqueId 0000000000000003 a virtio disk has, is matched as one). With \"raw\" the drive letter is what finds the volume once it exists, so a changed letter cannot be repaired; select the disk by UniqueId for that" type = "string" default = "raw" }
@@ -36,14 +37,15 @@ package "windows_storage" {
       symbol "gpt" { description = "GUID partition table" }
       symbol "mbr" { description = "Master boot record (disks up to 2 TiB)" }
     }
-    param "allow_reformat" { description = "Allow wiping a disk that is not blank: reformatting a volume whose file system, allocation unit size or partition style differs, formatting a selected disk that holds other partitions, and ensure = :absent. Destroys everything on the disk" type = "bool" default = false }
+    param "allow_reformat" { description = "Allow wiping a disk that is not blank: reformatting a volume whose file system, allocation unit size or partition style differs, formatting a selected disk that has no volume at drive_letter, and ensure = :absent. Destroys everything on the disk, so a disk that holds another data partition also needs allow_clear_other_partitions = true" type = "bool" default = false }
+    param "allow_clear_other_partitions" { description = "Together with allow_reformat = true, allow clearing a disk that holds another data partition than the volume at drive_letter; without it check and apply fail, name those partitions and change nothing. Every partition counts, also one without a drive letter or of an unknown type, except EFI system, Microsoft Reserved and Recovery partitions and the MBR extended partition that only contains others. When no volume is at drive_letter, a selected disk with one data partition needs only allow_reformat, and one with two or more needs this as well. Behaviour change: allow_reformat = true alone used to clear such a disk; set both to true for the old behaviour" type = "bool" default = false }
     param "ensure" {
       description = "Desired state: :present or :absent"
       type = "symbol"
       default = :present
 
       symbol "present" { description = "The volume exists as described" }
-      symbol "absent"  { description = "No volume at drive_letter: the disk holding it is cleared back to blank (RAW), which needs allow_reformat = true" }
+      symbol "absent"  { description = "No volume at drive_letter: the disk holding it is cleared back to blank (RAW), which needs allow_reformat = true, and allow_clear_other_partitions = true when it holds another data partition" }
     }
   }
 
@@ -54,5 +56,11 @@ package "windows_storage" {
     description = "volume formats blank data disks selected as raw and by UniqueId, refuses several RAW candidates, the boot disk and a non-blank disk, fixes label and letter drift in place, reformats only with allow_reformat, and clears a disk with ensure = :absent"
     lab = "tests/disk-lab"
     script = "tests/data_disks.ws"
+  }
+
+  scenario "shared_disk" {
+    description = "volume refuses to clear a disk that holds another data partition and names it, for file system, cluster size and partition style drift, ensure = :absent, and a free letter on the selected disk, also when the disk is offline or the partition has no letter; allow_clear_other_partitions allows it, and a recovery partition does not count"
+    lab = "tests/disk-lab"
+    script = "tests/shared_disk.ws"
   }
 }
