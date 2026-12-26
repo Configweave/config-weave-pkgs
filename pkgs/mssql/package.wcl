@@ -6,7 +6,7 @@ package "mssql" {
   // ---------------------------------------------------------------------------
 
   resource "instance" {
-    description = "Install, reconcile or uninstall a SQL Server instance (Windows setup.exe, Linux mssql-server + mssql-conf), with sqlcmd. On Windows the instance is found under the Instance Names key of each component its features install: SQL for the engine, OLAP for Analysis Services, RS for the Reporting Services feature of SQL Server 2016 and older; a component that is missing from an existing instance is added with a setup run for its features alone. On an existing instance it compares and fixes security mode, TCP, default directories, sysadmin accounts and the sa password (Windows engine), the Analysis Services collation, log/temp/backup directories and server administrators (Windows AS), and the edition and sa password (Linux). Collation, the Windows edition, the Linux major version, the AS server mode and the AS data directory are not changed in place: a difference is reported as an error. T-SQL comparisons connect with integrated auth on Windows (the account config-weave runs as must be sysadmin, which the default BUILTIN\\Administrators covers) and as sa on Linux"
+    description = "Install, reconcile or uninstall a SQL Server instance (Windows setup.exe, Linux mssql-server + mssql-conf), with sqlcmd. On Windows the instance is found under the Instance Names key of each component its features install: SQL for the engine, OLAP for Analysis Services, RS for the Reporting Services feature of SQL Server 2016 and older; a component or an engine sub-feature that is missing from an existing instance is added with a setup run for the missing features alone. On an existing instance it compares and fixes security mode, TCP, default directories, sysadmin accounts and the sa password (Windows engine), the Analysis Services collation, log/temp/backup directories and server administrators (Windows AS), and the edition and sa password (Linux). Collation, the Windows edition, the Linux major version, the AS server mode and the AS data directory are not changed in place: a difference is reported as an error. A restart that fails after a setting was written is done again by the next run, although the setting is right by then (a mark under HKLM\\SOFTWARE\\config-weave\\mssql\\restart records it until the service has restarted). T-SQL comparisons connect with integrated auth on Windows (the account config-weave runs as must be sysadmin, which the default BUILTIN\\Administrators covers) and as sa on Linux"
     script = "resources/instance.ws"
     concurrency = "global"
     param "ensure" {
@@ -20,7 +20,7 @@ package "mssql" {
     param "setup_path"            { description = "Windows only: local path or HTTP(S) URL of SQL Server setup.exe (or an extracted media root); needed to install, and for ensure = :absent (runs the uninstall). A URL is downloaded to a temp directory, checked (see setup_sha256) and deleted after the run" type = "string" default = "" }
     param "setup_sha256"          { description = "Windows only: expected SHA-256 of the file at setup_path, checked before it runs. Empty = a file from a URL must carry a valid Microsoft Authenticode signature instead, and a local file is not checked. Set it for a URL that serves a repackaged setup" type = "string" default = "" }
     param "instance"              { description = "Instance name; MSSQLSERVER is the default instance. Letters, digits, _ and $" type = "string" default = "MSSQLSERVER" }
-    param "features"              { description = "Windows /FEATURES list, e.g. SQLENGINE,REPLICATION,FULLTEXT or AS. It must name at least one instance feature: SQLENGINE (or SQL, or an engine sub-feature), AS or RS. Each of those components is detected under its own Instance Names key, and one missing from an existing instance is installed with only its own features; engine sub-features (REPLICATION, FULLTEXT, ...) and shared features (IS, MDS, ...) are not compared once their component exists. With ensure = :absent, the features to remove" type = "string" default = "SQLENGINE" }
+    param "features"              { description = "Windows /FEATURES list, e.g. SQLENGINE,REPLICATION,FULLTEXT or AS. It must name at least one instance feature: SQLENGINE (or SQL, or an engine sub-feature), AS or RS. Each of those components is detected under its own Instance Names key, and one missing from an existing instance is installed with only its own features. On an existing engine the sub-features REPLICATION, FULLTEXT, DQ, POLYBASE and ADVANCEDANALYTICS are compared with what setup recorded in the instance's ConfigurationState key, and missing ones are installed, which needs setup_path; features that are installed but not listed stay. Not compared once their component exists: the parts of SQL (name them instead), other engine codes, and shared features (IS, MDS, ...). With config_file, no sub-feature is compared. With ensure = :absent, the features to remove" type = "string" default = "SQLENGINE" }
     param "edition"               { description = "Edition name (Developer, Express, Evaluation, Standard, Enterprise, EnterpriseCore, Web) or a 25-character product key. Compared on an existing instance: Linux changes it with mssql-conf set-edition (stopping the service), Windows reports a difference as an error because an edition upgrade needs setup.exe and a key. A product key is not compared" type = "string" default = "Developer" }
     param "security_mode" {
       description = "Windows authentication mode. Reconciled on an existing instance by setting LoginMode and restarting the engine. Linux engines are always mixed mode, so it has no effect there"
@@ -54,7 +54,7 @@ package "mssql" {
     param "backup_dir"            { description = "Windows only: backup directory (SQLBACKUPDIR, then BackupDirectory; a change restarts the engine); empty = setup default, not managed" type = "string" default = "" }
     param "version"               { description = "Linux only: major version to install from Microsoft's repository, e.g. 2022 or 2025. A different installed major version is an error: the upgrade is one-way and left to you" type = "string" default = "2022" }
     param "repo_url"              { description = "Linux only: URL of the mssql-server apt .list or yum/zypper .repo file; empty = derived from /etc/os-release (ubuntu/<version>, rhel/<major>, sles/<major>)" type = "string" default = "" }
-    param "install_tools"         { description = "Also install sqlcmd, which every T-SQL resource in this package needs: mssql-tools18 on Linux, go-sqlcmd on Windows (only when features installs the engine)" type = "bool" default = true }
+    param "install_tools"         { description = "Also install sqlcmd, which every T-SQL resource in this package needs: mssql-tools18 on Linux, go-sqlcmd on Windows (only when features installs the engine). An existing engine without sqlcmd gets it before anything is compared. When false, sqlcmd must be there already: on Windows a check without it is an error" type = "bool" default = true }
     param "tools_repo_url"        { description = "Linux only: URL of the repository file providing mssql-tools18; empty = Microsoft's prod repository for this distribution" type = "string" default = "" }
     param "tools_msi_url"         { description = "Windows only: URL of the go-sqlcmd MSI; empty = the latest amd64 MSI from github.com/microsoft/go-sqlcmd" type = "string" default = "" }
     param "tools_sha256"          { description = "Windows only: expected SHA-256 of the go-sqlcmd MSI, checked before it is installed. Empty = an MSI from a URL must carry a valid Microsoft Authenticode signature instead. It also applies when tools_msi_url is empty, where a new go-sqlcmd release then no longer matches, so set both" type = "string" default = "" }
@@ -64,13 +64,13 @@ package "mssql" {
   }
 
   resource "analysis_services_setting" {
-    description = "Set one Analysis Services server property in the instance's msmdsrv.ini, then restart the service when the value changed. The file is found through Instance Names\\OLAP and <id>\\Setup\\SQLPath; only the setting's element changes, and the rest of the file keeps its bytes (encoding, BOM, line endings, indentation and comments). A missing element is created along the path, as SSMS does for a setting still at its default. Windows only"
+    description = "Set one Analysis Services server property in the instance's msmdsrv.ini, then restart the service when the value changed or an earlier restart failed. The file is found through Instance Names\\OLAP and <id>\\Setup\\SQLPath; only the setting's element changes, and the rest of the file keeps its bytes (encoding, BOM, line endings, indentation and comments). A missing element is created along the path, as SSMS does for a setting still at its default. Windows only"
     script = "resources/analysis_services_setting.ws"
     concurrency = "exclusive"
     param "instance" { description = "Analysis Services instance name; MSSQLSERVER is the default instance (service MSSQLServerOLAPService), any other is MSOLAP$<instance>" type = "string" default = "MSSQLSERVER" }
     param "setting"  { description = "The property path as SSMS Server Properties shows it with 'Show Advanced (All) Properties', e.g. ThreadPool\\Process\\MaxThreads; each segment is an element under ConfigurationSettings" type = "string" required = true }
     param "value"    { description = "The wanted element text, compared exactly (booleans are 0 or 1, as msmdsrv.ini stores them)" type = "string" required = true }
-    param "restart"  { description = "Restart the Analysis Services service when the value changed (waiting up to 300s for each of stop and start); when false the change waits for the next restart" type = "bool" default = true }
+    param "restart"  { description = "Restart the Analysis Services service when the value changed (waiting up to 300s for each of stop and start). A restart that fails is done again by the next run, although the value is right by then; a mark under HKLM\\SOFTWARE\\config-weave\\mssql\\restart records it. When false the change waits for the next restart" type = "bool" default = true }
   }
 
   // ---------------------------------------------------------------------------
@@ -369,7 +369,7 @@ package "mssql" {
     param "instance" { description = "Instance whose TCP protocol to configure (Windows; Linux has one instance)" type = "string" default = "MSSQLSERVER" }
     param "port"     { description = "Static TCP port" type = "int" default = 1433 }
     param "enabled"  { description = "Whether the TCP/IP protocol is enabled (Windows only; false errors on Linux, where mssql-conf cannot disable TCP)" type = "bool" default = true }
-    param "restart"  { description = "Restart SQL Server after changing the configuration; when false the change waits for the next restart" type = "bool" default = true }
+    param "restart"  { description = "Restart SQL Server after changing the configuration. A restart that fails is done again by the next run, although the configuration is right by then; a mark records it, under HKLM\\SOFTWARE\\config-weave\\mssql\\restart on Windows and /var/lib/config-weave/mssql/restart on Linux. When false the change waits for the next restart" type = "bool" default = true }
   }
 
   // ---------------------------------------------------------------------------
@@ -1205,7 +1205,7 @@ SETUP
 
   // An existing engine, on the media win_install uses.
   scenario "win_reconcile" {
-    description = "On an existing Windows engine, finish a restart that failed and install features added later"
+    description = "On an existing Windows engine, finish a restart that failed, install features added later and install a missing sqlcmd"
     lab = "tests/win-reconcile-lab"
     script = "tests/win_reconcile.ws"
   }
