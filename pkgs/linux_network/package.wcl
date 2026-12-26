@@ -61,7 +61,7 @@ package "linux_network" {
       symbol "limit"  { description = "Accept, but deny a source that opens 6 or more connections in 30 seconds" }
     }
     param "port" { description = "Port spec such as 22, 22/tcp, 6000:6007/tcp or 80,443/tcp, or an application profile name such as OpenSSH or 'WWW Full' (anything not starting with a digit is a profile; ufw app list shows them)" type = "string" required = true }
-    param "from" { description = "Optional source address or CIDR. Empty or any means every source. IPv4 and IPv6 CIDRs match the whole network for both addition and removal, so 192.0.2.193/25 matches 192.0.2.128/25" type = "string" default = "" }
+    param "from" { description = "Optional source address or CIDR. Empty or any means every source. IPv4 CIDRs match the network for both addition and removal, so 192.0.2.193/25 matches 192.0.2.128/25. IPv6 sources are matched as written" type = "string" default = "" }
   }
 
   // nftables names (table, chain) are identifiers: a letter or '_' first,
