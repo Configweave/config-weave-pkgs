@@ -278,6 +278,11 @@ fn win_restart_engine(inst: string) -> Result[unit, string] {
 // The mark names the process that ran at that time: while the service still
 // runs in it, or is stopped, the restart is pending. A restart by anyone else
 // puts the setting in use too, so a new process ends it.
+//
+// On Windows the mark also names the dependents (SQL Server Agent) that ran
+// before the restart. It stays until they run again, also when the service
+// has restarted: dependents_left names those that do not run yet, and
+// restart_done starts them.
 
 fn linux_restart_mark(svc: string) -> string { "/var/lib/config-weave/mssql/restart/" + svc }
 fn win_restart_mark(svc: string) -> string { "HKLM\\SOFTWARE\\config-weave\\mssql\\restart\\" + svc }
@@ -310,6 +315,30 @@ fn restart_mark(svc: string, name: string) -> Result[Option[string], string] {
     Ok(Some(fs::read(linux_restart_mark(svc))?.trim()))
 }
 
+// The dependents that a mark names. No service name contains a slash.
+fn marked_dependents(svc: string) -> Result[List[string], string] {
+    Ok(restart_mark(svc, "dependents")?.unwrap_or("").split("/").filter(|d| d != ""))
+}
+
+// The dependents that ran before `svc` restarted and do not run now. Empty
+// while the restart itself is pending, which brings them back. A mark whose
+// dependents all run is over, so it is removed here: one that is stopped
+// later by hand stays stopped.
+fn dependents_left(svc: string) -> Result[List[string], string] {
+    if sys::family() != "windows" || restart_mark(svc, "run")?.is_none() || restart_pending(svc)? { return Ok([]) }
+    let left = []
+    for d in marked_dependents(svc)? {
+        // One that was uninstalled since has no status.
+        if let Ok(state) = service::status(d) { if state != "running" { left.push(d) } }
+    }
+    if left.is_empty() {
+        registry::delete_key(win_restart_mark(svc))?
+    } else {
+        log::info(left.join(", ") + " ran before " + svc + " restarted, and is not running")
+    }
+    Ok(left)
+}
+
 fn restart_pending(svc: string) -> Result[bool, string] {
     let Some(marked) = restart_mark(svc, "run")? else { return Ok(false) }
     let now = service_run(svc)?
@@ -325,9 +354,9 @@ fn restart_wanted(svc: string) -> Result[unit, string] {
         fs::mkdir(path::parent(linux_restart_mark(svc)))?
         return fs::write(linux_restart_mark(svc), run + "\n")
     }
-    // The dependents to have back, with those an earlier failed restart
-    // stopped. No service name contains a slash.
-    let deps = if restart_pending(svc)? { restart_mark(svc, "dependents")?.unwrap_or("").split("/").filter(|d| d != "") } else { [] }
+    // The dependents to have back, with those an earlier restart left
+    // stopped.
+    let deps = marked_dependents(svc)?
     for d in service::dependents(svc)? {
         if !deps.contains(d) && service::status(d)? == "running" { deps.push(d) }
     }
@@ -335,16 +364,19 @@ fn restart_wanted(svc: string) -> Result[unit, string] {
     registry::write(win_restart_mark(svc), "run", Value::String(run), "sz")
 }
 
-// Call it after `svc` restarted: starts the dependents that an earlier,
-// failed restart left stopped, and removes the mark.
+// Call it after `svc` restarted: starts the dependents that the restart, or
+// an earlier one, left stopped, and removes the mark once they run.
 fn restart_done(svc: string) -> Result[unit, string] {
     if restart_mark(svc, "run")?.is_none() { return Ok(()) }
     if sys::family() != "windows" { return fs::delete(linux_restart_mark(svc)) }
-    for d in restart_mark(svc, "dependents")?.unwrap_or("").split("/") {
-        if d == "" { continue }
+    for d in marked_dependents(svc)? {
         // One that was uninstalled since has no status.
         if let Ok(state) = service::status(d) {
-            if state != "running" { service::start_with(d, Value::Map(#{ "timeout": Value::Int(300) }))? }
+            if state == "running" { continue }
+            if let Err(e) = service::start_with(d, Value::Map(#{ "timeout": Value::Int(300) })) {
+                return Err(d + " ran before " + svc + " restarted, and does not start again: " + e +
+                    " (to leave it stopped, delete the registry key " + win_restart_mark(svc) + ")")
+            }
         }
     }
     registry::delete_key(win_restart_mark(svc))
