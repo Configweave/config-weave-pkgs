@@ -573,7 +573,14 @@ SETUP
     description = "Scoop apps, buckets and the bucket refresh converge"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $f=Join-Path $env:TEMP 'install-scoop.ps1'; if (-not (Test-Path (Join-Path $env:USERPROFILE 'scoop\\shims\\scoop.cmd'))) { irm get.scoop.sh -OutFile $f; iex ($f + ' -RunAsAdmin') } & %USERPROFILE%\\scoop\\shims\\scoop.cmd install git & set PATH=%USERPROFILE%\\scoop\\apps\\git\\current\\cmd;%PATH% & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwgone https://github.com/ScoopInstaller/Java & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwurl https://github.com/ScoopInstaller/PHP & git -C %USERPROFILE%\\scoop\\buckets\\cwurl remote set-url origin https://example.invalid/cw.git & %USERPROFILE%\\scoop\\shims\\scoop.cmd install which & exit 0"
+    setup = <<'CMD'
+powershell -NoProfile -ExecutionPolicy Bypass -Command $f=Join-Path $env:TEMP 'install-scoop.ps1'; irm get.scoop.sh -OutFile $f; iex ($f + ' -RunAsAdmin -Verbose') >C:\cw-inst.txt 2>&1
+powershell -NoProfile -Command "$t = @(Get-Content C:\cw-inst.txt); foreach ($l in $t) { if ($l.Length -gt 300) { $l.Substring(0,300) } else { $l } }" >C:\cw-all.txt 2>&1
+dir %USERPROFILE%\scoop\buckets %USERPROFILE%\scoop\buckets\main %USERPROFILE%\scoop\apps\scoop\current >>C:\cw-all.txt 2>&1
+call %USERPROFILE%\scoop\shims\scoop.cmd install git >>C:\cw-all.txt 2>&1
+type C:\cw-all.txt 1>&2
+exit /b 7
+CMD
     verify = "tests/scoop_verify.ws"
 
     gather "scoop" {

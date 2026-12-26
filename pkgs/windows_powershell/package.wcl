@@ -3400,7 +3400,11 @@ package "windows_powershell" {
     template = "x86_64/windows-server-2025"
     group = "win2025ps7latest"
     memory = "4GiB"
-    setup = "powershell -NoProfile -NonInteractive -Command $ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\\Windows\\System32\\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\\cw-vcr.exe; $null = Start-Process C:\\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; if (-not (Test-Path 'C:\\Program Files\\PowerShell\\7\\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\\cw-pwsh.msi', '/quiet', '/norestart' -Wait }"
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\Windows\System32\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\cw-vcr.exe; $null = Start-Process C:\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; $w = (Get-ChildItem 'C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe\winget.exe' | Select-Object -Last 1).FullName; $w; & $w --version; & $w show --id Microsoft.PowerShell --exact --source winget --versions --accept-source-agreements --disable-interactivity | Select-Object -First 9; foreach ($v in '7.7.1.0', '7.6.11.0') { & $w show --id Microsoft.PowerShell --exact --source winget --version $v --installer-type wix --scope machine --accept-source-agreements --disable-interactivity | Select-Object -Last 14; 'exit ' + $LASTEXITCODE }" >C:\cw-all.txt 2>&1
+type C:\cw-all.txt 1>&2
+exit /b 7
+CMD
     verify = "tests/pwsh7_latest_verify.ws"
 
     step "lookup_unreachable" {
