@@ -100,7 +100,7 @@ fn wanted(params: Value) -> Result[Want, string] {
     if mode != "additive" && mode != "exact" { return Err("invalid 'groups_mode' value '" + mode + "' (expected :additive or :exact)") }
     if mode == "exact" && groups.is_none() { return Err("'groups_mode' = :exact needs 'groups'; an empty list removes the user from every supplementary group") }
     let expires = common::param_str(params, "expires", "")
-    if expires != "" { expire_days(expires)? }
+    if expires != "" { let _day = expire_days(expires)? }
     let locked = if let Some(v) = params.get("locked") { v.as_bool() } else { None }
     Ok(Want {
         name: name,

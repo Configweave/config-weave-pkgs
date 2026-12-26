@@ -384,7 +384,7 @@ same name is not treated as local. Names are letters, digits, `_`, `.` and
 `commands` is one non-empty line.
 
 `user` and `group` run the tools of shadow-utils. Alpine has no `useradd`,
-`usermod` or `userdel`: a step that has to change something there fails with
+`usermod` or `groupadd`: a step that has to change something there fails with
 exit 127 until the apk package `shadow` is installed, for example by a
 `linux_apk.package` step that the `user` step `requires`.
 
