@@ -124,7 +124,7 @@ Windows packages (`windows_installers`, `windows_packages`, `windows_features`,
 `windows_registry`, `windows_updates`, `windows_domain`, `windows_sysprep`,
 `windows_account`,
 `windows_service`, `windows_network`, `windows_share`, `windows_files`,
-`windows_storage`, `windows_environment`,
+`windows_storage`, `windows_environment`, `windows_task`,
 `windows_defender`, `windows_iis`, `windows_powershell`) and the
 cross-platform `mssql` package round out the library.
 `visual_studio` installs Visual Studio itself and `vsix` installs
@@ -243,9 +243,17 @@ Core system settings. 6 resources:
   that exists (Debian, Ubuntu, Arch), and uses `localedef` elsewhere (RHEL,
   Fedora: needs `glibc-locale-source` or a `glibc-langpack-*`). With
   neither, it errors. `:absent` comments the line out.
-- `cron_job` — one `/etc/cron.d/<name>` file per job. Names are
-  `[A-Za-z0-9_-]+` (cron ignores any other file name), and a literal `%` in
-  `command` must be written `\%`.
+- `cron_job` needs `cron` or `crond` when applying `:present`. Without either,
+  check reports `not_configured` for a valid job so an earlier step can
+  install cron. Apply fails if cron is still missing. Removal with `:absent`
+  still deletes a stale `/etc/cron.d/<name>` file. Start the daemon
+  separately. Names must match `[A-Za-z0-9_-]+`. Standalone cron uses one
+  `/etc/cron.d/<name>` file per job. Escape a literal `%` as `\%` there.
+  With only BusyBox cron (as on Alpine), the resource uses `crontab` to
+  manage the line after `# config-weave: <name>` in the selected user's
+  table. BusyBox passes the command unchanged to the shell. Use the same
+  `user` (default `root`) for removal, including when moving a job to
+  another user.
 - `fstab_mount` — exactly one fstab entry per mount point, written through a
   temp file. With `mount = true` it also keeps the mount live: it creates the
   mount point, mounts it, remounts when the options change, and unmounts
@@ -487,6 +495,11 @@ Hosts entries and firewall rules. 7 resources:
   firewall only, which a reload resets.
 - `ufw_rule` — a ufw rule for a port spec (`22/tcp`, `6000:6007/tcp`) or an
   application profile (`OpenSSH`, `WWW Full`), optionally from a source.
+  IPv4 prefixes `/1` through `/32` in `from` match the network when adding
+  or removing a rule. For example, `192.0.2.193/25` matches `192.0.2.128/25`
+  and `192.0.2.5/32` matches `192.0.2.5`. IPv4 `/0` is unsupported.
+  Use `any` for all sources. IPv6 sources are matched as written, so
+  specify a single IPv6 host without `/128`.
   `action` is `:allow`, `:deny`, `:reject` or `:limit`. Presence is read
   from `ufw show added`, so it works while ufw is inactive; enabling ufw is
   not managed.
@@ -756,7 +769,11 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   extract into a root named for the full version by default
   (`/opt/microsoft/powershell/7.5.4`), mark it as theirs, and refuse to
   overwrite or delete a root the MSI or a distro package owns — which is what
-  makes them the only side-by-side-capable ones. `:repo` pins the package to
+  makes them the only side-by-side-capable ones. With `:tarball`, a nonempty
+  `symlink` points to `pwsh` in the install root. When the version matches,
+  the resource repairs a missing or misdirected link without downloading the
+  archive and refuses to replace a regular file during repair.
+  `:repo` pins the package to
   `version`. `:msi` with `ensure = :absent` removes only the requested
   channel, by product code from the Uninstall key. The MSI method carries the
   documented properties (`add_path`, `enable_remoting`, `register_manifest`,
@@ -991,10 +1008,12 @@ Environment variables, for the machine or for one user:
   (`kind = :auto`) a value with a `%NAME%` reference is stored as
   `REG_EXPAND_SZ` and any other as `REG_SZ`. PATH is refused, because one
   step would replace the entries of everything else.
-- `path_entry`: one directory in PATH, or `ensure = :absent`. A new entry
-  goes to the end, and one that is already there stays in its place. The
-  other entries keep their text and their order. Entries are equal in any
-  case, with `/` or `\`, with or without quotes and trailing backslashes.
+- `path_entry`: one directory in PATH, or `ensure = :absent`. Both modes
+  reject a path made up of slashes or backslashes alone. A new entry goes
+  at the end. If PATH ends in `;`, the new entry goes directly after it,
+  filling the final empty entry. Other entries keep their text and order.
+  Matching ignores case, leading and trailing spaces, quotes and trailing
+  backslashes, and treats `/` and `\` alike.
   `%NAME%` references are compared as written, not expanded.
 
 `scope = :machine` is the default. `scope = :user` is the account
@@ -1202,6 +1221,56 @@ binary or account.
 its arguments in one unquoted string. Split it:
 `path = "C:\\svc\\app.exe"` and `arguments = "-k foo"`. A `path` that does
 not exist and contains ` -` or ` /` is rejected with that hint.
+
+### `windows_task`
+
+Scheduled tasks and the folders that hold them:
+
+- `task`: a task with its `triggers`, `actions`, account, conditions and
+  settings, or `ensure = :absent`, which stops the running instances first.
+- `folder`: a folder with its parents, or `ensure = :absent`. A folder that
+  still holds tasks or folders is not removed. `task` creates the folder it
+  needs.
+
+`triggers` and `actions` are lists of maps, and each replaces the whole list
+of the task:
+
+```
+step "backup" {
+  resource = "windows_task.task"
+  properties {
+    name = "Backup"
+    folder = "\\Contoso"
+    user = "CONTOSO\\svc-backup"
+    password = secret("...")
+    password_revision = "1"
+    actions = [{ path: "C:\\Program Files\\Backup\\backup.exe", arguments: "--full" }]
+    triggers = [
+      { type: "daily", at: "02:00", random_delay: "15min" },
+      { type: "event", log: "System", query: "*[System[(EventID=1074)]]" }
+    ]
+    time_limit = 2h
+  }
+}
+```
+
+- The trigger types are `once`, `daily`, `weekly`, `monthly`, `startup`,
+  `logon` and `event`. The docs of the param list the keys of each. A
+  duration inside a map is a string (`"15min"`), because WCL has no units
+  there.
+- A param that is left out keeps what the task has. So a step with only
+  `enabled = false` disables a task of Windows or of an installer.
+- `user` is compared by SID. A new task runs as SYSTEM when it is empty.
+  `logon_type` is `:password`, `:s4u` or `:interactive` for an ordinary
+  account. The first two grant the account `SeBatchLogonRight`, which it needs
+  to start the task.
+- The password reaches PowerShell through the environment, never a command
+  line or a log. Windows cannot report it back, so bump `password_revision`
+  whenever it changes. Windows also needs the password for every other change
+  of the task except `enabled`, so keep it in the step. That holds for `:s4u`
+  too, although Windows does not store the password then.
+- The arguments of an action are readable to administrators and stored as
+  text. Put no password in them.
 
 ### `windows_features`
 

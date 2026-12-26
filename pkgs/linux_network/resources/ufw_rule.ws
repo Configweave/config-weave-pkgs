@@ -58,7 +58,16 @@ fn rule_tokens(params: Value) -> Result[List[List[string]], string] {
     let argv = [action]
     if from != "" {
         shown.push("from")
-        shown.push(from)
+        // ufw show added masks IPv4 host bits but retains IPv6 host bits.
+        // Use ufw's Python runtime and keep the original argument for ufw.
+        if from.contains("/") && !from.contains(":") {
+            let script = "import ipaddress, sys; print(ipaddress.IPv4Network(sys.argv[1], strict=False))"
+            let network = common::run("normalize ufw source " + from, "python3 -I -c " + common::q(script) + " " + common::q(from))?
+            // ufw lists a single IPv4 host without its /32 prefix.
+            shown.push(network.stdout.trim().replace("/32", ""))
+        } else {
+            shown.push(from)
+        }
         shown.push("to")
         shown.push("any")
         argv.push("from")

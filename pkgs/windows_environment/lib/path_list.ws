@@ -1,6 +1,6 @@
 // The entries of a PATH value. Entries are only ever split at their
 // separators and joined again, so the text of the entries that a step does
-// not name, empty ones included, comes back unchanged.
+// not name comes back unchanged, except that appending fills a final empty entry.
 
 // Splits at each ';' outside double quotes. With an unpaired quote there is
 // no telling what it encloses, so each ';' separates.
@@ -22,8 +22,8 @@ fn split(raw: string) -> List[string] {
 }
 
 // The form in which two spellings of one directory are equal: any case,
-// either slash, with or without quotes and trailing backslashes. A %NAME%
-// reference is compared as it is written.
+// either slash, ignoring quotes, surrounding spaces and trailing backslashes.
+// A %NAME% reference is compared as it is written.
 fn canonical(entry: string) -> string {
     let e = entry.replace("\"", "").trim().replace("/", "\\").to_lower()
     while e.ends_with("\\") && !e.ends_with(":\\") { e = e.slice(0, e.len() - 1) }
