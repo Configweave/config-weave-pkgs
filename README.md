@@ -756,7 +756,11 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   extract into a root named for the full version by default
   (`/opt/microsoft/powershell/7.5.4`), mark it as theirs, and refuse to
   overwrite or delete a root the MSI or a distro package owns — which is what
-  makes them the only side-by-side-capable ones. `:repo` pins the package to
+  makes them the only side-by-side-capable ones. With `:tarball`, a nonempty
+  `symlink` points to `pwsh` in the install root. When the version matches,
+  the resource repairs a missing or misdirected link without downloading the
+  archive and refuses to replace a regular file during repair.
+  `:repo` pins the package to
   `version`. `:msi` with `ensure = :absent` removes only the requested
   channel, by product code from the Uninstall key. The MSI method carries the
   documented properties (`add_path`, `enable_remoting`, `register_manifest`,
