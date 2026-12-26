@@ -1,0 +1,300 @@
+package "windows_environment" {
+  description = "Manage Windows environment variables and the entries of PATH, for the machine or for one user"
+
+  // Both resources write the registry (host `registry` module), where
+  // Windows keeps the variables, and then send WM_SETTINGCHANGE, so that
+  // Explorer and other programs that listen for it start new programs with
+  // the new variables. Limits of Windows that no package can lift:
+  //
+  // - The message stays inside one session. Run as a SYSTEM service,
+  //   config-weave reaches session 0 and not the desktop of a signed-in
+  //   user, who sees the change after signing out and in again.
+  // - A running process keeps its variables unless it handles the message.
+  //   That includes open consoles and config-weave itself: name a program
+  //   by its full path in a later step of the same run.
+  // - The service control manager reads the machine variables when Windows
+  //   starts, so a service can need a reboot to see a change.
+
+  resource "variable" {
+    description = "Ensure an environment variable exists with the given value, or is absent. The stored text is compared, case-sensitively and without expanding references. The value never appears in the log. PATH is refused: use path_entry"
+    script = "resources/variable.ws"
+    concurrency = "parallel"
+    param "name" { description = "Variable name, which Windows matches in any case; no '=' or line break, and not PATH" type = "string" required = true }
+    param "value" { description = "Variable value; required when present. At most 32767 characters" type = "string" default = "" }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Create the variable, or correct its value and kind" }
+      symbol "absent"  { description = "Delete the variable, whatever its registry kind" }
+    }
+    param "scope" {
+      description = "Whose variable it is"
+      type = "symbol"
+      default = :machine
+
+      symbol "machine" { description = "Every user and service (HKLM); needs an elevated run" }
+      symbol "user"    { description = "One user, named by `user`" }
+    }
+    param "user" { description = "With scope = :user, the account as a name (DOMAIN\\user) or a SID string. Its registry hive must be loaded, which it is while the user is signed in or a service runs as them; otherwise the step fails. Empty = the account config-weave runs as (for a SYSTEM service that is SYSTEM itself)" type = "string" default = "" }
+    param "kind" {
+      description = "Registry kind of the stored value"
+      type = "symbol"
+      default = :auto
+
+      symbol "auto"      { description = "REG_EXPAND_SZ when the value holds a %NAME% reference, otherwise REG_SZ; an existing REG_EXPAND_SZ without a reference is accepted" }
+      symbol "sz"        { description = "REG_SZ: Windows leaves a %NAME% in the value as it is" }
+      symbol "expand_sz" { description = "REG_EXPAND_SZ: Windows expands a %NAME% reference" }
+    }
+  }
+
+  resource "path_entry" {
+    description = "Ensure one directory is an entry of PATH, or is not. A new entry goes to the end, and an entry that is already there stays in its place. The other entries keep their text and their order. Entries are equal in any case, with / or \\, with or without quotes and trailing backslashes; %NAME% references are compared as written, not expanded"
+    script = "resources/path_entry.ws"
+    // Every step reads and rewrites the same value.
+    concurrency = "exclusive"
+    param "path" { description = "The directory: one entry, without ';' or double quotes. When present it must be absolute or start with a %NAME% reference. It need not exist. An entry with a reference turns a REG_SZ PATH into REG_EXPAND_SZ, since Windows would not expand it otherwise; any other entry leaves the kind of PATH alone" type = "string" required = true }
+    param "ensure" {
+      description = "Desired state: :present or :absent"
+      type = "symbol"
+      default = :present
+
+      symbol "present" { description = "Add the entry when PATH does not have it. Fails when PATH would pass 32767 characters" }
+      symbol "absent"  { description = "Remove every entry equal to `path`; the directory itself stays" }
+    }
+    param "scope" {
+      description = "Whose PATH it is"
+      type = "symbol"
+      default = :machine
+
+      symbol "machine" { description = "Every user and service (HKLM); needs an elevated run" }
+      symbol "user"    { description = "One user's own PATH, named by `user`. Windows appends it to the machine PATH" }
+    }
+    param "user" { description = "With scope = :user, the account as a name (DOMAIN\\user) or a SID string. Its registry hive must be loaded, which it is while the user is signed in or a service runs as them; otherwise the step fails. Empty = the account config-weave runs as (for a SYSTEM service that is SYSTEM itself)" type = "string" default = "" }
+  }
+
+  // Both tests run tests/setup/setup.ps1, which says what it seeds. It is
+  // carried on the setup line gzip+base64'd, because cmd /C would mangle it.
+  // After editing it, regenerate the part after "CW_LOG=...&" with
+  //   python3 pkgs/vsix/tests/setup/mksetup.py pkgs/windows_environment/tests/setup/setup.ps1
+  //
+  // Nobody is signed in on the test VM, so NETWORK SERVICE and LOCAL SERVICE
+  // (S-1-5-19), whose hives are always loaded, stand in for users.
+  test "variable_converges" {
+    description = "Machine and user variables converge, are removed, and running programs are told"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "set CW_LOG=variable.log& powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('H4sIAAAAAAAC/51Wf2/aSBD9359ilFIZ1NhJeqpOB6oUCjThGgjC9KJTqBpjD7BXe9e3u4agU7/7zayBkCa9VocE+MfszOx7b2b2BUSIqYGZskuwaKyBWKZgbKz5EjJhLErUYJexBY2J0mR9M/gc9SaT/vCic9keXvRC7wV0bj5fXV+AjHM0ZI37pb6BTC2OQUmEudKAcVKFCr1aT2ul24kVSo40zlGjTBDegh9ZVfheLRWa7zrNabIOUK5873alRPqpPsR10LeYg/udbAqErqD0rNIbCN4rTW54dcOrUXDy8bsSMhjFtEvntEbOmlXKnlfLKSUhOfDtQCRaGTW34Y2Qv7wOx7igfejNp2bzSiVxNqhMw+sCZVTOPuCm7kd/RpPeYNopNeVvO0parbII7XR7OY3QGNoiDGIZL1BPe3IltJI5WfvHULO6REpUol0r/eUHWXw0qE3Y0Rhb3CcQnAVvgtenjxy7rVPG/9vf2W/f+COWV7EW8SzDJqRazC0I6bhOYxs74WzvvwiZHrsHuwWkCQUpZmhxj3dIGP0RZyXWfaIimrSvegSHr7KU/yKrhVzwNp41/9AfdtnsZbQhneVjpexLUslPrOz1J5e9MRsWWSwkX/TuC0r2B+surocuv9kGfyLK8OPgnYvyK9l2b6hu/AeOf84x4V2QYj8T+nrTdMDulDpqTy7hC2JhYM2VSbSmam2gKC3baQxhQuYlketsDflaErBU0n+XymIKfstnhgDzwm7AhagY4zpN97VkCswyMqe0YR1vDBXtLDb4tKL8bWoBpxzae+t7Yg71QCoL9QmV+9aWVzca8I8H9LntX4fvRYakwxstLLazbIL3tu6sqDJ2yF7s4WInDBJ/u2qobEXdgVCH3IH8RsP7+hwz2/UHgccYp4/iNsKJFnlPpnXCqAGvCCpqQJ31BSFTXX0g4KetVtI8SdYLenrynIaeUr3L3fkAdtI6cq2tZTAXRy1yftJZd8vihFzT47QsHiJznT6WnavusOtq6nGE2jzOaB8soLaEOElUKW3VwiWuSBJGLCRytR6DUSCo1S/FCkEYYLoyFaeYHtBH8Aeu+3ESEDDCkKylcouCgyYOEWEqbbbhzidkecD0Q9/+vqehGsXGEGops0c73E2fJ2qrHzRwZigszBlh8l097Twdw/mR107TwI2MYLybOWnbEAezTFCjqhpKuC2pkIZJbsAt6OJcSOE2eu57pSEittatR3dh//qbB2MiQOQY9qVFrYoI9UokaL6xehSy5RUlJZRAkhEo0Flf7dBowjC2BFhlvgWYGniqZEYV6wTCM7flXmy9PKyvby24UIkeqAYk37WgmgOXJOQM6xLX2wejWMe5qTcaLfhaOdXURBLuI4r0pEWKwATDjUxHWiV1GuYwoKlH4w7ynQb4w6LKw4GhkG/h9P6s3QAmLGwXNFD3degODINYmyUpfGT1RFWy/ygFrb5y6XBlHk31VB41Wnv3XL/hYRL59uVXEpR/7t3V1hVob4GleD37i3ZxiK3P5wX/u0KqXh/DEcO9ubvTd3cU37t9jkDeEyEfs164z5Sy3vCOzhveGHNCbXt+qc4q/1lEwEG9iM9kAW+McIVCrWluL6k5Q1BFjewmQ7gUaYoSgrZelNwNeWPgc2VpNSe/3EKC3j0mpTt0KUpww8/ebQpSmXv7vjLb14zHp7Z6TRBmpy2g/yCzcPb6FAIeF08aPOXaYLNXr1hcVdZRRs0OgoHIyCkdIiUdIt+cnhIrz84IdsGL7VITVf7haZJGU+qalDui+uThX9SeH8/DCgAA'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    verify = "tests/variable_verify.ws"
+
+    step "machine" {
+      description = "Create a machine variable, with quotes and non-ASCII text"
+      resource = "variable"
+      properties { name = "CW_NEW" value = "it's \"quoted\" é & 100%" }
+    }
+
+    step "reference" {
+      description = "A value with a reference is stored as REG_EXPAND_SZ"
+      resource = "variable"
+      properties { name = "CW_REFERENCE" value = "%SystemRoot%\\cw" }
+    }
+
+    step "literal_percent" {
+      description = "kind = :sz keeps a reference as text"
+      resource = "variable"
+      properties { name = "CW_LITERAL" value = "%SystemRoot%\\cw" kind = :sz }
+    }
+
+    step "expand_kind" {
+      description = "kind = :expand_sz without a reference"
+      resource = "variable"
+      properties { name = "CW_EXPAND" value = "plain" kind = :expand_sz }
+    }
+
+    step "stale" {
+      description = "Correct a seeded value, naming the variable in another case"
+      resource = "variable"
+      properties { name = "cw_stale" value = "new" }
+    }
+
+    step "kind_drift" {
+      description = "Correct a seeded REG_SZ that holds a reference"
+      resource = "variable"
+      properties { name = "CW_KIND" value = "%SystemRoot%\\cw" }
+    }
+
+    step "either_kind" {
+      description = "A seeded REG_EXPAND_SZ without a reference is already configured"
+      resource = "variable"
+      expect = "already_configured"
+      properties { name = "CW_EITHER" value = "plain" }
+    }
+
+    step "gone" {
+      description = "Delete a seeded machine variable"
+      resource = "variable"
+      properties { name = "CW_GONE" ensure = :absent }
+    }
+
+    step "number_gone" {
+      description = "Delete a seeded value that is not a string"
+      resource = "variable"
+      properties { name = "CW_NUMBER" ensure = :absent }
+    }
+
+    step "never_there" {
+      description = "A variable that never existed is already absent"
+      resource = "variable"
+      expect = "already_configured"
+      properties { name = "CW_NEVER" ensure = :absent }
+    }
+
+    step "own_user" {
+      description = "Create a variable for the account config-weave runs as"
+      resource = "variable"
+      properties { name = "CW_USER" value = "own" scope = :user }
+    }
+
+    step "named_user" {
+      description = "Create a variable for a user given by name"
+      resource = "variable"
+      properties { name = "CW_USER" value = "network" scope = :user user = "NT AUTHORITY\\NETWORK SERVICE" }
+    }
+
+    step "sid_user" {
+      description = "Create a variable for a user given by SID"
+      resource = "variable"
+      properties { name = "CW_USER" value = "local" scope = :user user = "S-1-5-19" }
+    }
+
+    step "user_gone" {
+      description = "Delete a seeded user variable"
+      resource = "variable"
+      properties { name = "CW_GONE" ensure = :absent scope = :user user = "S-1-5-20" }
+    }
+
+    step "path_refused" {
+      description = "PATH is refused"
+      resource = "variable"
+      expect = "error"
+      properties { name = "Path" value = "C:\\only" }
+    }
+
+    step "empty_refused" {
+      description = "A present variable needs a value"
+      resource = "variable"
+      expect = "error"
+      properties { name = "CW_EMPTY" }
+    }
+
+    step "user_without_scope" {
+      description = "`user` needs scope = :user"
+      resource = "variable"
+      expect = "error"
+      properties { name = "CW_WRONG" value = "x" user = "S-1-5-20" }
+    }
+
+    step "hive_not_loaded" {
+      description = "A user who is not signed in is an error"
+      resource = "variable"
+      expect = "error"
+      properties { name = "CW_WRONG" value = "x" scope = :user user = "cwnohive" }
+    }
+  }
+
+  test "path_entry_converges" {
+    description = "PATH entries are added and removed while every other entry keeps its text and place"
+    template = "x86_64/windows-server-2025"
+    group = "win2025"
+    setup = "set CW_LOG=path.log& powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('H4sIAAAAAAAC/51Wf2/aSBD9359ilFIZ1NhJeqpOB6oUCjThGgjC9KJTqBpjD7BXe9e3u4agU7/7zayBkCa9VocE+MfszOx7b2b2BUSIqYGZskuwaKyBWKZgbKz5EjJhLErUYJexBY2J0mR9M/gc9SaT/vCic9keXvRC7wV0bj5fXV+AjHM0ZI37pb6BTC2OQUmEudKAcVKFCr1aT2ul24kVSo40zlGjTBDegh9ZVfheLRWa7zrNabIOUK5873alRPqpPsR10LeYg/udbAqErqD0rNIbCN4rTW54dcOrUXDy8bsSMhjFtEvntEbOmlXKnlfLKSUhOfDtQCRaGTW34Y2Qv7wOx7igfejNp2bzSiVxNqhMw+sCZVTOPuCm7kd/RpPeYNopNeVvO0parbII7XR7OY3QGNoiDGIZL1BPe3IltJI5WfvHULO6REpUol0r/eUHWXw0qE3Y0Rhb3CcQnAVvgtenjxy7rVPG/9vf2W/f+COWV7EW8SzDJqRazC0I6bhOYxs74WzvvwiZHrsHuwWkCQUpZmhxj3dIGP0RZyXWfaIimrSvegSHr7KU/yKrhVzwNp41/9AfdtnsZbQhneVjpexLUslPrOz1J5e9MRsWWSwkX/TuC0r2B+surocuv9kGfyLK8OPgnYvyK9l2b6hu/AeOf84x4V2QYj8T+nrTdMDulDpqTy7hC2JhYM2VSbSmam2gKC3baQxhQuYlketsDflaErBU0n+XymIKfstnhgDzwm7AhagY4zpN97VkCswyMqe0YR1vDBXtLDb4tKL8bWoBpxzae+t7Yg71QCoL9QmV+9aWVzca8I8H9LntX4fvRYakwxstLLazbIL3tu6sqDJ2yF7s4WInDBJ/u2qobEXdgVCH3IH8RsP7+hwz2/UHgccYp4/iNsKJFnlPpnXCqAGvCCpqQJ31BSFTXX0g4KetVtI8SdYLenrynIaeUr3L3fkAdtI6cq2tZTAXRy1yftJZd8vihFzT47QsHiJznT6WnavusOtq6nGE2jzOaB8soLaEOElUKW3VwiWuSBJGLCRytR6DUSCo1S/FCkEYYLoyFaeYHtBH8Aeu+3ESEDDCkKylcouCgyYOEWEqbbbhzidkecD0Q9/+vqehGsXGEGops0c73E2fJ2qrHzRwZigszBlh8l097Twdw/mR107TwI2MYLybOWnbEAezTFCjqhpKuC2pkIZJbsAt6OJcSOE2eu57pSEittatR3dh//qbB2MiQOQY9qVFrYoI9UokaL6xehSy5RUlJZRAkhEo0Flf7dBowjC2BFhlvgWYGniqZEYV6wTCM7flXmy9PKyvby24UIkeqAYk37WgmgOXJOQM6xLX2wejWMe5qTcaLfhaOdXURBLuI4r0pEWKwATDjUxHWiV1GuYwoKlH4w7ynQb4w6LKw4GhkG/h9P6s3QAmLGwXNFD3degODINYmyUpfGT1RFWy/ygFrb5y6XBlHk31VB41Wnv3XL/hYRL59uVXEpR/7t3V1hVob4GleD37i3ZxiK3P5wX/u0KqXh/DEcO9ubvTd3cU37t9jkDeEyEfs164z5Sy3vCOzhveGHNCbXt+qc4q/1lEwEG9iM9kAW+McIVCrWluL6k5Q1BFjewmQ7gUaYoSgrZelNwNeWPgc2VpNSe/3EKC3j0mpTt0KUpww8/ebQpSmXv7vjLb14zHp7Z6TRBmpy2g/yCzcPb6FAIeF08aPOXaYLNXr1hcVdZRRs0OgoHIyCkdIiUdIt+cnhIrz84IdsGL7VITVf7haZJGU+qalDui+uThX9SeH8/DCgAA'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    verify = "tests/path_entry_verify.ws"
+
+    step "machine_gone" {
+      description = "Remove a seeded machine entry that is there twice, spelled two ways"
+      resource = "path_entry"
+      properties { path = "C:\\cwgone" ensure = :absent }
+    }
+
+    step "machine" {
+      description = "Add a machine entry"
+      resource = "path_entry"
+      requires = ["machine_gone"]
+      properties { path = "C:\\Program Files\\Cw Tool\\bin" }
+    }
+
+    step "machine_second" {
+      description = "Add a second machine entry after the first"
+      resource = "path_entry"
+      requires = ["machine"]
+      properties { path = "%ProgramData%\\cw\\" }
+    }
+
+    step "machine_there" {
+      description = "A seeded entry spelled another way is already configured"
+      resource = "path_entry"
+      expect = "already_configured"
+      properties { path = "c:/CWKEEP" }
+    }
+
+    step "machine_never_there" {
+      description = "An entry that never existed is already absent"
+      resource = "path_entry"
+      expect = "already_configured"
+      properties { path = "C:\\CwNever" ensure = :absent }
+    }
+
+    step "user_gone" {
+      description = "Remove a seeded user entry"
+      resource = "path_entry"
+      properties { path = "c:\\cwgoneuser\\" ensure = :absent scope = :user user = "NT AUTHORITY\\NETWORK SERVICE" }
+    }
+
+    step "user_reference" {
+      description = "Add an entry with a reference to a REG_SZ user PATH"
+      resource = "path_entry"
+      requires = ["user_gone"]
+      properties { path = "%USERPROFILE%\\bin" scope = :user user = "NT AUTHORITY\\NETWORK SERVICE" }
+    }
+
+    step "user_there" {
+      description = "A seeded entry that is there twice is left as it is"
+      resource = "path_entry"
+      expect = "already_configured"
+      properties { path = "C:\\cwdup" scope = :user user = "S-1-5-20" }
+    }
+
+    step "user_first" {
+      description = "Create the PATH of a user who has none"
+      resource = "path_entry"
+      properties { path = "C:\\CwOnly" scope = :user user = "S-1-5-19" }
+    }
+
+    step "own_user" {
+      description = "Add an entry for the account config-weave runs as"
+      resource = "path_entry"
+      properties { path = "C:\\CwOwn" scope = :user }
+    }
+
+    step "relative_refused" {
+      description = "A relative entry is refused"
+      resource = "path_entry"
+      expect = "error"
+      properties { path = "tools\\bin" }
+    }
+
+    step "two_entries_refused" {
+      description = "Two entries in one step are refused"
+      resource = "path_entry"
+      expect = "error"
+      properties { path = "C:\\CwA;C:\\CwB" }
+    }
+
+    step "hive_not_loaded" {
+      description = "A user who is not signed in is an error"
+      resource = "path_entry"
+      expect = "error"
+      properties { path = "C:\\CwA" scope = :user user = "cwnohive" }
+    }
+  }
+}

@@ -123,7 +123,7 @@ Windows packages (`windows_installers`, `windows_packages`, `windows_features`,
 `windows_registry`, `windows_updates`, `windows_domain`, `windows_sysprep`,
 `windows_account`,
 `windows_service`, `windows_network`, `windows_share`, `windows_files`,
-`windows_storage`,
+`windows_storage`, `windows_environment`,
 `windows_defender`, `windows_iis`, `windows_powershell`) and the
 cross-platform `mssql` package round out the library.
 `visual_studio` installs Visual Studio itself and `vsix` installs
@@ -916,6 +916,32 @@ SYSTEM service is SYSTEM's own hive. To reach a particular user, write to
 Values and keys go through the host `registry` module. Only a key's owner
 and permissions go through .NET's `RegistryKey` in Windows PowerShell,
 because the host has no ACL API.
+
+### `windows_environment`
+
+Environment variables, for the machine or for one user:
+
+- `variable`: a variable with its `value`, or `ensure = :absent`. By default
+  (`kind = :auto`) a value with a `%NAME%` reference is stored as
+  `REG_EXPAND_SZ` and any other as `REG_SZ`. PATH is refused, because one
+  step would replace the entries of everything else.
+- `path_entry`: one directory in PATH, or `ensure = :absent`. A new entry
+  goes to the end, and one that is already there stays in its place. The
+  other entries keep their text and their order. Entries are equal in any
+  case, with `/` or `\`, with or without quotes and trailing backslashes.
+  `%NAME%` references are compared as written, not expanded.
+
+`scope = :machine` is the default. `scope = :user` is the account
+config-weave runs as, or the one in `user` (a name or a SID). That account's
+registry hive must be loaded, so the user must be signed in or run a service.
+Otherwise the step fails.
+
+After a change, both resources send `WM_SETTINGCHANGE`, so Explorer and other
+programs that listen for it start new programs with the new variables. The
+message stays inside the session config-weave runs in. When config-weave runs
+as a SYSTEM service, signed-in users see the change after they sign in again.
+Services can need a reboot. config-weave keeps its own environment too, so
+name a new program by its full path in a later step of the same run.
 
 ### `windows_files`
 
