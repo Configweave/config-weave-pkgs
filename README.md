@@ -101,7 +101,8 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
   other unit type, with masking, and `unit_file` for the file alone).
 - `linux_accounts`: users, groups and per-user sudo rules.
 - `linux_ssh`: authorized keys, known hosts and ssh/sshd config drop-ins.
-- `linux_certs`: trusted CA certificates in the system trust store.
+- `linux_certs`: trusted CA certificates in the system trust store, and
+  private keys, certificate requests and certificates.
 - `git`: global and system git config — typed resources per section
   (`user`, `core`, `commit`, `push`, `pull`, `fetch`, `merge`, `diff`,
   `rebase`, `init`, `status`, `log`, `color`), plus `alias`,
@@ -459,7 +460,7 @@ letters and digits only, and line breaks in any value are rejected.
 ### `linux_certs`
 
 The system trust store of Debian, Ubuntu, RHEL, Fedora, SUSE, Arch and
-Alpine. 1 resource:
+Alpine, and keys and certificates made on the host. 4 resources:
 
 - `ca_certificate` — one CA certificate, given as PEM in `content`, that the
   system trusts, with `ensure`. It writes `<name>.crt` to the distribution's
@@ -468,11 +469,33 @@ Alpine. 1 resource:
   certificate in the generated bundle. A new `content` under the same `name`
   replaces the old certificate, which is then no longer trusted. `:absent`
   removes `<name>.crt`; a copy that the distribution ships stays trusted.
+  When the file is gone already but the directory changed after the bundle was
+  generated, `:absent` updates the store too, because the certificate can still
+  be trusted. With `content` it does so only when the bundle has that
+  certificate.
   `content` holds exactly one certificate, and a damaged one is an error.
   When the tool fails or leaves the certificate out, the old file is put back
   and the step fails.
+- `private_key` — an unencrypted RSA, ECDSA or Ed25519 key, mode 0600 unless
+  `mode` says otherwise, with `ensure`. A new key has its owner, group and mode
+  before it gets its name. A key of another type or size is an error, unless
+  `allow_replace = true` lets a new key take its place.
+- `csr` — a certificate request for a key, with subject, `dns_names`,
+  `ip_addresses`, usages and `ca`, with `ensure`. A changed key or parameter
+  makes a new request.
+- `certificate` — a certificate for a request, self-signed (`private_key`) or
+  signed by a CA whose key is on the host (`ca_certificate` and
+  `ca_private_key`), with `ensure`. It is replaced when it expires within
+  `renew_before` (30 days by default), when the request or the issuer changes,
+  or when its signature does not verify.
 
-The `ca-certificates` package must be installed, for example by a package
+The last three run `openssl` (1.1.1 or later), which must be installed. They
+take no passphrase, so every key they read must be unencrypted. A CA signs
+every name that a request asks for: keep the request file writable by trusted
+users only. A request for a CA certificate can only be self-signed. A service
+must be reloaded to use a new certificate.
+
+For `ca_certificate`, the `ca-certificates` package must be installed, for example by a package
 step that the `ca_certificate` step `requires`. Debian and Alpine do not
 check that the certificate is a CA certificate; the other distributions
 leave out one that is not, which is an error. A program that is already
