@@ -11,6 +11,7 @@ use hash
 use time
 use env
 use log
+use workdir
 
 fn param_str(params: Value, key: string, fallback: string) -> string {
     if let Some(v) = params.get(key) { if let Some(s) = v.as_string() { return s } }
@@ -348,6 +349,7 @@ fn run_bootstrapper_once(exe: string, args: string, what: string, env: Map[strin
     let vars = env.clone()
     vars.insert("CW_EXE", Value::String(exe))
     vars.insert("CW_ARGS", Value::String(args))
+    vars.insert("CW_WORK", Value::String(cache_dir()?))
     let script = wait_for_installers_ps(1800) +
         "$argLine = $env:CW_ARGS\n" +
         "$respDir = $null\n" +
@@ -355,7 +357,7 @@ fn run_bootstrapper_once(exe: string, args: string, what: string, env: Map[strin
         // and Administrators can read, never on the command line, and is
         // deleted once the bootstrapper exits.
         "if ($env:CW_PRODUCT_KEY) {{\n" +
-        "  $respDir = Join-Path $env:ProgramData ('config-weave\\visual_studio\\response-' + [guid]::NewGuid().ToString('N'))\n" +
+        "  $respDir = Join-Path $env:CW_WORK ('response-' + [guid]::NewGuid().ToString('N'))\n" +
         "  $null = New-Item -ItemType Directory -Force -Path $respDir\n" +
         "  $acl = New-Object Security.AccessControl.DirectorySecurity\n" +
         "  $acl.SetAccessRuleProtection($true, $false)\n" +
@@ -377,12 +379,9 @@ fn is_url(src: string) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
-// Bootstrappers are kept under ProgramData, one directory per source, so a
-// run never depends on a temp directory that is cleaned out.
-fn cache_dir() -> string {
-    let pd = env::get("ProgramData").unwrap_or("C:\\ProgramData")
-    path::join(pd, "config-weave\\visual_studio")
-}
+// Bootstrappers are kept under lib/workdir.ws's directory, one directory per
+// source, so a run never depends on a temp directory that is cleaned out.
+fn cache_dir() -> Result[string, string] { workdir::dir("visual_studio") }
 
 // Checks a bootstrapper before anything runs it: it must carry a valid
 // Authenticode signature, which a truncated or substituted download does
@@ -407,7 +406,7 @@ fn bootstrapper_file(src: string, product: string) -> Result[string, string] {
         verify_signature(src)?
         return Ok(src)
     }
-    let dir = path::join(cache_dir(), hash::sha256(src).slice(0, 16))
+    let dir = path::join(cache_dir()?, hash::sha256(src).slice(0, 16))
     fs::mkdir(dir)?
     let f = path::join(dir, bootstrapper_name(product))
     log::info("downloading " + src)
