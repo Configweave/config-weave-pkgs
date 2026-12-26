@@ -553,9 +553,14 @@ history), `force` and `ensure`.
   everything in it only when `dest` is the top of a git work tree with its
   own `.git` directory. It refuses `/`, top-level directories, symlinks and
   any other directory, also with `force = true`. With `repo` set, it removes
-  only a checkout of that origin. A checkout with local changes or
-  untracked files is removed only with `force = true`. The source
-  repository is never touched.
+  only a checkout of that origin. A checkout with local changes, untracked
+  files, ignored files (such as `.env` or build output), stashes or commits
+  that were never pushed is removed only with `force = true`. The check for
+  pushed commits does not ask the remote: each local branch must be
+  contained in the remote-tracking branches of the checkout, and a detached
+  HEAD in those, in a tag or in the commit that was fetched last. A commit
+  that only a local tag holds is not noticed. The source repository is never
+  touched.
 - All inputs reach git through environment variables, never through shell
   text. `repo` and `ref` may not start with `-`, `ref` allows only the
   characters of a plain ref name, and `repo` may not use the `ext::` or

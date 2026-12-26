@@ -142,7 +142,7 @@ fn cfg_get(params: Value, key: string) -> Result[Option[string], string] {
 fn ensure_parent(params: Value) -> Result[unit, string] {
     let h = param_str(params, "home", "")
     if h == "" || is_system(params) { return Ok(()) }
-    fs::mkdir(if sys::family() == "windows" { h } else { links::resolve(h)? })
+    fs::mkdir(if sys::family() == "windows" { h } else { links::resolve(h)? })?
     Ok(())
 }
 

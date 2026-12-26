@@ -839,9 +839,9 @@ package "git" {
     param "repo" { description = "Repository URL or path, as given to git clone and compared exactly with remote.origin.url (required when present). Must not embed credentials (no password, no user part on http(s)), start with '-' or use the ext:: or fd:: transport. When absent and set, only a checkout of this origin is removed" type = "string" default = "" }
     param "ref" { description = "Branch, tag, refs/heads/<name>, refs/tags/<name>, or a full 40 or 64 hex commit id; empty = the remote's default branch. A branch is checked out as a local branch of that name, a tag or commit as a detached HEAD. A name that is both a branch and a tag is an error" type = "string" default = "" }
     param "depth" { description = "History depth for the initial clone (git clone --depth); 0 = full history. Applies only when cloning, never shrinks or deepens an existing checkout. Use a file:// URL for a shallow clone of a local path" type = "int" default = 0 }
-    param "force" { description = "Discard local changes to tracked files and reset a local branch that holds commits the remote does not have. With ensure = :absent, also remove a checkout with local changes or untracked files. Never permits changing another origin's checkout or a non-checkout path" type = "bool" default = false }
+    param "force" { description = "Discard local changes to tracked files and reset a local branch that holds commits the remote does not have. With ensure = :absent, also remove a checkout with local changes, untracked or ignored files, stashes or commits that were never pushed. Never permits changing another origin's checkout or a non-checkout path" type = "bool" default = false }
     param "ensure" {
-      description = "Desired state: :present or :absent. Absent removes dest and everything in it, but only when dest is the top of a git work tree (with its own .git directory), never /, a top-level directory or a symlink, and not when it has local changes unless force is set"
+      description = "Desired state: :present or :absent. Absent removes dest and everything in it, but only when dest is the top of a git work tree (with its own .git directory), never /, a top-level directory or a symlink, and not when it has local changes, untracked or ignored files, stashes or commits that were never pushed, unless force is set. Pushed means that a remote-tracking branch of the checkout has the commit; a detached HEAD may also be at a tag or at the commit fetched last"
       type = "symbol"
       default = :present
 
@@ -1389,9 +1389,6 @@ package "git" {
     }
   }
 
-  // The other scope. The container runs as root, so /etc/gitconfig is
-  // writable; `home` is irrelevant here, and one step passes it anyway to
-  // prove it is ignored.
   // Each home's .gitconfig is a link: cwgitp's to a file in a directory of
   // root, cwgito's to one of its own, cwgitr's was made by root, and cwgitd's
   // points at a missing file of root. cwgitc's .gitconfig is a chain that
@@ -1459,6 +1456,9 @@ package "git" {
     }
   }
 
+  // The other scope. The container runs as root, so /etc/gitconfig is
+  // writable; `home` is irrelevant here, and one step passes it anyway to
+  // prove it is ignored.
   test "system_scope_converges" {
     description = "System scope writes /etc/gitconfig rather than a home directory"
     image = "debian:12"
@@ -1496,7 +1496,7 @@ package "git" {
   // ---------------------------------------------------------------------
   // git.checkout
   //
-  // One debian:12 instance for all four (group "git-checkout", apart from
+  // One debian:12 instance for all five (group "git-checkout", apart from
   // the git-config group so their setups never meet). Every fixture is a
   // local bare origin built in setup from a seed repository with fixed
   // author, committer and dates, so the commit ids are the same on every
@@ -1824,6 +1824,103 @@ SETUP
       resource = "checkout"
       expect = "error"
       properties { dest = "/srv" force = true ensure = :absent }
+    }
+  }
+
+  // Work that exists only in the checkout. Each refused checkout is clean
+  // for a plain `git status`. The removed ones hold only commits that came
+  // from the remote, also when no remote-tracking branch has them: a tag
+  // and a commit id outside every branch.
+  test "checkout_removal_unpushed" {
+    description = "git.checkout with ensure = :absent keeps unpushed commits, stashes and ignored files unless force is set"
+    image = "debian:12"
+    group = "git-checkout"
+    setup = <<'SETUP'
+set -e
+command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)
+export GIT_AUTHOR_NAME=cw GIT_AUTHOR_EMAIL=cw@example.invalid GIT_COMMITTER_NAME=cw GIT_COMMITTER_EMAIL=cw@example.invalid GIT_AUTHOR_DATE='1767225600 +0000' GIT_COMMITTER_DATE='1767225600 +0000'
+B=/srv/cw-co/unpushed
+rm -rf "$B" && mkdir -p "$B"
+git init -q --bare -b main "$B/origin.git"
+git init -q -b main "$B/seed"
+echo .env > "$B/seed/.gitignore" && echo one > "$B/seed/file.txt"
+git -C "$B/seed" add . && git -C "$B/seed" commit -q -m one
+cm() { git -C "$1" commit -q --allow-empty -m "$2"; }
+git -C "$B/seed" checkout -q --detach && cm "$B/seed" side && git -C "$B/seed" tag side
+cm "$B/seed" pinned && PINNED=$(git -C "$B/seed" rev-parse HEAD)
+git -C "$B/seed" push -q "$B/origin.git" main side HEAD:refs/pull/1/head
+for d in commit branch detached stash ignored forced pushed; do git clone -q "$B/origin.git" "$B/$d"; done
+cm "$B/commit" local
+git -C "$B/branch" checkout -q -b work && cm "$B/branch" local && git -C "$B/branch" checkout -q main
+git -C "$B/detached" checkout -q --detach && cm "$B/detached" local
+echo edit > "$B/stash/file.txt" && git -C "$B/stash" stash -q
+echo secret > "$B/ignored/.env"
+echo edit > "$B/forced/file.txt" && git -C "$B/forced" stash -q && cm "$B/forced" local && echo secret > "$B/forced/.env"
+cm "$B/pushed" shared && git -C "$B/pushed" push -q origin main:shared
+git clone -q --depth 1 --branch side "file://$B/origin.git" "$B/tag" 2>/dev/null
+git clone -q --depth 1 "file://$B/origin.git" "$B/pinned"
+git -C "$B/pinned" fetch -q --depth 1 origin "$PINNED" && git -C "$B/pinned" checkout -q --detach "$PINNED"
+for d in commit branch detached stash ignored pushed tag pinned; do test -z "$(git -C "$B/$d" status --porcelain)"; done
+SETUP
+    verify = "tests/checkout_unpushed_verify.ws"
+
+    step "rm_commit_refused" {
+      description = "A commit on the current branch that was never pushed is kept"
+      resource = "checkout"
+      expect = "error"
+      properties { dest = "/srv/cw-co/unpushed/commit" ensure = :absent }
+    }
+
+    step "rm_branch_refused" {
+      description = "A commit on another local branch is kept"
+      resource = "checkout"
+      expect = "error"
+      properties { dest = "/srv/cw-co/unpushed/branch" ensure = :absent }
+    }
+
+    step "rm_detached_refused" {
+      description = "A commit on a detached HEAD is kept"
+      resource = "checkout"
+      expect = "error"
+      properties { dest = "/srv/cw-co/unpushed/detached" ensure = :absent }
+    }
+
+    step "rm_stash_refused" {
+      description = "A stash is kept"
+      resource = "checkout"
+      expect = "error"
+      properties { dest = "/srv/cw-co/unpushed/stash" ensure = :absent }
+    }
+
+    step "rm_ignored_refused" {
+      description = "A file that git ignores (.env) is kept"
+      resource = "checkout"
+      expect = "error"
+      properties { dest = "/srv/cw-co/unpushed/ignored" ensure = :absent }
+    }
+
+    step "rm_unpushed_forced" {
+      description = "force = true removes a checkout with all of these"
+      resource = "checkout"
+      properties { dest = "/srv/cw-co/unpushed/forced" force = true ensure = :absent }
+    }
+
+    step "rm_pushed" {
+      description = "A local commit that was pushed does not stop the removal"
+      resource = "checkout"
+      properties { dest = "/srv/cw-co/unpushed/pushed" ensure = :absent }
+    }
+
+    step "rm_tag" {
+      description = "Nor does a shallow clone at a tag that is on no branch"
+      resource = "checkout"
+      properties { dest = "/srv/cw-co/unpushed/tag" ensure = :absent }
+    }
+
+    step "rm_pinned" {
+      description = "Nor does a commit that was fetched by its id"
+      resource = "checkout"
+      properties { dest = "/srv/cw-co/unpushed/pinned" ensure = :absent }
     }
   }
 
