@@ -31,23 +31,8 @@ fn verify(facts: Value) -> Result[bool, string] {
     b = b + "aWdcYXBwbGljYXRpb25Ib3N0LmNvbmZpZyI7ICRzYXZlPVtJTy5GaWxlXTo6UmVhZEFsbFRleHQoJGNmZykKW0lPLkZpbGVdOjpXcml0ZUFsbFRleHQoJGNmZywgJHNhdmUuUmVwbGFjZSgnPC9jb25maWd1cmF0aW9uPicsJycpKQokY2hpbGQgPSAiSW1wb3J0LU1v"
     b = b + "ZHVsZSBXZWJBZG1pbmlzdHJhdGlvbjsgdHJ5IHsgYCRzID0gR2V0LVdlYkNvbmZpZ3VyYXRpb24gLVBTUGF0aCAnJEEnIC1GaWx0ZXIgJyRIJzsgaWYgKGAkbnVsbCAtZXEgYCRzKSB7ICdOVUxMJyB9IGVsc2UgeyAnc29tZScgfSB9IGNhdGNoIHsgJ2NhdD0nICsg"
     b = b + "YCRfLkNhdGVnb3J5SW5mby5DYXRlZ29yeSArICcgJyArIGAkXy5FeGNlcHRpb24uR2V0VHlwZSgpLkZ1bGxOYW1lICsgJyAnICsgYCRfLkV4Y2VwdGlvbi5NZXNzYWdlIH0iCiRvID0gJiBjbWQgL2MgInBvd2Vyc2hlbGwgLU5vUHJvZmlsZSAtQ29tbWFuZCBgIiRj"
-    b = b + "aGlsZGAiIDI+JjEiCldyaXRlLU91dHB1dCAoJ2Jyb2tlbiBhcHBob3N0OiAnICsgKCgkbyAtam9pbiAnICcpIC1yZXBsYWNlICdccysnLCcgJykpCltJTy5GaWxlXTo6V3JpdGVBbGxUZXh0KCRjZmcsICRzYXZlKQpXcml0ZS1PdXRwdXQgJy0tLSBzbWInClt2b2lk"
-    b = b + "XShta2RpciBDOlxjdy1wIC1Gb3JjZSk7IFt2b2lkXShOZXctU21iU2hhcmUgLU5hbWUgY3dwIC1QYXRoIEM6XGN3LXApClQgJ3NtYiBtaXNzaW5nJyB7IChHZXQtU21iU2hhcmUgLU5hbWUgY3dub3BlKS5OYW1lIH0KVCAnc21iIHRoZXJlJyB7IChHZXQtU21iU2hh"
-    b = b + "cmUgLU5hbWUgY3dwKS5OYW1lIH0KU3RvcC1TZXJ2aWNlIExhbm1hblNlcnZlciAtRm9yY2UKVCAnc21iIG1pc3NpbmcsIHN0b3BwZWQnIHsgKEdldC1TbWJTaGFyZSAtTmFtZSBjd25vcGUpLk5hbWUgfQpUICdzbWIgdGhlcmUsIHN0b3BwZWQnIHsgKEdldC1TbWJT"
-    b = b + "aGFyZSAtTmFtZSBjd3ApLk5hbWUgfQpXcml0ZS1PdXRwdXQgKCdzdmMgJyArIChHZXQtU2VydmljZSBMYW5tYW5TZXJ2ZXIpLlN0YXR1cykKV3JpdGUtT3V0cHV0ICgncmVnICcgKyAoKEdldC1JdGVtICdIS0xNOlxTWVNURU1cQ3VycmVudENvbnRyb2xTZXRcU2Vy"
-    b = b + "dmljZXNcTGFubWFuU2VydmVyXFNoYXJlcycpLkdldFZhbHVlTmFtZXMoKSAtam9pbiAnLCcpKQpUICdzbWIgcmVtb3ZlLCBzdG9wcGVkJyB7IFJlbW92ZS1TbWJTaGFyZSAtTmFtZSBjd3AgLUZvcmNlOyAncmVtb3ZlZCcgfQpUICdzbWIgbmV3LCBzdG9wcGVkJyB7"
-    b = b + "IChOZXctU21iU2hhcmUgLU5hbWUgY3dwMiAtUGF0aCBDOlxjdy1wKS5OYW1lIH0KV3JpdGUtT3V0cHV0ICgnc3ZjICcgKyAoR2V0LVNlcnZpY2UgTGFubWFuU2VydmVyKS5TdGF0dXMpClN0YXJ0LVNlcnZpY2UgTGFubWFuU2VydmVyClQgJ3NtYiB0aGVyZSwgcmVz"
-    b = b + "dGFydGVkJyB7IChHZXQtU21iU2hhcmUgLU5hbWUgY3dwKS5OYW1lIH0KV3JpdGUtT3V0cHV0ICctLS0gd2lucm0nCiRXPSdIS0xNOlxTT0ZUV0FSRVxNaWNyb3NvZnRcV2luZG93c1xDdXJyZW50VmVyc2lvblxXU01BTlxQbHVnaW4nCmZ1bmN0aW9uIFIgeyBHZXQt"
-    b = b + "Q2hpbGRJdGVtICRXIHwgRm9yRWFjaC1PYmplY3QgeyAkeD1beG1sXSRfLkdldFZhbHVlKCdDb25maWdYTUwnKTsgJF8uUFNDaGlsZE5hbWUgKyAnIG5hbWU9JyArICR4LlBsdWdJbkNvbmZpZ3VyYXRpb24uTmFtZSArICcgZW49JyArICR4LlBsdWdJbkNvbmZpZ3Vy"
-    b = b + "YXRpb24uRW5hYmxlZCArICcgZmlsZT0nICsgJHguUGx1Z0luQ29uZmlndXJhdGlvbi5GaWxlbmFtZSB9IH0KVCAncmVnJyB7IFIgfQpUICdnZXQgcnVubmluZycgeyBHZXQtUFNTZXNzaW9uQ29uZmlndXJhdGlvbiB8IEZvckVhY2gtT2JqZWN0IHsgJF8uTmFtZSAr"
-    b = b + "ICc9JyArICRfLkVuYWJsZWQgfSB9ClN0b3AtU2VydmljZSBXaW5STSAtRm9yY2UKVCAnZ2V0IHN0b3BwZWQnIHsgR2V0LVBTU2Vzc2lvbkNvbmZpZ3VyYXRpb24gfCBGb3JFYWNoLU9iamVjdCB7ICRfLk5hbWUgKyAnPScgKyAkXy5FbmFibGVkIH0gfQpXcml0ZS1P"
-    b = b + "dXRwdXQgKCdzdmMgJyArIChHZXQtU2VydmljZSBXaW5STSkuU3RhdHVzKQpUICdnZXQgc3RvcHBlZCBmb3JjZScgeyBHZXQtUFNTZXNzaW9uQ29uZmlndXJhdGlvbiAtRm9yY2UgfCBGb3JFYWNoLU9iamVjdCB7ICRfLk5hbWUgKyAnPScgKyAkXy5FbmFibGVkIH0g"
-    b = b + "fQpXcml0ZS1PdXRwdXQgKCdzdmMgJyArIChHZXQtU2VydmljZSBXaW5STSkuU3RhdHVzKQpTdG9wLVNlcnZpY2UgV2luUk0gLUZvcmNlClQgJ2Rpc2FibGUgc3RvcHBlZCcgeyBEaXNhYmxlLVBTU2Vzc2lvbkNvbmZpZ3VyYXRpb24gLU5hbWUgbWljcm9zb2Z0LnBv"
-    b = b + "d2Vyc2hlbGwgLUZvcmNlIC1Ob1NlcnZpY2VSZXN0YXJ0OyAnZG9uZScgfQpXcml0ZS1PdXRwdXQgKCdzdmMgJyArIChHZXQtU2VydmljZSBXaW5STSkuU3RhdHVzKQpUICdyZWcnIHsgUiB9ClN0b3AtU2VydmljZSBXaW5STSAtRm9yY2U7IFNldC1TZXJ2aWNlIFdp"
-    b = b + "blJNIC1TdGFydHVwVHlwZSBEaXNhYmxlZApUICdnZXQgZGlzYWJsZWQgZm9yY2UnIHsgR2V0LVBTU2Vzc2lvbkNvbmZpZ3VyYXRpb24gLUZvcmNlIHwgRm9yRWFjaC1PYmplY3QgeyAkXy5OYW1lICsgJz0nICsgJF8uRW5hYmxlZCB9IH0KVCAnZGlzYWJsZSBkaXNh"
-    b = b + "YmxlZCcgeyBEaXNhYmxlLVBTU2Vzc2lvbkNvbmZpZ3VyYXRpb24gLU5hbWUgbWljcm9zb2Z0LnBvd2Vyc2hlbGwzMiAtRm9yY2UgLU5vU2VydmljZVJlc3RhcnQ7ICdkb25lJyB9CldyaXRlLU91dHB1dCAoJ3N2YyAnICsgKEdldC1TZXJ2aWNlIFdpblJNKS5TdGF0"
-    b = b + "dXMgKyAnICcgKyAoR2V0LVNlcnZpY2UgV2luUk0pLlN0YXJ0VHlwZSkKVCAncmVnJyB7IFIgfQo="
+    b = b + "aGlsZGAiIDI+JjEiCldyaXRlLU91dHB1dCAoJ2Jyb2tlbiBhcHBob3N0OiAnICsgKCgkbyAtam9pbiAnICcpIC1yZXBsYWNlICdccysnLCcgJykpCltJTy5GaWxlXTo6V3JpdGVBbGxUZXh0KCRjZmcsICRzYXZlKQo="
     fs::write("C:\\cwp.b64", b)?
-    let out = shell::run("powershell -NoProfile -ExecutionPolicy Bypass -Command \"[IO.File]::WriteAllBytes('C:\\cwp.ps1', [Convert]::FromBase64String([IO.File]::ReadAllText('C:\\cwp.b64'))); & 'C:\\cwp.ps1'\"", Value::Null)?
+    let out = shell::run("powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"[IO.File]::WriteAllBytes('C:\\cwp.ps1', [Convert]::FromBase64String([IO.File]::ReadAllText('C:\\cwp.b64'))); $p = Start-Process powershell -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','C:\\cwp.ps1' -RedirectStandardOutput C:\\cwp.out -RedirectStandardError C:\\cwp.err -PassThru; if (-not $p.WaitForExit(120000)) {{ $p.Kill(); 'TIMED OUT' }}; Get-Content C:\\cwp.out; Get-Content C:\\cwp.err\"", Value::Null)?
     Err("PROBE " + out.stdout + " STDERR " + out.stderr)
 }
