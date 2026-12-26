@@ -2,6 +2,8 @@
 // second partition (tests/disk-lab). Each case lays out a disk with E: and
 // P:, runs one step that names only E: (or a free letter), and then looks
 // for the file on P:. Every case runs, so one failure shows the whole set.
+// The disk is selected by number, because vmlab can give all disks of a VM
+// the same UniqueId.
 
 use testlab
 use value
@@ -27,13 +29,11 @@ fn settle(m: Machine) -> Result[bool, string] {
     Err(m.name() + ": the guest agent never answered a command")
 }
 
-// Data disk `id` as GPT with E: (1 GiB, "Data") and P: ("Keep"), both NTFS
+// Data disk number `id` as GPT with E: (1 GiB, "Data") and P: ("Keep"), both NTFS
 // with 4K clusters, and a file on P:.
 fn lay_out(m: Machine, id: string) -> Result[string, string] {
-    ps(m, "$m = @(Get-Disk | Where-Object {{ $_.UniqueId -eq '" + id + "' }}); " +
-        "if ($m.Count -ne 1 -or $m[0].IsBoot -or $m[0].IsSystem) {{ " +
-        "throw ('" + id + " is not one data disk: ' + ((Get-Disk | Sort-Object Number | ForEach-Object {{ '' + $_.Number + ' id=' + $_.UniqueId + ' style=' + $_.PartitionStyle + ' boot=' + $_.IsBoot + ' system=' + $_.IsSystem }}) -join '; ')) }}; " +
-        "$d = $m[0]; $n = $d.Number; " +
+    ps(m, "$n = " + id + "; $d = Get-Disk -Number $n; " +
+        "if ($d.IsBoot -or $d.IsSystem) {{ throw ('disk ' + $n + ' is the boot or system disk') }}; " +
         "if ($d.IsOffline) {{ Set-Disk -Number $n -IsOffline $false }}; if ($d.IsReadOnly) {{ Set-Disk -Number $n -IsReadOnly $false }}; " +
         "if ([string]$d.PartitionStyle -ne 'RAW') {{ Clear-Disk -Number $n -RemoveData -RemoveOEM -Confirm:$false }}; " +
         "Initialize-Disk -Number $n -PartitionStyle GPT; " +
@@ -49,7 +49,7 @@ fn kept(m: Machine) -> Result[bool, string] {
 fn run(lab: Lab) -> Result[bool, string] {
     let m = lab.machine("disk01")?
     settle(m)?
-    let id = ps(m, "[string](Get-Disk | Where-Object {{ [string]$_.PartitionStyle -eq 'RAW' }} | Sort-Object Number | Select-Object -First 1).UniqueId")?
+    let id = ps(m, "[string](Get-Disk | Where-Object {{ [string]$_.PartitionStyle -eq 'RAW' }} | Sort-Object Number | Select-Object -First 1).Number")?
     if id == "" { return Err("found no blank data disk") }
 
     let names = ["cluster size drift", "partition style drift", "ensure = :absent", "a free letter on the selected disk"]
