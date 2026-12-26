@@ -495,6 +495,11 @@ Hosts entries and firewall rules. 7 resources:
   firewall only, which a reload resets.
 - `ufw_rule` — a ufw rule for a port spec (`22/tcp`, `6000:6007/tcp`) or an
   application profile (`OpenSSH`, `WWW Full`), optionally from a source.
+  IPv4 prefixes `/1` through `/32` in `from` match the network when adding
+  or removing a rule. For example, `192.0.2.193/25` matches `192.0.2.128/25`
+  and `192.0.2.5/32` matches `192.0.2.5`. IPv4 `/0` is unsupported.
+  Use `any` for all sources. IPv6 sources are matched as written, so
+  specify a single IPv6 host without `/128`.
   `action` is `:allow`, `:deny`, `:reject` or `:limit`. Presence is read
   from `ufw show added`, so it works while ufw is inactive; enabling ufw is
   not managed.
