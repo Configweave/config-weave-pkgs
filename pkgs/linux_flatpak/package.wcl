@@ -2,7 +2,7 @@ package "linux_flatpak" {
   description = "Manage Flatpak applications and remotes. Every command is scoped to one installation, :system (/var/lib/flatpak, the default) or :user (root's, since config-weave runs as root). flatpak subcommands share one lock per installation, so package, remote and updated share the lock group \"flatpak\" and their steps never run at the same time. The lock does not order steps: put a remote before the packages installed from it with requires"
 
   resource "package" {
-    description = "Ensure a Flatpak app or runtime is installed in an installation from a given remote, or is not installed. An app installed from another remote is reinstalled from this one (flatpak install --reinstall)"
+    description = "Ensure a Flatpak app or runtime is installed in an installation from a given remote, or is not installed. An app installed from another remote is reinstalled from this one (flatpak install --reinstall). A flatpak that is not installed is reported as not configured, and is an error when the step is applied"
     script = "resources/package.ws"
     concurrency = "exclusive"
     lock = "flatpak"
@@ -35,7 +35,7 @@ package "linux_flatpak" {
   }
 
   resource "remote" {
-    description = "Ensure a Flatpak remote is configured, enabled, at url and with the wanted GPG verification, or is absent. A disabled remote (Fedora ships flathub disabled) is drift and is re-enabled. Changes are made with remote-modify, so apps installed from it stay"
+    description = "Ensure a Flatpak remote is configured, enabled, at url and with the wanted GPG verification, or is absent. A disabled remote (Fedora ships flathub disabled) is drift and is re-enabled. Changes are made with remote-modify, so apps installed from it stay. A flatpak that is not installed is reported as not configured, and is an error when the step is applied"
     script = "resources/remote.ws"
     concurrency = "exclusive"
     lock = "flatpak"
