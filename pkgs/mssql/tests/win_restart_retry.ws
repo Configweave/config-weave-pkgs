@@ -138,7 +138,7 @@ fn hadr_off(m: Machine) -> Result[string, string] {
 // availability_group only ever writes HADR_Enabled.
 fn agent_start_refused(m: Machine, key: string, props: Value) -> Result[bool, string] {
     hadr_off(m)?
-    psh(m, "disabling the Agent", "Start-Service 'SQLAgent$CWRST'; Set-Service 'SQLAgent$CWRST' -StartupType Disabled")?
+    psh(m, "disabling the Agent", "Set-Service 'SQLAgent$CWRST' -StartupType Manual; Start-Service 'SQLAgent$CWRST'; Set-Service 'SQLAgent$CWRST' -StartupType Disabled")?
     let old = pid(m, "MSSQL$CWRST")?
     let r = m.apply_resource(key, props)?
     status_is(key + ", Agent start refused", r, "error")?
