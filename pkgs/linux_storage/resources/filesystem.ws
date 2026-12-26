@@ -52,14 +52,6 @@ fn want(params: Value) -> Result[Want, string] {
     })
 }
 
-// One value that blkid reads from the device itself, not from its cache.
-// "" when it has none, or when it finds more than one file system.
-fn probe(name: string, tag: string) -> Result[string, string] {
-    let out = common::sh("blkid -p -o value -s " + tag + " -- " + common::q(common::node(name)))?
-    if !out.success && out.code != 2 && out.code != 8 { return Err(common::cmd_err("blkid " + common::node(name), out)) }
-    Ok(out.stdout.trim())
-}
-
 fn plan(w: Want) -> Result[Plan, string] {
     common::need(["wipefs", "blkid"])?
     let none = Plan { action: "none", name: "", clear: false, why: "" }
@@ -69,10 +61,10 @@ fn plan(w: Want) -> Result[Plan, string] {
         return Ok(Plan { action: "wait", name: "", clear: false, why: "" })
     }
     let sigs = common::signatures(name)?
-    let have = probe(name, "TYPE")?
+    let have = common::probe(name, "TYPE")?
     if w.present && have == w.fs {
         if w.label == "" { return Ok(none) }
-        let label = probe(name, "LABEL")?
+        let label = common::probe(name, "LABEL")?
         if label == w.label { return Ok(none) }
         return Ok(Plan { action: "label", name: name, clear: false, why: "the label is '" + label + "'" })
     }

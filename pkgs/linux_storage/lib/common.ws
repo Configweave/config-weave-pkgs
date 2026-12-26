@@ -241,6 +241,14 @@ fn signatures(name: string) -> Result[List[string], string] {
     Ok(out)
 }
 
+// One value that blkid reads from the device itself, not from its cache.
+// "" when it has none, or when it finds more than one file system.
+fn probe(name: string, tag: string) -> Result[string, string] {
+    let out = sh("blkid -p -o value -s " + tag + " -- " + q(node(name)))?
+    if !out.success && out.code != 2 && out.code != 8 { return Err(cmd_err("blkid " + node(name), out)) }
+    Ok(out.stdout.trim())
+}
+
 // wipefs opens the device exclusively, so the kernel refuses here when
 // something in_use does not know holds it.
 fn wipe(name: string) -> Result[unit, string] {

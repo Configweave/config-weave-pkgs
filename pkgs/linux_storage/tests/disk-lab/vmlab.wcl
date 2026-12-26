@@ -1,5 +1,4 @@
-// vmlab lab for the linux_storage scenarios `data_disks` and `swap_files`:
-// two servers, each with two blank data disks besides its system disk. The
+// vmlab lab for the linux_storage scenarios: two servers, each with two blank data disks besides its system disk. The
 // drivers tell the data disks apart by their sizes.
 
 import <vmlab.wcl>
