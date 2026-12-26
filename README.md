@@ -1599,8 +1599,9 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
 - `cache_updated` refreshes when its own stamp is older than `max_age`, or
   when the manager's sources changed since (`/etc/apt/sources.list*`,
   `keyrings` and `trusted.gpg.d`; `/etc/yum.repos.d`; `/etc/zypp/repos.d`).
-  dnf forces the refresh past `metadata_expire`; zypper treats a repository
-  that fails to refresh as an error.
+  apt treats a failed fetch as an error and leaves the stamp unchanged
+  even when apt-get exits successfully. dnf forces the refresh past
+  `metadata_expire`. zypper treats a repository that fails to refresh as an error.
 - `repository` — apt writes `<name>.list` or, with `format = :deb822`,
   `<name>.sources`; dnf writes a `.repo` file; zypper manages a repository
   by alias with `url`, `name`, `enabled`, `autorefresh` and `gpgcheck`.

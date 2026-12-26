@@ -20,7 +20,7 @@ package "linux_apt" {
   }
 
   resource "cache_updated" {
-    description = "Run apt-get update when the last refresh this resource made is older than max_age, or when anything under /etc/apt/sources.list, sources.list.d, keyrings or trusted.gpg.d changed since then, so a repository or key added after the last refresh is indexed on the next run. The refresh time is the mtime of /var/lib/config-weave/apt-cache-updated; a refresh run outside config-weave does not count"
+    description = "Run apt-get update when the last refresh this resource made is older than max_age, or when anything under /etc/apt/sources.list, sources.list.d, keyrings or trusted.gpg.d changed since then, so a repository or key added after the last refresh is indexed on the next run. A failed fetch is an error and leaves the refresh stamp unchanged, even when apt-get exits successfully. The refresh time is the mtime of /var/lib/config-weave/apt-cache-updated. A refresh run outside config-weave does not count"
     script = "resources/cache_updated.ws"
     concurrency = "exclusive"
     lock = "dpkg"
@@ -394,6 +394,42 @@ SETUP
     step "refresh" {
       description = "A sources file newer than the stamp forces a refresh inside max_age"
       resource = "cache_updated"
+    }
+  }
+
+  // Separate containers because these tests replace sources or apt-get itself.
+  test "cache_updated_broken_repo" {
+    description = "An unreachable repository fails the refresh and leaves the stamp missing"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+rm -f /var/lib/config-weave/apt-cache-updated /etc/apt/sources.list.d/debian.sources
+echo 'deb http://localhost:1/debian bookworm main' > /etc/apt/sources.list
+echo 'Acquire::Retries "0";' > /etc/apt/apt.conf.d/99-no-retries
+SETUP
+    verify = "tests/apt_cache_failed_verify.ws"
+
+    step "refresh" {
+      description = "Reject a refresh when the source refuses the connection"
+      resource = "cache_updated"
+      expect = "error"
+    }
+  }
+
+  test "cache_updated_fetch_warning" {
+    description = "Older apt can exit successfully and warn about a failed fetch"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+rm -f /var/lib/config-weave/apt-cache-updated
+printf '%s\n' '#!/bin/sh' 'echo "W: Failed to fetch http://example.invalid/InRelease" >&2' 'exit 0' > /usr/bin/apt-get
+SETUP
+    verify = "tests/apt_cache_failed_verify.ws"
+
+    step "refresh" {
+      description = "Reject a failed fetch even on exit zero"
+      resource = "cache_updated"
+      expect = "error"
     }
   }
 
