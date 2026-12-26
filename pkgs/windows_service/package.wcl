@@ -25,7 +25,7 @@ package "windows_service" {
       symbol "absent"  { description = "Stop the service, wait until it has stopped, then delete it. A service already marked for deletion (error 1072) and stopped counts as absent: the SCM removes it once the last open handle closes" }
     }
     param "path" {
-      description = "Executable the service runs, without quotes or arguments; required to create the service. The resource always registers it quoted (\"C:\\Program Files\\x.exe\"), so an unquoted ImagePath with a space is rewritten. Compared case-insensitively after expanding environment variables. Empty leaves an existing service's path alone"
+      description = "Executable the service runs, without quotes or arguments. Required to create the service. Directory names such as Shop - Prod are valid before installation. If the file is missing, a space and further text after the first .exe are treated as arguments. The resource always registers it quoted (\"C:\\Program Files\\x.exe\"), so an unquoted ImagePath with a space is rewritten. Compared case-insensitively after expanding environment variables. Empty leaves an existing service's path alone"
       type = "string"
       default = ""
     }
@@ -107,6 +107,13 @@ package "windows_service" {
         startup = :manual
         state = :stopped
       }
+    }
+
+    step "embedded_argument_rejected" {
+      description = "Reject a positional argument after the executable in path"
+      resource = "service"
+      expect = "error"
+      properties { name = "weave-invalid-path" path = "C:\\Apps\\svc.EXE run" }
     }
 
     step "create_service" {
