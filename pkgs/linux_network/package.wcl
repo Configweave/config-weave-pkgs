@@ -61,7 +61,7 @@ package "linux_network" {
       symbol "limit"  { description = "Accept, but deny a source that opens 6 or more connections in 30 seconds" }
     }
     param "port" { description = "Port spec such as 22, 22/tcp, 6000:6007/tcp or 80,443/tcp, or an application profile name such as OpenSSH or 'WWW Full' (anything not starting with a digit is a profile; ufw app list shows them)" type = "string" required = true }
-    param "from" { description = "Optional source address or CIDR; empty or any means every source" type = "string" default = "" }
+    param "from" { description = "Optional source address or CIDR. Empty or any means every source. IPv4 and IPv6 CIDRs match the whole network for both addition and removal, so 192.0.2.193/25 matches 192.0.2.128/25" type = "string" default = "" }
   }
 
   // nftables names (table, chain) are identifiers: a letter or '_' first,
@@ -360,7 +360,7 @@ package "linux_network" {
     description = "ufw rules for ports, sources and application profiles are added and deleted"
     image = "debian:12"
     group = "network"
-    setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; command -v ufw >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw >/dev/null) && update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null && ufw allow 7070/tcp >/dev/null 2>&1 && ufw deny from 10.1.0.0/16 to any app SSH >/dev/null 2>&1; ufw show added 2>/dev/null | grep -q 'ufw allow 7070/tcp'"
+    setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; command -v ufw >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw >/dev/null) && update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null && ufw allow 7070/tcp >/dev/null 2>&1 && ufw allow from 198.51.100.0/24 to any port 9094 proto tcp >/dev/null 2>&1 && ufw deny from 10.1.0.0/16 to any app SSH >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -q 'ufw allow 7070/tcp'"
     verify = "tests/ufw_verify.ws"
 
     step "port" {
@@ -381,6 +381,12 @@ package "linux_network" {
       properties { port = "9092/tcp" from = "192.0.2.193/25" }
     }
 
+    step "ipv6_host_bits" {
+      description = "Match an IPv6 source with host bits"
+      resource = "ufw_rule"
+      properties { port = "9093/tcp" from = "2001:db8::5/64" }
+    }
+
     step "app_from_source" {
       description = "Allow an application profile whose name has a space, from a source"
       resource = "ufw_rule"
@@ -391,6 +397,12 @@ package "linux_network" {
       description = "Delete a seeded port rule"
       resource = "ufw_rule"
       properties { port = "7070/tcp" ensure = :absent }
+    }
+
+    step "remove_host_bits" {
+      description = "Delete a seeded network rule using a source with host bits"
+      resource = "ufw_rule"
+      properties { port = "9094/tcp" from = "198.51.100.7/24" ensure = :absent }
     }
 
     step "remove_app" {

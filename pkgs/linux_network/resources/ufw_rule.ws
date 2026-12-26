@@ -58,7 +58,15 @@ fn rule_tokens(params: Value) -> Result[List[List[string]], string] {
     let argv = [action]
     if from != "" {
         shown.push("from")
-        shown.push(from)
+        // ufw show added masks host bits. Use Python's standard library
+        // (ufw itself runs on Python) and keep the original argument for ufw.
+        if from.contains("/") {
+            let script = "import ipaddress, sys; print(ipaddress.ip_network(sys.argv[1], strict=False))"
+            let network = common::run("normalize ufw source " + from, "python3 -I -c " + common::q(script) + " " + common::q(from))?
+            shown.push(network.stdout.trim())
+        } else {
+            shown.push(from)
+        }
         shown.push("to")
         shown.push("any")
         argv.push("from")

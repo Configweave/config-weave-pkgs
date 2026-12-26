@@ -495,6 +495,8 @@ Hosts entries and firewall rules. 7 resources:
   firewall only, which a reload resets.
 - `ufw_rule` — a ufw rule for a port spec (`22/tcp`, `6000:6007/tcp`) or an
   application profile (`OpenSSH`, `WWW Full`), optionally from a source.
+  IPv4 and IPv6 CIDRs in `from` match the whole network when adding or
+  removing a rule. For example, `192.0.2.193/25` matches `192.0.2.128/25`.
   `action` is `:allow`, `:deny`, `:reject` or `:limit`. Presence is read
   from `ufw show added`, so it works while ufw is inactive; enabling ufw is
   not managed.
