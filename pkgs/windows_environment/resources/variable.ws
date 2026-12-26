@@ -32,23 +32,22 @@ fn wanted_kind(params: Value, text: string) -> Result[string, string] {
 }
 
 // Without a reference the two kinds read the same, so :auto takes either.
-fn kind_matches(params: Value, text: string, have: string) -> Result[bool, string] {
-    if have == wanted_kind(params, text)? { return Ok(true) }
-    Ok(common::param_str(params, "kind", "auto") == "auto" && have == "expand_sz")
+fn kind_matches(params: Value, want: string, have: string) -> bool {
+    have == want || (common::param_str(params, "kind", "auto") == "auto" && have == "expand_sz")
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
     let name = variable_name(params)?
     let present = common::want_present(params)?
     let text = if present { wanted_value(params, name)? } else { "" }
-    if present { wanted_kind(params, text)? }
+    let kind = wanted_kind(params, text)?
     let have = common::read(common::environment_key(params)?, name)?
     if !present {
         if have.is_some() { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
     let Some(h) = have else { return Ok(CheckResult::NotConfigured) }
-    if !kind_matches(params, text, common::get_str(h, "kind"))? { return Ok(CheckResult::NotConfigured) }
+    if !kind_matches(params, kind, common::get_str(h, "kind")) { return Ok(CheckResult::NotConfigured) }
     if common::get_str(h, "data") != text { return Ok(CheckResult::NotConfigured) }
     Ok(CheckResult::AlreadyConfigured)
 }
