@@ -30,10 +30,10 @@ fn same_entry(a: List[string], b: List[string]) -> bool {
     a.get(0) == b.get(0) && a.get(1) == b.get(1) && a.get(2) == b.get(2) && a.get(3) == b.get(3)
 }
 
-// Whether a plain (unhashed) host list names `name`, bare or as [name]:port.
+// A bare host names port 22. Other ports use the full [host]:port token.
 fn names_host(hosts: string, name: string) -> bool {
     for h in hosts.split(",") {
-        if h == name || h.starts_with("[" + name + "]:") { return true }
+        if h == name { return true }
     }
     false
 }

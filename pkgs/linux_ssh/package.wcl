@@ -24,7 +24,7 @@ package "linux_ssh" {
     script = "resources/known_host.ws"
     // read-modify-write on a shared known_hosts file
     concurrency = "exclusive"
-    param "name" { description = "Host name whose entries this step owns. When :present, a plain entry for this host with the same marker and key type but another key is replaced (key rotation); other key types are kept. When :absent without `key`, every plain entry naming this host is removed" type = "string" default = "" }
+    param "name" { description = "Exact host token in the comma-separated host list. Use `host` for port 22 and `[host]:2222` for port 2222, as written in `key`. When :present, a matching entry with the same marker and key type but another key is replaced (key rotation). Other key types are kept. When :absent without `key`, every entry containing this token is removed" type = "string" default = "" }
     param "key" { description = "Full known_hosts line: [@cert-authority|@revoked] hosts type base64 [comment]. Required when :present; when :absent, the entry with this host list and key is removed" type = "string" default = "" }
     param "ensure" {
       description = "Desired state: :present or :absent"
