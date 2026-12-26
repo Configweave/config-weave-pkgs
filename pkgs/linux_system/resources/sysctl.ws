@@ -27,6 +27,15 @@ fn words(v: string) -> List[string] {
     v.trim().replace("\t", " ").replace("\n", " ").split(" ").filter(|w| w != "")
 }
 
+// sysctl reads "." and "/" by the one that comes first: with "/" the key is the
+// path below /proc/sys, with "." the two change places.
+fn proc_path(key: string) -> string {
+    let dot = key.find(".").unwrap_or(key.len())
+    let slash = key.find("/").unwrap_or(key.len())
+    if slash < dot { return "/proc/sys/" + key }
+    "/proc/sys/" + key.split(".").map(|p| p.replace("/", ".")).join("/")
+}
+
 fn dropin_text(key: string, want: string) -> string { key + " = " + words(want).join(" ") + "\n" }
 
 fn check(params: Value) -> Result[CheckResult, string] {
@@ -40,6 +49,9 @@ fn check(params: Value) -> Result[CheckResult, string] {
     let want = common::param_str(params, "value", "")
     common::one_line("value", want)?
     if words(want).is_empty() { return Err("missing 'value' parameter (required when ensure is :present)") }
+    if !common::on_path("sysctl") { return Ok(common::later("sysctl not found; is procps installed?")) }
+    // A module or a network interface that an earlier step brings adds keys.
+    if !fs::exists(proc_path(key)) { return Ok(common::later("the kernel has no sysctl key " + key)) }
     let out = common::output("sysctl -n " + key, "sysctl -n -- " + common::q(key))?
     if words(out.stdout) != words(want) { return Ok(CheckResult::NotConfigured) }
     if !fs::is_file(p) || fs::read(p).unwrap_or("") != dropin_text(key, want) { return Ok(CheckResult::NotConfigured) }

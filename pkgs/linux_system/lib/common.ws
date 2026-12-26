@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use path
 use shell
@@ -59,6 +60,14 @@ fn has_space(v: string) -> bool { v.contains(" ") || v.contains("\t") }
 
 // PID 1 is systemd: the only case where timedatectl and hostnamectl work.
 fn systemd_running() -> bool { fs::is_dir("/run/systemd/system") }
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
+}
 
 fn on_path(cmd: string) -> bool {
     if let Ok(out) = shell::bash("command -v " + q(cmd), Value::Null) { out.success } else { false }

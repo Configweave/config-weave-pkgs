@@ -2,7 +2,7 @@ package "linux_system" {
   description = "Manage core Linux system configuration"
 
   resource "sysctl" {
-    description = "Ensure a sysctl value at runtime and persisted in its own drop-in, /etc/sysctl.d/99-config-weave-<key>.conf, or that the drop-in is absent. Multi-value keys compare field by field, so whitespace between values does not matter. Another sysctl.d file sorting after 99-config-weave-* can still override the value at boot"
+    description = "Ensure a sysctl value at runtime and persisted in its own drop-in, /etc/sysctl.d/99-config-weave-<key>.conf, or that the drop-in is absent. Multi-value keys compare field by field, so whitespace between values does not matter. Another sysctl.d file sorting after 99-config-weave-* can still override the value at boot. A key that the kernel does not have, or a missing sysctl program, is reported as not configured, and is an error when the step is applied"
     script = "resources/sysctl.ws"
     concurrency = "global"
     param "key" { description = "Sysctl key, dotted (net.ipv4.ip_forward) or with slashes (net/ipv4/conf/eth0.100/forwarding, the only spelling for an interface name with a dot)" type = "string" required = true }
@@ -32,7 +32,7 @@ package "linux_system" {
   }
 
   resource "locale" {
-    description = "Ensure a locale is built, or not. Where locale-gen exists (Debian, Ubuntu, Arch) the locale is a 'name charset' line in /etc/locale.gen and present means that line is enabled and the locale appears in locale -a; absent comments the line out. Elsewhere (RHEL, Fedora) the locale is compiled with localedef, which needs the locale sources (glibc-locale-source) or a glibc-langpack-* package; absent deletes it from the locale archive, and a langpack-provided locale must be removed with its package. With neither tool, both check and apply error rather than editing a file that nothing reads"
+    description = "Ensure a locale is built, or not. Where locale-gen exists (Debian, Ubuntu, Arch) the locale is a 'name charset' line in /etc/locale.gen and present means that line is enabled and the locale appears in locale -a; absent comments the line out. Elsewhere (RHEL, Fedora) the locale is compiled with localedef, which needs the locale sources (glibc-locale-source) or a glibc-langpack-* package; absent deletes it from the locale archive, and a langpack-provided locale must be removed with its package. With neither tool the step is reported as not configured, and is an error when the step is applied: no file is edited that nothing reads"
     script = "resources/locale.ws"
     // read-modify-write on the shared /etc/locale.gen
     concurrency = "exclusive"
@@ -49,7 +49,7 @@ package "linux_system" {
   }
 
   resource "cron_job" {
-    description = "Manage one named job in /etc/cron.d/<name> with Debian cron, Cronie (crond) or systemd-cron (systemd-crontab-generator). With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. Without cron, crond or systemd-cron, check reports a valid :present job as not_configured and apply fails if still missing. Removal still deletes a stale /etc/cron.d/<name> file. The resource does not start the scheduler"
+    description = "Manage one named job in /etc/cron.d/<name> with Debian cron, Cronie (crond) or systemd-cron (systemd-crontab-generator). With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. Without cron, crond or systemd-cron, check reports a valid :present job as not_configured and apply fails if still missing. Removal still deletes a stale /etc/cron.d/<name> file. A user that BusyBox does not know yet is handled in the same way. The resource does not start the scheduler"
     script = "resources/cron_job.ws"
     concurrency = "exclusive"
     lock = "crontab"
@@ -473,12 +473,12 @@ SH
   test "sysctl_new_tool" {
     description = "sysctl waits in check for a sysctl program that an earlier step installs"
     image = "debian:12"
-    setup = "mv $(command -v sysctl) /root/sysctl"
+    setup = "p=$(command -v sysctl) && mv $p $p.cw"
 
     step "tool" {
       description = "The missing tool arrives"
       resource = "weave.execute"
-      properties { check = "test -e /usr/sbin/sysctl" run = "mv /root/sysctl /usr/sbin/sysctl" }
+      properties { check = "command -v sysctl" run = "p=$(command -v sysctl.cw) && mv $p $(dirname $p)/sysctl" }
     }
 
     step "value" {
@@ -489,15 +489,16 @@ SH
     }
   }
 
-  // The keys of a network interface exist only while the interface does.
+  // The keys of a network interface exist only while the interface does. The
+  // kernel of a container can make none, so this is a VM.
   test "sysctl_new_key" {
     description = "sysctl waits in check for a key that comes with a network interface, and fails in apply when nothing brings the key"
-    image = "alpine:3.20"
+    template = "x86_64/ubuntu-24.04"
 
     step "interface" {
       description = "Make a network interface"
       resource = "weave.execute"
-      properties { check = "test -d /proc/sys/net/ipv4/conf/cw.new" run = "for t in dummy bridge veth ifb; do ip link add cw.new type $t && exit 0; done; exit 1" }
+      properties { check = "test -d /proc/sys/net/ipv4/conf/cw.new" run = "ip link add cw.new type bridge" }
     }
 
     step "value" {
