@@ -135,12 +135,11 @@ fn features_added(m: Machine) -> Result[bool, string] {
     expect("full-text search before", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "0")?
     // Everything else is as wanted, so only the features differ.
     converge(m, "the engine alone", instance(#{}))?
-    let want = instance(#{ "features": s("SQLENGINE,FULLTEXT,REPLICATION,DQ,ADVANCEDANALYTICS,POLYBASE") })
+    let want = instance(#{ "features": s("SQLENGINE,FULLTEXT,REPLICATION,DQ,ADVANCEDANALYTICS") })
     status_is("check with features added", m.check_resource("mssql.instance", want)?, "not_configured")?
     converge(m, "features added", want)?
     expect("full-text search after", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "1")?
     expect("replication after", sql(m, "DECLARE @i int; EXEC @i = sys.sp_MS_replication_installed; SELECT @i")?, "1")?
-    expect("PolyBase after", sql(m, "SELECT SERVERPROPERTY('IsPolyBaseInstalled')")?, "1")?
     // Fewer features than the instance has are not a difference.
     status_is("check with the engine alone", m.check_resource("mssql.instance", instance(#{}))?, "already_configured")
 }

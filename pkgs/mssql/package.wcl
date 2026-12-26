@@ -1725,6 +1725,12 @@ SETUP
     script = "tests/win_reconcile.ws"
   }
 
+  scenario "win_polybase_probe" {
+    description = "Temporary: what setup says and records for POLYBASE"
+    lab = "tests/win-reconcile-lab"
+    script = "tests/win_polybase_probe.ws"
+  }
+
   // Analysis Services, Reporting Services and Master Data Services on a real
   // Windows VM with SQL Server 2019 Developer (MDS rules out anything newer).
   // Heavy: about 1.5 GB of media, fetched on the host and checked against
