@@ -32,6 +32,12 @@ fn problems() -> Result[List[string], string] {
     if fs::lexists(d + "cw-nick.timer") { errs.push("cw-nick.timer still present") }
     if active("cw-named.timer")? != "active" { errs.push("the unit behind the alias was stopped") }
     if sh("systemctl is-enabled cw-named.timer")? != "enabled" { errs.push("the unit behind the alias was disabled") }
+
+    // The template and the slice still exist without the deleted file.
+    if active("cw-tpl@a.timer")? != "active" { errs.push("cw-tpl@a.timer was stopped, although its template is there") }
+    if sh("systemctl is-enabled cw-tpl@a.timer")? != "enabled" { errs.push("cw-tpl@a.timer was disabled, although its template is there") }
+    if fs::lexists(d + "cw-room.slice") { errs.push("cw-room.slice still present") }
+    if active("cw-inroom.service")? != "active" { errs.push("deleting cw-room.slice stopped the service in it") }
     Ok(errs)
 }
 
