@@ -24,7 +24,7 @@ fn fresh(name: string, max_age_secs: int) -> Result[bool, string] {
         let own = recorded("HKCU", name)?
         if own > last { last = own }
     }
-    Ok(time::now_millis() / 1000 - last <= max_age_secs)
+    Ok(last > 0 && time::now_millis() / 1000 - last <= max_age_secs)
 }
 
 fn touch(name: string) -> Result[unit, string] {
