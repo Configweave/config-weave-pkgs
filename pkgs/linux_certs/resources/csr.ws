@@ -103,7 +103,7 @@ fn want(params: Value) -> Result[Want, string] {
         config: config(params)?,
     }
     files::require_regular(w.path)?
-    files::require_no_key(w.path)?
+    files::require_kind(w.path, "req", "a certificate request")?
     Ok(w)
 }
 
