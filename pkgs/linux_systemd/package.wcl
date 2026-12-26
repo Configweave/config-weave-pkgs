@@ -338,7 +338,7 @@ UNIT
   }
 
   // cw-loop and cw-loopgone crash at once and wait ten minutes for their next
-  // start, cw-starting never reports ready, and cw-stopping's ExecStop ends
+  // start, cw-starting and cw-startgone never report ready, and cw-stopping's ExecStop ends
   // only once somebody else asks systemd to stop it, so each unit holds its
   // state until its step acts.
   test "service_states_converge" {
@@ -351,7 +351,9 @@ L=/usr/lib/systemd/system
 for u in cw-loop cw-loopgone; do
 printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/false\nRestart=always\nRestartSec=600\n' > $E/$u.service
 done
-printf '[Service]\nType=notify\nTimeoutStartSec=infinity\nExecStart=/bin/sleep 3600\n' > $E/cw-starting.service
+for u in cw-starting cw-startgone; do
+printf '[Service]\nType=notify\nTimeoutStartSec=infinity\nExecStart=/bin/sleep 3600\n' > $E/$u.service
+done
 cat > /usr/local/bin/cw-stopping-wait <<'EOS'
 #!/bin/sh
 sleep 3
@@ -365,13 +367,14 @@ ln -s $L/cw-real.service $E/cw-alias.service
 ln -s /dev/null $E/cw-masked.service
 systemctl daemon-reload
 systemctl start cw-real cw-stopping
-systemctl start --no-block cw-loop cw-loopgone cw-starting
+systemctl start --no-block cw-loop cw-loopgone cw-starting cw-startgone
 systemctl stop --no-block cw-stopping
 sleep 2
-for u in cw-loop=activating cw-loopgone=activating cw-starting=activating cw-stopping=deactivating; do
+for u in cw-loop=activating cw-loopgone=activating cw-starting=activating cw-startgone=activating cw-stopping=deactivating; do
 got=$(systemctl show -p ActiveState --value ${u%=*})
 [ "$got" = "${u#*=}" ] || { echo "${u%=*} is $got" >&2; exit 1; }
 done
+systemctl show -p MainPID --value cw-startgone > /run/cw-startgone.seeded
 SH
     verify = "tests/service_states_verify.ws"
 
@@ -391,6 +394,12 @@ SH
       description = "Stop a service that has not finished starting"
       resource = "service"
       properties { name = "cw-starting" state = :stopped }
+    }
+
+    step "remove_starting" {
+      description = "Remove a service that has not finished starting"
+      resource = "service"
+      properties { name = "cw-startgone" ensure = :absent }
     }
 
     step "stop_stopping" {

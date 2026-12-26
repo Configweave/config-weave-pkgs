@@ -7,7 +7,8 @@ use shell
 // __verify <playbook>/pkgs/...`, which gives both the binary and the playbook.
 fn rerun() -> Result[string, string] {
     let cmd = "/proc/$PPID/exe apply \"$(tr '\\0' '\\n' < /proc/$PPID/cmdline | sed -n '3s,/pkgs/.*,,p')\" --json --continue-on-error"
-    Ok(shell::bash(cmd, Value::Null)?.stdout)
+    let out = shell::bash(cmd, Value::Null)?
+    Ok(out.stdout + out.stderr)
 }
 
 fn is_link(p: string) -> bool { fs::read_link(p).is_ok() }

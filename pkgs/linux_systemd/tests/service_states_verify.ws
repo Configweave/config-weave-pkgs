@@ -7,7 +7,8 @@ use shell
 // __verify <playbook>/pkgs/...`, which gives both the binary and the playbook.
 fn rerun() -> Result[string, string] {
     let cmd = "/proc/$PPID/exe apply \"$(tr '\\0' '\\n' < /proc/$PPID/cmdline | sed -n '3s,/pkgs/.*,,p')\" --json --continue-on-error"
-    Ok(shell::bash(cmd, Value::Null)?.stdout)
+    let out = shell::bash(cmd, Value::Null)?
+    Ok(out.stdout + out.stderr)
 }
 
 fn show(prop: string, name: string) -> Result[string, string] {
@@ -18,13 +19,18 @@ fn show(prop: string, name: string) -> Result[string, string] {
 fn problems() -> Result[List[string], string] {
     let errs = []
     let d = "/etc/systemd/system/"
-    for name in ["cw-loop", "cw-loopgone", "cw-starting", "cw-stopping"] {
+    for name in ["cw-loop", "cw-loopgone", "cw-starting", "cw-startgone", "cw-stopping"] {
         let state = show("ActiveState", name)?
         if state != "inactive" && state != "failed" { errs.push(name + " is " + state) }
     }
-    if fs::lexists(d + "cw-loopgone.service") { errs.push("cw-loopgone.service still present") }
+    for name in ["cw-loopgone", "cw-startgone"] {
+        if fs::lexists(d + name + ".service") { errs.push(name + ".service still present") }
+    }
+    let pid = fs::read("/run/cw-startgone.seeded")?.trim()
+    if shell::bash("kill -0 " + pid, Value::Null)?.success { errs.push("cw-startgone's process (pid " + pid + ") is still running") }
 
-    if !rerun()?.contains(d + "cw-masked.service is masked") { errs.push("no masked error for cw-masked") }
+    let out = rerun()?
+    if !out.contains(d + "cw-masked.service is masked") { errs.push("no masked error for cw-masked: " + out) }
     if fs::read_link(d + "cw-masked.service").unwrap_or("") != "/dev/null" { errs.push("cw-masked is no longer masked") }
 
     if fs::read_link(d + "cw-alias.service").is_ok() { errs.push("cw-alias.service is still a link") }
