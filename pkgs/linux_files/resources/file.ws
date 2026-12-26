@@ -70,13 +70,21 @@ fn download_opts(size: int, sha: string, retries: int) -> Value {
     Value::Map(o)
 }
 
-// Downloads to the temp file beside the target, so the file at `p` is only
-// ever a finished, verified download. An interrupted run leaves at most the
-// temp file, which the next attempt deletes before it starts.
-fn download(url: string, tmp: string, size: int, sha: string, retries: int) -> Result[unit, string] {
-    if fs::lexists(tmp) { fs::delete(tmp)? }
-    http::download(url, tmp, download_opts(size, sha, retries))?
-    Ok(())
+// Downloads into a private directory beside the target, so the file at `p`
+// is only ever a finished, verified download, and no other user can read it
+// before it has its mode. An interrupted run leaves at most that directory,
+// which the next attempt deletes before it starts.
+fn download(url: string, p: string, a: common::Attrs, opts: Value) -> Result[unit, string] {
+    let dir = common::tmp_sibling(p)
+    common::private_dir(dir)?
+    let done = fetch(url, path::join(dir, "download"), p, a, opts)
+    fs::delete_dir(dir).unwrap_or(())
+    done
+}
+
+fn fetch(url: string, tmp: string, p: string, a: common::Attrs, opts: Value) -> Result[unit, string] {
+    http::download(url, tmp, opts)?
+    common::install_tmp(tmp, p, a)
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
@@ -119,20 +127,18 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         return Ok(ApplyResult::Success)
     }
     fs::mkdir(path::parent(p))?
-    let tmp = common::tmp_sibling(p)
     if url != "" {
         // Only fetch when the file is missing or fails its size or digest:
         // keeps a metadata-only fix (mode/owner) from re-downloading.
         if !fs::is_file(p) || !passes(p, size, want)? {
             log::info("fetching " + url + " -> " + p)
-            download(url, tmp, size, want, retries)?
-            common::install_tmp(tmp, p, a)?
+            download(url, p, a, download_opts(size, want, retries))?
+        } else {
+            common::apply_attrs(p, a)?
         }
     } else {
         log::info("writing " + p)
-        fs::write(tmp, common::param_str(params, "content", ""))?
-        common::install_tmp(tmp, p, a)?
+        common::write_file(p, common::param_str(params, "content", ""), a)?
     }
-    common::apply_attrs(p, a)?
     Ok(ApplyResult::Success)
 }
