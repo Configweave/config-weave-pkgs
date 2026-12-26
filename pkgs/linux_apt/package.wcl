@@ -397,6 +397,40 @@ SETUP
     }
   }
 
+  // Separate containers because these tests replace sources or apt-get itself.
+  test "cache_updated_broken_repo" {
+    description = "An unreachable repository fails the refresh and leaves the stamp missing"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+rm -f /var/lib/config-weave/apt-cache-updated /etc/apt/sources.list.d/debian.sources
+echo 'deb http://localhost:1/debian bookworm main' > /etc/apt/sources.list
+echo 'Acquire::Retries "0";' > /etc/apt/apt.conf.d/99-no-retries
+SETUP
+    verify = "tests/apt_cache_failed_verify.ws"
+
+    step "refresh" {
+      resource = "cache_updated"
+      expect = "error"
+    }
+  }
+
+  test "cache_updated_fetch_warning" {
+    description = "Older apt can exit successfully and warn about a failed fetch"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+rm -f /var/lib/config-weave/apt-cache-updated
+printf '%s\n' '#!/bin/sh' 'echo "W: Failed to fetch http://example.invalid/InRelease" >&2' 'exit 0' > /usr/bin/apt-get
+SETUP
+    verify = "tests/apt_cache_failed_verify.ws"
+
+    step "refresh" {
+      resource = "cache_updated"
+      expect = "error"
+    }
+  }
+
   test "cache_updated_fresh" {
     description = "cache_updated leaves a recent refresh with unchanged sources alone"
     image = "debian:12"
