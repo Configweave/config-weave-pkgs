@@ -35,7 +35,10 @@ package "windows_powershell" {
   // stable channel, :msi and :winget follow the newest stable release that
   // offers an MSI (7.7 has none): when the current release has no MSI and is
   // newer than the installed build, check walks PowerShell's release tags
-  // downwards, asks GitHub for each MSI, and logs the newer release. With
+  // downwards, asks GitHub for each MSI, and logs the newer release. A
+  // version range with :msi and :winget picks the newest release in it with
+  // an MSI in the same way, on every channel, but only when apply installs:
+  // check compares the installed build with the range and asks nothing. With
   // :repo the package is pinned to the resolved release, so a repository
   // that has not published it yet is apply's error (Debian 12's preview
   // line trails the release, for example).
@@ -59,7 +62,7 @@ package "windows_powershell" {
       symbol "present" { description = "Install PowerShell" }
       symbol "absent"  { description = "Uninstall PowerShell" }
     }
-    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly; any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). \"latest\" tracks the channel's current release (an older build is drift, a newer one is never downgraded; needs the network). With :msi and :winget on channel :stable, \"latest\" is the newest stable release that offers an MSI: when a newer release has none, the step is still converged and the log names that release and :zip. An exact version without an MSI is an error with :msi and :winget; empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
+    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly; any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). With :msi and :winget that is the newest release in the range that offers an MSI: when a newer one in the range has none, the log of the install names that release and :zip, and a range in which no release has an MSI is an error. An installed build in the range is kept, without a lookup. \"latest\" tracks the channel's current release (an older build is drift, a newer one is never downgraded; needs the network). With :msi and :winget on channel :stable, \"latest\" is the newest stable release that offers an MSI: when a newer release has none, the step is still converged and the log names that release and :zip. An exact version without an MSI is an error with :msi and :winget; empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
     param "channel" {
       description = "Release channel: which product is installed, and which release version = \"latest\" resolves to"
       type = "symbol"
@@ -77,7 +80,7 @@ package "windows_powershell" {
       symbol "auto"    { description = "Pick :msi on Windows and :repo on Linux" }
       symbol "winget"  { description = "Windows: winget install Microsoft.PowerShell, as its MSI at machine scope, so only for releases that have an MSI; not for channel :preview, which winget offers only as MSIX" }
       symbol "msi"     { description = "Windows: download the release MSI and run msiexec; only for releases that have an MSI (7.7.0 and 7.7.1 have none)" }
-      symbol "zip"     { description = "Windows: download the release zip and extract it — the side-by-side method. \"latest\" is the newest release, also when it has no MSI" }
+      symbol "zip"     { description = "Windows: download the release zip and extract it — the side-by-side method. \"latest\" and a version range take the newest release, also when it has no MSI" }
       symbol "repo"    { description = "Linux: register packages.microsoft.com and install the distro package" }
       symbol "tarball" { description = "Linux: download the release tar.gz and extract it — the side-by-side method" }
     }
