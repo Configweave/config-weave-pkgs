@@ -48,10 +48,14 @@ fn validate(params: Value) -> Result[unit, string] {
         return Err("'path' must be the bare executable path without quotes; the resource quotes it. Put arguments in 'arguments'")
     }
     common::single_line("path", p)?
-    // A pre-split `path` still carrying its arguments would be registered as
-    // one quoted (and so nonexistent) executable.
-    if p != "" && !fs::is_file(p) && (p.contains(" -") || p.contains(" /")) {
-        return Err("'path' looks like it includes arguments ('" + p + "'); since the path/arguments split, put the executable in 'path' and the rest in 'arguments'")
+    // The executable may be installed by an earlier step. A spaced hyphen
+    // before .exe can be part of its directory or file name.
+    let path = p.to_lower()
+    if let Some(i) = path.find(".exe") {
+        let tail = path.slice(i + 4, path.len())
+        if tail.starts_with(" ") && tail.trim() != "" && !fs::is_file(p) {
+            return Err("'path' looks like it includes arguments ('" + p + "'); since the path/arguments split, put the executable in 'path' and the rest in 'arguments'")
+        }
     }
     common::single_line("arguments", common::param_str(params, "arguments", ""))?
     common::single_line("display_name", common::param_str(params, "display_name", ""))?

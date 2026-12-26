@@ -113,7 +113,7 @@ rules (epochs, `~`, `-release`); a value that reads as a range is an error.
   (Linux; needs svn installed).
 - `linux_system`: sysctl, hostname, timezone, locales, cron and fstab.
 - `linux_network`: hosts entries, firewalld/ufw rules and nftables
-  tables/chains/rules.
+  tables/chains/rules, saved over a reboot.
 - `linux_kde`: KDE Plasma KConfig entries.
 - `linux_python`: Python distributions installed with pip, in an existing
   virtual environment or through a chosen pip.
@@ -446,7 +446,7 @@ letters and digits only, and line breaks in any value are rejected.
 
 ### `linux_network`
 
-Hosts entries and firewall rules. 6 resources:
+Hosts entries and firewall rules. 7 resources:
 
 - `hosts_entry` — exactly one `/etc/hosts` line for an address, mapping it
   to exactly the given names in order. Lines match on their first field, so
@@ -465,15 +465,24 @@ Hosts entries and firewall rules. 6 resources:
   from `ufw show added`, so it works while ufw is inactive; enabling ufw is
   not managed.
 - `nftables_table`, `nftables_chain`, `nftables_rule` — the running nftables
-  ruleset; nothing is saved to `/etc/nftables.conf`. `family`, `type`,
-  `hook` and `policy` are symbols. A chain is compared on its type, hook,
-  priority and policy (from `nft -j`): a policy change is made in place,
-  and any other change recreates the chain, which drops its rules, so rule
-  steps for the chain should `require` the chain step. Rules compare as
-  text, ignoring whitespace and counter and quota state, so write them as
-  `nft list chain` prints them. When nft stores a rule in another form
-  (`tcp dport ssh` becomes `tcp dport 22`), apply removes the copy it added
-  and fails, naming the form to use.
+  ruleset, which a reboot empties unless an `nftables_saved` step follows.
+  `family`, `type`, `hook` and `policy` are symbols. A chain is compared on
+  its type, hook, priority and policy (from `nft -j`): a policy change is
+  made in place, and any other change recreates the chain, which drops its
+  rules, so rule steps for the chain should `require` the chain step. Rules
+  compare as text, ignoring whitespace and counter and quota state, so write
+  them as `nft list chain` prints them. When nft stores a rule in another
+  form (`tcp dport ssh` becomes `tcp dport 22`), apply removes the copy it
+  added and fails, naming the form to use.
+- `nftables_saved` — saves the running ruleset to the file that
+  `nftables.service` loads (read from the unit: `/etc/nftables.conf` on
+  Debian, Ubuntu and Arch, `/etc/sysconfig/nftables.conf` on Fedora and
+  RHEL) and enables the service, so the rules come back after a reboot. Let
+  one step per play `require` every other nftables step. It saves the whole
+  ruleset, replaces what the file held, and is not for a host where
+  firewalld, ufw or Docker manages rules. The service is not started and the
+  running rules are not touched. `ensure = :absent` disables the service and
+  leaves the file. Needs systemd.
 
 ### `linux_kde`
 
