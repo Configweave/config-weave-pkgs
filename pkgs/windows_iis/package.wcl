@@ -385,7 +385,7 @@ package "windows_iis" {
     param "port" { description = "TCP port" type = "int" default = 80 }
     param "host_header" { description = "Host header to match; empty matches any host" type = "string" default = "" }
     param "ssl_flags" {
-      description = "sslFlags: how an https binding finds its certificate"
+      description = "The lowest two bits of sslFlags: how an https binding finds its certificate. The other bits are the TLS settings below"
       type = "symbol"
       default = :none
 
@@ -394,6 +394,12 @@ package "windows_iis" {
       symbol "central_cert_store"    { description = "Take the certificate from the central certificate store by file name; certificate_thumbprint must be empty" }
       symbol "sni_central_cert_store" { description = "Server Name Indication with the central certificate store" }
     }
+    param "disable_http2" { description = "true turns HTTP/2 off for the binding, false turns it on. Omitted leaves it alone, as for each TLS setting below. These settings need protocol = :https, cannot be true with the central certificate store, and are compared in the configuration and in HTTP.sys. A setting this version of Windows does not support is an error" type = "bool" }
+    param "disable_ocsp_stapling" { description = "true turns OCSP stapling off for the binding, false turns it on" type = "bool" }
+    param "disable_quic" { description = "true turns QUIC, and so HTTP/3, off for the binding, false turns it on" type = "bool" }
+    param "disable_tls13" { description = "true turns TLS 1.3 over TCP off for the binding, false turns it on" type = "bool" }
+    param "disable_legacy_tls" { description = "true turns TLS 1.0 and 1.1 off for the binding, false turns them on where the system allows them" type = "bool" }
+    param "negotiate_client_certificate" { description = "true has HTTP.sys ask for the client certificate during the TLS handshake, false turns that off. Needs Windows Server 2025" type = "bool" }
     param "certificate_thumbprint" { description = "SHA-1 thumbprint of the certificate to bind; required for https unless certificate_subject is given or ssl_flags uses the central certificate store" type = "string" default = "" }
     param "certificate_subject" { description = "Subject of the certificate to bind, such as CN=www.example.com, looked up in certificate_store when certificate_thumbprint is empty. This is how a binding follows a certificate another step created, since a thumbprint is not known until then" type = "string" default = "" }
     param "certificate_store" {
@@ -4517,6 +4523,67 @@ package "windows_iis" {
       description = "Turning SNI on keeps the other flags"
       resource = "binding"
       properties { site = "Default Web Site" protocol = :https port = 8442 host_header = "weave-tls.local" ssl_flags = :sni certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "set_without_certificate" {
+      description = "Flags on a binding whose certificate the step does not name"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8443 disable_http2 = true disable_ocsp_stapling = true disable_quic = true disable_tls13 = true disable_legacy_tls = true }
+    }
+
+    step "set_in_configuration_only" {
+      description = "Flags that the configuration has and HTTP.sys lacks are drift"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8444 disable_tls13 = true disable_legacy_tls = true }
+    }
+
+    step "one_cleared" {
+      description = "false clears one flag and leaves the other"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8445 disable_tls13 = false certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "new_binding" {
+      description = "A new binding gets its flags"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8446 host_header = "weave-tls.local" ssl_flags = :sni disable_legacy_tls = true negotiate_client_certificate = true certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "http_refused" {
+      description = "The flags need an https binding"
+      resource = "binding"
+      expect = "error"
+      properties { site = "Default Web Site" port = 80 disable_tls13 = true }
+    }
+
+    step "central_store_refused" {
+      description = "IIS has no TLS flags with the central certificate store"
+      resource = "binding"
+      expect = "error"
+      properties { site = "Default Web Site" protocol = :https port = 8447 host_header = "weave-tls.local" ssl_flags = :sni_central_cert_store disable_tls13 = true }
+    }
+  }
+
+  // Windows Server 2022 has all TLS settings but the client certificate one.
+  // It takes the bit into the configuration and HTTP.sys never gets it.
+  test "binding_tls_flags_windows_2022" {
+    description = "On Windows Server 2022 the TLS settings of a binding converge, and one it does not support is an error"
+    template = "x86_64/windows-server-2022"
+    memory = "4GiB"
+    // cmd /C runs this: no inner double quotes, pipes or angle brackets.
+    setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; New-SelfSignedCertificate -DnsName weave-tls.local -CertStoreLocation Cert:\\LocalMachine\\My"
+
+    step "supported" {
+      description = "A new binding without TLS 1.3, legacy TLS, QUIC, HTTP/2 and OCSP stapling"
+      resource = "binding"
+      properties { site = "Default Web Site" protocol = :https port = 8441 disable_http2 = true disable_ocsp_stapling = true disable_quic = true disable_tls13 = true disable_legacy_tls = true certificate_subject = "CN=weave-tls.local" }
+    }
+
+    step "unsupported" {
+      description = "HTTP.sys does not take the client certificate setting over"
+      resource = "binding"
+      expect = "error"
+      properties { site = "Default Web Site" protocol = :https port = 8442 negotiate_client_certificate = true certificate_subject = "CN=weave-tls.local" }
     }
   }
 

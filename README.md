@@ -937,6 +937,12 @@ Behaviour worth knowing before writing a playbook:
   absent. So does an element of a site whose physical directory does not
   exist, unless `applicationHost.config` holds it for that site: IIS cannot
   remove it there until the directory is back, so that is an error.
+- **TLS settings of a `binding` are left alone unless named.** `ssl_flags`
+  says only how the certificate is found. `disable_http2`,
+  `disable_ocsp_stapling`, `disable_quic`, `disable_tls13`,
+  `disable_legacy_tls` and `negotiate_client_certificate` each own one
+  setting, and are compared both in the configuration and in HTTP.sys, which
+  enforces them.
 - **Secrets stay off the command line.** Passwords (app pool,
   anonymous authentication, virtual directory, PFX import, central
   certificate store) reach PowerShell through the environment and are
