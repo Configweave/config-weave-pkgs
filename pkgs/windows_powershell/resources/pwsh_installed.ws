@@ -381,6 +381,13 @@ fn install_winget(params: Value) -> Result[ApplyResult, string] {
         let v = version(params)?
         return Err("winget install " + winget_id(params) + " failed: " + no_msi(if v == "" { "(the newest release winget offers)" } else { v }))
     }
+    if out.code == common::winget_no_version_code() {
+        // winget lists neither every release without an MSI nor every one
+        // with an MSI, so GitHub decides. When it cannot be asked, winget's
+        // own error stands.
+        let v = version(params)?
+        if v != "" && !has_msi(v).unwrap_or(true) { return Err("winget install " + winget_id(params) + " failed: " + no_msi(v)) }
+    }
     winget_result("winget install " + winget_id(params), out)
 }
 
