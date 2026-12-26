@@ -1169,14 +1169,16 @@ partitions and change nothing, unless `allow_clear_other_partitions = true`
 is set as well. A partition without a drive letter or of an unknown type
 counts. EFI system, Microsoft Reserved and Recovery partitions do not, nor
 does the MBR extended partition that only contains others. When no volume is
-at `drive_letter`, one data partition on the selected disk is taken for the
-volume that drifted and needs only `allow_reformat`. With two or more, all of
-them count as others.
+at `drive_letter`, every data partition on the selected disk counts, also when
+there is only one. A step that changes the letter and the format of a volume
+at the same time therefore needs both parameters. A matching volume that is
+only moved to `drive_letter` needs neither.
 
 **Behaviour change:** `allow_reformat = true` alone used to clear a disk that
-holds other data partitions. Set `allow_clear_other_partitions = true` next
-to it for the old behaviour. Blank disks and disks with one volume behave as
-before.
+holds other data partitions, and a selected disk whose only data partition is
+not at `drive_letter`. Set `allow_clear_other_partitions = true` next to it for
+the old behaviour. Blank disks, and disks whose only data partition is the
+volume at `drive_letter`, behave as before.
 
 ### `windows_share`
 
