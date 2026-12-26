@@ -99,11 +99,18 @@ fn missing(w: Want) -> List[string] { [w.csr, w.ca, w.key].filter(|f| f != "" &&
 // No client accepts a certificate whose CA has expired, however long the
 // certificate itself is valid.
 fn require_ca(w: Want) -> Result[unit, string] {
-    if w.ca == "" { return Ok(()) }
-    x509::certificate(w.ca)?
-    if !x509::lasts(w.ca, 0)? { return Err("the CA certificate " + w.ca + " has expired") }
+    readable_ca(w)?
+    if ca_expired(w)? { return Err("the CA certificate " + w.ca + " has expired") }
     Ok(())
 }
+
+fn readable_ca(w: Want) -> Result[unit, string] {
+    if w.ca == "" { return Ok(()) }
+    x509::certificate(w.ca)?
+    Ok(())
+}
+
+fn ca_expired(w: Want) -> Result[bool, string] { Ok(w.ca != "" && !x509::lasts(w.ca, 0)?) }
 
 // The days of a new certificate: valid_days, or fewer when the CA ends
 // before that. The hour is for the time until openssl signs.
@@ -133,8 +140,13 @@ fn check(params: Value) -> Result[CheckResult, string] {
     // Earlier steps may install openssl and make the inputs; apply says so
     // if not.
     if !x509::installed() || !missing(w).is_empty() { return Ok(CheckResult::NotConfigured) }
-    require_ca(w)?
+    readable_ca(w)?
     let why = mismatch(w.path, w)?
+    // An earlier step may renew the CA certificate; apply says so if not.
+    if ca_expired(w)? {
+        log::warn("the CA certificate " + w.ca + " has expired")
+        return Ok(CheckResult::NotConfigured)
+    }
     if why == "" && files::attrs_ok(w.path, a)? { return Ok(CheckResult::AlreadyConfigured) }
     if why != "" { log::info(w.path + ": " + why) }
     Ok(CheckResult::NotConfigured)

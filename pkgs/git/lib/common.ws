@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use env
 use sys
@@ -81,6 +82,18 @@ fn git(params: Value, flags: string, key: string, rest: string) -> Result[CmdOut
     let cmd = "git config " + scope_flag(params)? + " " + flags + " -- " + q(key)
     if rest != "" { return shell::run(cmd + " " + rest, git_opts(params)?) }
     shell::run(cmd, git_opts(params)?)
+}
+
+// Whether check can read the configuration. git itself can be missing: every
+// step is checked before the first one is applied, so an earlier step can
+// still install it, and check answers "not configured". apply makes a missing
+// git an error. Bad parameters are errors in both.
+fn ready(params: Value) -> Result[bool, string] {
+    scope_flag(params)?
+    git_opts(params)?
+    if shell::run("git --version", Value::Null).is_ok() { return Ok(true) }
+    log::warn("git is not installed on this host")
+    Ok(false)
 }
 
 // A failed command's error: stderr, else stdout, always with the exit code.

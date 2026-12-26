@@ -60,7 +60,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     common::require_name("name", name)?
     let runlevel = common::param_str(params, "runlevel", "default")
     common::require_name("runlevel", runlevel)?
-    require_openrc()?
+    if let Err(why) = require_openrc() { return Ok(common::later(why)) }
     let p = script_path(name)
     if !common::want_present(params)? {
         if fs::lexists(p) { return Ok(CheckResult::NotConfigured) }

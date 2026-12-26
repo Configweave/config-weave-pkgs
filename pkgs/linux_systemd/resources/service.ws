@@ -37,7 +37,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     let body = common::param_str(params, "unit", "")
     if body != "" && !common::has_content(p, body) { return Ok(CheckResult::NotConfigured) }
     let en = common::desired_enabled(params)?
-    if en != "unmanaged" && !common::satisfies(unit, common::enablement(unit)?, en)? {
+    if en != "unmanaged" && !common::enabled_ok(unit, en)? {
         return Ok(CheckResult::NotConfigured)
     }
     let st = common::desired_state(params)?

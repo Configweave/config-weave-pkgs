@@ -6,6 +6,8 @@ use common
 
 fn unit() -> string { "nftables.service" }
 
+fn no_unit() -> string { unit() + " not found; is nftables installed?" }
+
 // Before `nft list ruleset` output in the saved file: loading the file
 // replaces the running rules instead of adding to them.
 fn header() -> string { "#!/usr/sbin/nft -f\n# Written by config-weave (linux_network.nftables_saved)\nflush ruleset\n" }
@@ -81,8 +83,8 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if is_on(state) { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
-    common::require_nft()?
-    if state == "" { return Err(unit() + " not found; is nftables installed?") }
+    if let Err(why) = common::require_nft() { return Ok(common::later(why)) }
+    if state == "" { return Ok(common::later(no_unit())) }
     if state == "enabled" && is_saved(saved_path()?, wanted()?) { return Ok(CheckResult::AlreadyConfigured) }
     Ok(CheckResult::NotConfigured)
 }
@@ -100,6 +102,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     }
     common::require_nft()?
     let state = enablement()?
+    if state == "" { return Err(no_unit()) }
     if state.starts_with("masked") { return Err(unit() + " is masked; unmask it before saving the ruleset") }
     let p = saved_path()?
     let text = wanted()?

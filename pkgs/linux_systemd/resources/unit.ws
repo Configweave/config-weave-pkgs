@@ -129,7 +129,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     if body != "" && !common::has_content(p, body) { return Ok(CheckResult::NotConfigured) }
     if masked == "unmasked" && is_mask_state(common::enablement(unit)?) { return Ok(CheckResult::NotConfigured) }
     let en = common::desired_enabled(params)?
-    if en != "unmanaged" && !common::satisfies(unit, common::enablement(unit)?, en)? { return Ok(CheckResult::NotConfigured) }
+    if en != "unmanaged" && !common::enabled_ok(unit, en)? { return Ok(CheckResult::NotConfigured) }
     if st == "running" {
         if !common::active(unit)? { return Ok(CheckResult::NotConfigured) }
         if body != "" && outdated(unit)? { return Ok(CheckResult::NotConfigured) }

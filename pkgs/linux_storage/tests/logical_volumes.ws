@@ -77,6 +77,14 @@ fn apply_fails(m: Machine, key: string, what: string, props: Value, needle: stri
     Ok(true)
 }
 
+// A tool that is not installed yet, which an earlier step can install.
+fn without_tool(m: Machine, tool: string, key: string, props: Value) -> Result[bool, string] {
+    sh(m, "p=$(command -v " + tool + ") && mv $p $p.cw")?
+    apply_fails(m, key, "without " + tool, props, "'" + tool + "' is not installed")?
+    sh(m, "p=$(command -v " + tool + ".cw) && mv $p $(dirname $p)/" + tool)?
+    Ok(true)
+}
+
 fn key() -> string { "linux_storage.lvm_logical_volume" }
 
 fn volume(name: string, size: string) -> Value { Value::Map(#{ "volume_group": s("cw-vg"), "name": s(name), "size": s(size) }) }
@@ -106,11 +114,12 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     let mounts = "grep -c ' /mnt/cw' /proc/mounts || true"
 
     apply_fails(m, key(), "no volume group", volume("my-data", "510MiB"), "there is no volume group cw-vg")?
+    without_tool(m, "lvs", key(), volume("my-data", "510MiB"))?
     already(m, key(), "nothing to remove without a volume group", gone("my-data", false))?
     sh(m, "vgcreate -q cw-vg " + d1 + " " + d2 + " && mkdir -p /mnt/cw1 /mnt/cw2 /mnt/cw3")?
     refused(m, key(), "bad name", volume("a/b", "1GiB"), "invalid 'name'")?
     refused(m, key(), "bad size", volume("my-data", "1G"), "invalid 'size'")?
-    refused(m, key(), "too large", volume("my-data", "1TiB"), "no room")?
+    apply_fails(m, key(), "too large", volume("my-data", "1TiB"), "no room")?
 
     // --- create, activate, ext4 ---------------------------------------------------
     converge(m, key(), "create, rounded up to whole extents", volume("my-data", "510MiB"))?
@@ -133,7 +142,8 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     expect_mib(m, "my-data", 2048, ext_mib("my-data"), 1536)?
     converge(m, key(), "a file system that is smaller than its volume", volume("my-data", "2GiB"))?
     expect_mib(m, "my-data", 2048, ext_mib("my-data"), 2048)?
-    refused(m, key(), "grow too far", volume("my-data", "1TiB"), "no room to grow")?
+    without_tool(m, "resize2fs", key(), volume("my-data", "3GiB"))?
+    apply_fails(m, key(), "grow too far", volume("my-data", "1TiB"), "no room to grow")?
 
     // --- make ext4 smaller, only when allowed and without losing data ---------------
     refused(m, key(), "smaller, not allowed", volume("my-data", "1GiB"), "allow_shrink")?
@@ -149,8 +159,10 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
 
     // --- a snapshot depends on its origin ----------------------------------------------
     sh(m, "umount /mnt/cw1 && lvcreate -q -y -s -l 10 -n cwsnap cw-vg/my-data")?
-    refused(m, key(), "remove a volume with a snapshot", gone("my-data", true), "cwsnap would go with it")?
-    refused(m, key(), "make a volume with a snapshot smaller", shrink("my-data", "512MiB"), "snapshots: cwsnap")?
+    refused(m, key(), "remove a volume with a snapshot, not allowed", gone("my-data", false), "allow_reformat")?
+    apply_fails(m, key(), "remove a volume with a snapshot", gone("my-data", true), "cwsnap would go with it")?
+    refused(m, key(), "make a volume with a snapshot smaller, not allowed", volume("my-data", "512MiB"), "allow_shrink")?
+    apply_fails(m, key(), "make a volume with a snapshot smaller", shrink("my-data", "512MiB"), "snapshots: cwsnap")?
     refused(m, key(), "a snapshot as a volume", volume("cwsnap", "1GiB"), "is a snapshot")?
     converge(m, key(), "remove the snapshot", gone("cwsnap", true))?
 
@@ -185,7 +197,7 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     converge(m, key(), "remove it", gone("cwrest", true))?
     converge(m, key(), "all the free space", volume("cwrest", ""))?
     expect(m, "no space is left", "vgs --noheadings -o vg_free_count cw-vg | tr -d ' '", "0")?
-    refused(m, key(), "no space for one more", volume("cwmore", ""), "no room")?
+    apply_fails(m, key(), "no space for one more", volume("cwmore", ""), "no room")?
 
     // --- absent -------------------------------------------------------------------------------
     refused(m, key(), "remove, not allowed", gone("cwxfs", false), "allow_reformat")?

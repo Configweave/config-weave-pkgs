@@ -9,8 +9,8 @@ fn ident(params: Value) -> Result[string, string] {
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {
-    common::require_nft()?
     let id = ident(params)?
+    if let Err(why) = common::require_nft() { return Ok(common::later(why)) }
     let exists = common::nft_list("", "table " + id)?.is_some()
     if exists == common::want_present(params)? { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }

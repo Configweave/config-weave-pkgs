@@ -68,6 +68,23 @@ fn tools(m: Machine) -> Result[string, string] {
         "if command -v dnf >/dev/null; then dnf install -y -q xfsprogs btrfs-progs dosfstools; else apt-get update -q && apt-get install -y -q fdisk xfsprogs btrfs-progs dosfstools; fi")
 }
 
+// apply must fail, where check cannot know it yet.
+fn apply_fails(m: Machine, key: string, what: string, props: Value, needle: string) -> Result[bool, string] {
+    let c = m.check_resource(key, props)?
+    if c.status != "not_configured" { return Err(m.name() + ", " + what + ": expected not_configured on check, got " + c.status + " (" + c.message + ")") }
+    let r = m.apply_resource(key, props)?
+    if r.status != "error" || !r.message.contains(needle) { return Err(m.name() + ", " + what + ": expected an error with '" + needle + "', got " + r.status + " (" + r.message + ")") }
+    Ok(true)
+}
+
+// A tool that is not installed yet, which an earlier step can install.
+fn without_tool(m: Machine, tool: string, key: string, props: Value) -> Result[bool, string] {
+    sh(m, "p=$(command -v " + tool + ") && mv $p $p.cw")?
+    apply_fails(m, key, "without " + tool, props, "'" + tool + "' is not installed")?
+    sh(m, "p=$(command -v " + tool + ".cw) && mv $p $(dirname $p)/" + tool)?
+    Ok(true)
+}
+
 fn part() -> string { "linux_storage.partition" }
 
 fn fsys() -> string { "linux_storage.filesystem" }
@@ -106,8 +123,13 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     refused(m, fsys(), "wipe the system disk", Value::Map(#{ "device": s(root), "ensure": s("absent"), "allow_reformat": yes() }), "disk with partitions")?
     expect(m, "the system disk is unchanged", "sfdisk --dump " + root, before)?
 
+    // --- what an earlier step can bring ----------------------------------------
+    without_tool(m, "sfdisk", part(), Value::Map(#{ "disk": s(d1), "number": Value::Int(1) }))?
+    without_tool(m, "blkid", fsys(), Value::Map(#{ "device": s(d1) }))?
+    apply_fails(m, part(), "missing disk", Value::Map(#{ "disk": s("/dev/cw-none"), "number": Value::Int(1) }), "there is no disk")?
+    apply_fails(m, fsys(), "missing device", Value::Map(#{ "device": s("/dev/cw-none") }), "there is no device /dev/cw-none")?
+
     // --- bad parameters --------------------------------------------------------
-    refused(m, part(), "missing disk", Value::Map(#{ "disk": s("/dev/cw-none"), "number": Value::Int(1) }), "there is no disk")?
     refused(m, part(), "bad size", Value::Map(#{ "disk": s(d1), "number": Value::Int(1), "size": s("10G") }), "invalid 'size'")?
     refused(m, part(), "logical partition", Value::Map(#{ "disk": s(d1), "number": Value::Int(5), "partition_style": s("mbr") }), "primary")?
     refused(m, part(), "name on MBR", Value::Map(#{ "disk": s(d1), "number": Value::Int(1), "partition_style": s("mbr"), "name": s("x") }), "needs partition_style")?
@@ -134,6 +156,9 @@ fn exercise(lab: Lab, vm: string) -> Result[bool, string] {
     already(m, part(), "an existing partition keeps its type and name", Value::Map(#{ "disk": s(d1), "number": Value::Int(2) }))?
     converge(m, part(), "type and name of a mounted partition", Value::Map(#{ "disk": s(d1), "number": Value::Int(1), "size": s("1GiB"), "type": s("lvm"), "name": s("cw-renamed") }))?
     expect_part(m, p1, "gpt 1 1024 e6d6d379-f507-44c2-a23c-238f2a3df928 cw-renamed")?
+
+    apply_fails(m, part(), "no room for one more", Value::Map(#{ "disk": s(d1), "number": Value::Int(4), "size": s("1GiB") }), "no room for partition 4")?
+    refused(m, part(), "larger than the disk", Value::Map(#{ "disk": s(d1), "number": Value::Int(4), "size": s("1TiB") }), "no room for partition 4")?
 
     // --- labels change in place, mounted and not -------------------------------
     converge(m, fsys(), "ext4 label, mounted", Value::Map(#{ "device": s(p1), "label": s("cwext2") }))?

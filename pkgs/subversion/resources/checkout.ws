@@ -11,11 +11,14 @@ use wc
 // revision, so a new HEAD is drift even though the working copy exists.
 // Every case apply would refuse (another URL, a directory that is not a
 // working copy, local state before an update or removal) is an error
-// from check too. The decision lives in wc::plan so the two can never
+// from check too, except an svn that is not installed: an earlier step can
+// still install it. The decision lives in wc::plan so the two can never
 // disagree.
 fn check(params: Value) -> Result[CheckResult, string] {
     let p = wc::plan(params)?
-    if p.get(0).unwrap_or("") == "converged" { return Ok(CheckResult::AlreadyConfigured) }
+    let action = p.get(0).unwrap_or("")
+    if action == "converged" { return Ok(CheckResult::AlreadyConfigured) }
+    if action == "wait" { log::warn("svn is not installed on this host") }
     Ok(CheckResult::NotConfigured)
 }
 
@@ -23,6 +26,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let p = wc::plan(params)?
     let action = p.get(0).unwrap_or("")
     if action == "converged" { return Ok(ApplyResult::Success) }
+    if action == "wait" { return Err("svn is not installed on this host") }
     let dest = wc::dest_param(params)?
     if action == "remove" {
         // plan has already proven this is the root of a clean working

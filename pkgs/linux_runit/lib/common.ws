@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use shell
 
@@ -8,6 +9,14 @@ use shell
 fn param_str(params: Value, key: string, fallback: string) -> string {
     if let Some(v) = params.get(key) { if let Some(s) = v.as_string() { return s } }
     fallback
+}
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
 }
 
 fn q(s: string) -> string { "'" + s.replace("'", "'\\''") + "'" }

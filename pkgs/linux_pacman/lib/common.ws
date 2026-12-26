@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use shell
 
@@ -23,6 +24,14 @@ fn param_list(params: Value, key: string) -> List[string] {
         }
     }
     out
+}
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
 }
 
 fn q(s: string) -> string { "'" + s.replace("'", "'\\''") + "'" }

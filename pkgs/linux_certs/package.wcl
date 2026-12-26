@@ -87,7 +87,7 @@ package "linux_certs" {
   }
 
   resource "certificate" {
-    description = "Ensure a certificate (X.509, PEM) exists for a request and does not expire soon. It is signed with the key of the request (self-signed: private_key) or by a CA whose key is on this host (ca_certificate and ca_private_key). Subject, names and usages come from the request; the serial number is random. The certificate is replaced when it expires within renew_before, when the request has another key, subject, name or usage, when the issuer differs, or when its signature does not verify. A new certificate is checked in the same way before it takes the place of the old one, which stays when the step fails. A CA signs every name the request asks for, so only trusted users may be able to write the request file; a request for a CA certificate is refused there and can only be self-signed. An expired CA certificate is an error, in check too, even when the certificate itself is still valid. A new certificate ends no later than its CA certificate: it gets fewer days than valid_days when the CA ends before that, and it is an error when it would then expire within renew_before. A file at path that is not empty and not a certificate in PEM or DER, or that also holds a private key, is never overwritten: the step is an error. A service that uses the certificate must be reloaded to see a new one. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
+    description = "Ensure a certificate (X.509, PEM) exists for a request and does not expire soon. It is signed with the key of the request (self-signed: private_key) or by a CA whose key is on this host (ca_certificate and ca_private_key). Subject, names and usages come from the request; the serial number is random. The certificate is replaced when it expires within renew_before, when the request has another key, subject, name or usage, when the issuer differs, or when its signature does not verify. A new certificate is checked in the same way before it takes the place of the old one, which stays when the step fails. A CA signs every name the request asks for, so only trusted users may be able to write the request file; a request for a CA certificate is refused there and can only be self-signed. An expired CA certificate is reported as not configured, and is an error when the step is applied, even when the certificate itself is still valid. A new certificate ends no later than its CA certificate: it gets fewer days than valid_days when the CA ends before that, and it is an error when it would then expire within renew_before. A file at path that is not empty and not a certificate in PEM or DER, or that also holds a private key, is never overwritten: the step is an error. A service that uses the certificate must be reloaded to see a new one. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
     script = "resources/certificate.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute path of the certificate (no .. segments, not a symlink)" type = "string" required = true }
@@ -101,7 +101,7 @@ package "linux_certs" {
     }
     param "csr" { description = "Absolute path of the certificate request (required when present). Only read" type = "string" default = "" }
     param "private_key" { description = "For a self-signed certificate: absolute path of the unencrypted private key of the request. Not together with ca_certificate and ca_private_key. Only read" type = "string" default = "" }
-    param "ca_certificate" { description = "Absolute path of the CA certificate in PEM; the first one in the file signs. It must not be expired: the step is then an error, in check too" type = "string" default = "" }
+    param "ca_certificate" { description = "Absolute path of the CA certificate in PEM; the first one in the file signs. One that has expired is reported as not configured, and is an error when the step is applied" type = "string" default = "" }
     param "ca_private_key" { description = "Absolute path of the unencrypted private key of ca_certificate. Only read" type = "string" default = "" }
     param "valid_days" { description = "Days a new certificate stays valid, 1 to 36500; fewer when the CA certificate ends before that. Must be longer than renew_before. An existing certificate's lifetime is not compared: renew_before decides when it is replaced" type = "int" default = 365 }
     param "renew_before" { description = "Replace the certificate once it expires within this span. Run the playbook more often than that" type = "duration" default = 30d }
@@ -1787,6 +1787,57 @@ SETUP
       description = "Deleting a key needs no openssl"
       resource = "private_key"
       properties { path = "/srv/gone.key" ensure = :absent }
+    }
+  }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // CA certificate that an earlier step has yet to renew.
+  test "ca_renewed" {
+    description = "certificate waits in check for an expired CA certificate that an earlier step renews"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+umask 022
+command -v openssl >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssl >/dev/null; }
+mkdir -p /srv/pki/renew /root/ca
+cd /srv/pki/renew
+for k in ca leaf; do openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $k.key; done
+openssl req -new -key leaf.key -subj /CN=leaf.cw-test.invalid -out leaf.csr
+openssl req -new -key ca.key -subj "/CN=CW Test CA" -addext basicConstraints=critical,CA:TRUE -out ca.csr
+# only openssl ca makes a certificate that has ended already
+cat > /root/ca/conf <<'CONF'
+[ca]
+default_ca = d
+[d]
+database = /root/ca/index
+new_certs_dir = /root/ca
+serial = /root/ca/serial
+default_md = sha256
+policy = p
+x509_extensions = e
+[p]
+commonName = supplied
+[e]
+basicConstraints = critical,CA:TRUE
+CONF
+: > /root/ca/index
+echo 01 > /root/ca/serial
+openssl req -new -key ca.key -subj "/CN=CW Test CA" -out /root/ca/csr
+openssl ca -batch -selfsign -config /root/ca/conf -keyfile ca.key -in /root/ca/csr -startdate 20200101000000Z -enddate 20210101000000Z -notext -out ca.crt
+if openssl x509 -noout -checkend 0 -in ca.crt; then exit 1; fi
+SETUP
+
+    step "ca" {
+      description = "Renew the CA certificate"
+      resource = "certificate"
+      properties { path = "/srv/pki/renew/ca.crt" csr = "/srv/pki/renew/ca.csr" private_key = "/srv/pki/renew/ca.key" }
+    }
+
+    step "leaf" {
+      description = "Sign a certificate with the renewed CA"
+      resource = "certificate"
+      requires = ["ca"]
+      properties { path = "/srv/pki/renew/leaf.crt" csr = "/srv/pki/renew/leaf.csr" ca_certificate = "/srv/pki/renew/ca.crt" ca_private_key = "/srv/pki/renew/ca.key" }
     }
   }
 }

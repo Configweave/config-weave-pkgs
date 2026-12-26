@@ -1,4 +1,5 @@
 use value
+use log
 use fs
 use shell
 
@@ -27,6 +28,14 @@ fn want_present(params: Value) -> Result[bool, string] {
     if e == "present" { return Ok(true) }
     if e == "absent" { return Ok(false) }
     Err("invalid 'ensure' value '" + e + "' (expected :present or :absent)")
+}
+
+// What check answers when something is missing that an earlier step can bring:
+// every step is checked before the first one is applied. apply makes the same
+// thing an error.
+fn later(why: string) -> CheckResult {
+    log::warn(why)
+    CheckResult::NotConfigured
 }
 
 // A failed command's error: stderr, else stdout (ufw and firewall-cmd

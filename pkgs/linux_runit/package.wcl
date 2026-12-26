@@ -7,7 +7,7 @@ package "linux_runit" {
   // install a definition without also deciding those, or manage an existing
   // service without supplying a run script.
   resource "service" {
-    description = "Ensure a runit service's run script, service-directory link and running state. The run script must be executable by everyone (a missing exec bit is restored with chmod a+x). Running state needs the service linked and a runsvdir supervising service_dir; `state = :running` on a service that stays unlinked is an error. When `run` is set and `state` is :running, a service started before its run script last changed is restarted with sv restart"
+    description = "Ensure a runit service's run script, service-directory link and running state. The run script must be executable by everyone (a missing exec bit is restored with chmod a+x). Running state needs the service linked and a runsvdir supervising service_dir; `state = :running` on a service that stays unlinked is an error. When `run` is set and `state` is :running, a service started before its run script last changed is restarted with sv restart. A host without sv is reported as not configured, and is an error when the step is applied"
     script = "resources/service.ws"
     concurrency = "exclusive"
     param "name" { description = "Service name, and the directory name under sv_dir and link name under service_dir: no '/', '\\', whitespace or glob characters, and no leading '.' or '-'" type = "string" required = true }
@@ -189,6 +189,41 @@ RUN
       resource = "service"
       expect = "error"
       properties { name = "cw-seeded" sv_dir = "etc/sv" ensure = :absent }
+    }
+  }
+
+  // Every step is checked before the first one is applied, so check meets a
+  // host where an earlier step has yet to install runit. Setup takes sv away
+  // and the first step brings it back.
+  test "new_runit" {
+    description = "service waits in check for a runit that an earlier step installs"
+    image = "alpine:3.23"
+    setup = "apk add -q runit >/dev/null 2>&1 && mv $(command -v sv) /root/sv && dirname $(command -v runsv) > /root/bin"
+
+    step "tool" {
+      description = "The missing tool arrives"
+      resource = "weave.execute"
+      properties { check = "command -v sv" run = "mv /root/sv $(cat /root/bin)/sv" }
+    }
+
+    step "service" {
+      description = "Install and link a service"
+      resource = "service"
+      requires = ["tool"]
+      properties { name = "cw-new" enabled = :enabled run = "#!/bin/sh\nexec sleep 3600\n" }
+    }
+  }
+
+  test "missing_runit" {
+    description = "Without runit, applying a service is an error"
+    image = "debian:12"
+    setup = "! command -v sv"
+
+    step "service" {
+      description = "There is no sv"
+      resource = "service"
+      expect = "error"
+      properties { name = "cw-new" run = "#!/bin/sh\nexec sleep 3600\n" }
     }
   }
 }
