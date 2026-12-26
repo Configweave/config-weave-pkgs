@@ -863,7 +863,15 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   an explicit `install_root`. `version = "latest"` tracks the channel's current
   release, read from PowerShell's `tools/metadata.json` on
   raw.githubusercontent.com (or `latest_url`) by check and apply alike: an older build is drift, and a
-  failed lookup is an error that names the URL. The archive methods need an
+  failed lookup is an error that names the URL. A newer installed build is
+  never downgraded. With `:msi` and `:winget` on the stable channel,
+  `"latest"` is the newest stable release that offers an MSI, looked up on
+  github.com: 7.7.0 and 7.7.1 have none. When a newer release has no MSI, the
+  step is still converged and the log names that release and `:zip`. `:zip`
+  follows the newest stable release. An exact version without an MSI is an
+  error with `:msi` and `:winget` that names the version and `:zip`, and so is
+  `"latest"` on the `:lts` and `:preview` channels when their release has no
+  MSI. The archive methods need an
   explicit `install_root` with `"latest"`. `:winget` runs the newest
   `winget.exe` under `WindowsApps`, so it works as SYSTEM, and asks for the
   MSI installer at machine scope so the build lands in the MSI's root.
