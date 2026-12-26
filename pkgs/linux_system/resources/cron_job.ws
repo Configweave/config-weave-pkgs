@@ -6,18 +6,17 @@ use shell
 
 // Prefer a standalone daemon over a BusyBox applet. A cron.d directory
 // can be installed by other packages even when no daemon is installed.
-fn busybox_cron() -> Result[bool, string] {
-    let busybox = false
+fn cron_backend() -> Result[string, string] {
+    let backend = "missing"
     for daemon in ["cron", "crond"] {
         let found = shell::bash("PATH=$PATH:/usr/sbin:/sbin; command -v " + daemon, Value::Null)?
         if !found.success { continue }
         let file = common::q(found.stdout.trim())
         let applet = shell::bash("test " + file + " -ef /bin/busybox || test " + file + " -ef /usr/bin/busybox", Value::Null)?
-        if !applet.success { return Ok(false) }
-        busybox = true
+        if !applet.success { return Ok("cron.d") }
+        backend = "busybox"
     }
-    if !busybox { return Err("cron_job requires cron or crond to be installed") }
-    Ok(true)
+    Ok(backend)
 }
 
 // cron reads only files whose names are
@@ -120,7 +119,8 @@ fn user_table(params: Value, name: string, write: bool) -> Result[bool, string] 
 fn check(params: Value) -> Result[CheckResult, string] {
     let name = common::param_str(params, "name", "")
     validate_name(name)?
-    if busybox_cron()? {
+    let backend = cron_backend()?
+    if backend == "busybox" {
         if user_table(params, name, false)? { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
@@ -130,13 +130,16 @@ fn check(params: Value) -> Result[CheckResult, string] {
         return Ok(CheckResult::AlreadyConfigured)
     }
     validate_entry(params)?
+    // An earlier step may install cron during apply.
+    if backend == "missing" { return Ok(CheckResult::NotConfigured) }
     if fs::is_file(p) && fs::read(p).unwrap_or("") == desired(params, name, false) + "\n" { Ok(CheckResult::AlreadyConfigured) } else { Ok(CheckResult::NotConfigured) }
 }
 
 fn apply(params: Value) -> Result[ApplyResult, string] {
     let name = common::param_str(params, "name", "")
     validate_name(name)?
-    if busybox_cron()? {
+    let backend = cron_backend()?
+    if backend == "busybox" {
         user_table(params, name, true)?
         return Ok(ApplyResult::Success)
     }
@@ -146,6 +149,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         return Ok(ApplyResult::Success)
     }
     validate_entry(params)?
+    if backend == "missing" { return Err("cron_job requires cron or crond to be installed") }
     fs::mkdir(path::parent(p))?
     common::write_atomic(p, desired(params, name, false) + "\n")?
     Ok(ApplyResult::Success)

@@ -243,7 +243,10 @@ Core system settings. 6 resources:
   that exists (Debian, Ubuntu, Arch), and uses `localedef` elsewhere (RHEL,
   Fedora: needs `glibc-locale-source` or a `glibc-langpack-*`). With
   neither, it errors. `:absent` comments the line out.
-- `cron_job` requires an installed `cron` or `crond`. Start the daemon
+- `cron_job` needs `cron` or `crond` when applying `:present`. Without either,
+  check reports `not_configured` for a valid job so an earlier step can
+  install cron. Apply fails if cron is still missing. Removal with `:absent`
+  still deletes a stale `/etc/cron.d/<name>` file. Start the daemon
   separately. Names must match `[A-Za-z0-9_-]+`. Standalone cron uses one
   `/etc/cron.d/<name>` file per job. Escape a literal `%` as `\%` there.
   With only BusyBox cron (as on Alpine), the resource uses `crontab` to
