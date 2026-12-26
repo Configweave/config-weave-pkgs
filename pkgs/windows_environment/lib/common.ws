@@ -74,8 +74,7 @@ fn check_length(name: string, text: string) -> Result[unit, string] {
 // variable is stored by then, so a failure is a warning: a failed step would
 // find nothing left to do on the next run.
 fn notify() {
-    let script =
-        "$ErrorActionPreference = 'Stop'\n" +
+    let script = "$ErrorActionPreference = 'Stop'\n" +
         "Add-Type -Namespace CwEnv -Name Native -MemberDefinition '[DllImport(\"user32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, UIntPtr wparam, string lparam, uint flags, uint timeout, out UIntPtr result);'\n" +
         "$result = [UIntPtr]::Zero\n" +
         // HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG, one second for
