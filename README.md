@@ -860,7 +860,8 @@ Behaviour worth knowing before writing a playbook:
   certificate store) reach PowerShell through the environment and are
   masked in the log. Write-only passwords are compared where IIS hands them
   back decrypted; the central certificate store keeps a salted hash of what
-  it last wrote.
+  it last wrote, in a registry key that only SYSTEM and Administrators can
+  read, until the store is disabled.
 - **Certificates.** `binding` checks both the configured certificate hash
   and the HTTP.sys binding. `self_signed_certificate` only ever matches
   self-signed certificates (issuer equal to subject) and, when it replaces
@@ -1627,10 +1628,30 @@ authentication. `sql_password` reaches `sqlcmd` through `SQLCMDPASSWORD`, and
 batches go in on stdin, so neither appears on a command line.
 The package disables `sqlcmd` variable substitution with `-x` so SQL Server
 receives literal `$(...)` text in login passwords and Agent job commands.
-`trust_server_certificate` defaults to true for a local engine's self-signed
-certificate; set it false for a remote server with a CA-issued one. Every
-T-SQL resource needs `sqlcmd`, so run `instance` first or install the tools
-yourself.
+Every T-SQL resource needs `sqlcmd`, so run `instance` first or install the
+tools yourself.
+
+`trust_server_certificate = true` accepts the server certificate without
+validating it (`sqlcmd -C`), and `false` validates it over an encrypted
+connection (`sqlcmd -N`). When it is omitted, the certificate is trusted only
+if `server` names this machine: empty, `(local)`, `localhost`, a loopback
+address or the machine's own host name (on Windows also with its domain).
+`reporting_services_config` applies this to `database_server`.
+`mds_database` and `mds_web_application` take the param too, for the queries
+they run through `sqlcmd`.
+
+**Breaking changes in the defaults.** An explicit value in the playbook always
+wins.
+
+- `login`: `check_policy` now defaults to true (it was false), as in SQL
+  Server itself. A SQL login that omits it gets the password policy, also when
+  the login exists already, and a password that the policy refuses is an
+  error. `check_policy = false` gives the old behaviour.
+- `trust_server_certificate`: the certificate of another server is now
+  validated (it was always trusted). `trust_server_certificate = true` gives
+  the old behaviour, for example for a remote engine with a self-signed
+  certificate. An explicit `false` is now also enforced by go-sqlcmd and the
+  ODBC `sqlcmd` before version 18, which did not validate without `-N`.
 
 **Not changed in place.** These differences are reported as errors, never
 ignored:
@@ -1659,19 +1680,19 @@ are not compared on an existing instance. With `config_file` no engine
 sub-feature is compared. Database Mail cannot read back an
 SMTP password, so bump `password_revision` to push a new one.
 
-Tests: five container tests (`config_converges`, `reconcile`, `replication`,
-`replication_absent`, `availability_group`) run against the official 2022
-image, and two (`linux_restart_fails`, `linux_restart_retried`) with a
-stand-in `mssql-conf` and `systemctl`. Three Ubuntu 24.04 VM tests cover the
-Linux install, a missing `sqlcmd` and removal. `win_tools_added` covers a
-missing `sqlcmd` on Windows, and the
-`analysis_services_setting` Windows VM test edits two seeded `msmdsrv.ini`
-files and compares them byte for byte. The `win_install` vmlab scenario
-covers the Windows install, instance reconcile, TCP restart and availability
-group; `win_bi` covers Analysis Services, Reporting Services and Master Data
-Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
-`win_reconcile` covers failed restarts, added features and a missing
-`sqlcmd` on an existing engine. Two scenarios need no SQL Server media:
+Tests: seven container tests (`config_converges`, `reconcile`, `replication`,
+`replication_absent`, `availability_group`, `server_certificate`,
+`server_certificate_go_sqlcmd`) run against the official 2022 image, and two
+(`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
+and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing
+`sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows,
+and the `analysis_services_setting` Windows VM test edits two seeded
+`msmdsrv.ini` files and compares them byte for byte. The `win_install` vmlab
+scenario covers the Windows install, instance reconcile, TCP restart and
+availability group; `win_bi` covers Analysis Services, Reporting Services and
+Master Data Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
+`win_reconcile` covers failed restarts, added features and a missing `sqlcmd`
+on an existing engine. Two scenarios need no SQL Server media:
 `win_restart_retry` covers failed restarts with stand-in services, and
 `win_download_checks` what `instance` runs from a URL.
 
