@@ -872,7 +872,12 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   exact release installs directly, and any other range installs the newest
   release inside it, listed from the release tags of PowerShell's git
   repository (`~7.4` is the newest 7.4 patch); the archive methods then need
-  an explicit `install_root`. A range picks only releases of `channel`. On
+  an explicit `install_root`. With `:msi`, `:winget` and `:repo` an exact
+  version must be a release of `channel`: a pre-release on `:stable` or
+  `:lts`, or a stable release on `:preview`, is an error that names the right
+  channel, also with `url`. `:zip` and `:tarball` install any exact version
+  into their own root on every channel, and `ensure = :absent` ignores the
+  version. A range picks only releases of `channel`. On
   `:preview` these are the pre-releases (`-preview.N` and `-rc.N`), so the
   range must name one: `>=7.6.0-preview.2` can, `^7` cannot. On `:stable` and
   `:lts` they are the other releases, but `:zip` and `:tarball` also take a
@@ -1845,10 +1850,12 @@ resource that creates something takes `ensure = :absent`.
   the recorded value and gives the `setup.exe` command that uninstalls it, and
   the next run installs it again. `POLYBASE` on SQL Server 2022 can only be
   installed by an administrator account: setup fails for SYSTEM, so adding it
-  to an existing engine is refused then before setup starts. The engine
-  restarts after `POLYBASE` is added to it. A machine can have it on one
-  instance only. An existing engine without
-  `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
+  to an existing engine is refused then before setup starts. A new instance
+  with it is refused too when the machine is in no domain and the product
+  version of `setup.exe` is 16.0. The engine restarts after `POLYBASE` is added to it.
+  When that run ends in an error because setup did not record another feature,
+  the next run restarts it. A machine can have it on one instance only. An
+  existing engine without `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
   and `as_data_dir`/`as_log_dir`/`as_temp_dir`/`as_backup_dir`; an AS-only
   install gets no engine options. Linux derives the repository from
   `/etc/os-release` and sets the collation at `mssql-conf setup`. On an
@@ -1953,7 +1960,8 @@ sub-feature in `features`, was left not completely installed by an earlier
 setup run is an error now. It used to give at most a warning, and the step
 could be green. Run the uninstall command
 that the error gives, and then the step again. For the engine this removes the
-instance, so back up its databases first.
+instance, so back up its databases first. A step with `config_file` is not
+checked for this, neither for a sub-feature nor for the engine.
 
 **Not changed in place.** These differences are reported as errors, never
 ignored:
@@ -1979,7 +1987,8 @@ restarted. A restart by hand counts too, and `restart = false` leaves no mark.
 Shared features (`IS`, `MDS`, …) in `features`, the parts of the code `SQL`
 and engine codes not named above are installed only with their component, and
 are not compared on an existing instance. With `config_file` no engine
-sub-feature is compared. Database Mail cannot read back an
+sub-feature is compared, and neither a sub-feature nor the engine is checked
+for being not completely installed. Database Mail cannot read back an
 SMTP password, so bump `password_revision` to push a new one.
 
 Tests: eight container tests (`config_converges`, `reconcile`, `permissions`,
@@ -1995,10 +2004,13 @@ scenario covers the Windows install, instance reconcile, TCP restart and
 availability group; `win_bi` covers Analysis Services, Reporting Services and
 Master Data Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
 `win_reconcile` covers failed restarts, added features and a missing `sqlcmd`
-on an existing engine. Two scenarios need no SQL Server media:
-`win_restart_retry` covers failed restarts, an Agent left stopped and a
-feature that setup did not record, with stand-ins for the services, `sqlcmd`
-and setup, and `win_download_checks` what `instance` runs from a URL.
+on an existing engine; `win_polybase` covers `POLYBASE` on SQL Server 2022,
+its refusal for SYSTEM, and a feature or an engine that is not completely
+installed. Two scenarios need no SQL Server media:
+`win_restart_retry` covers failed restarts, an Agent left stopped, a feature
+that setup did not record or not as completely installed, and `POLYBASE`, with
+stand-ins for the services, `sqlcmd` and setup, and `win_download_checks` what
+`instance` runs from a URL.
 
 ## Development
 
