@@ -1258,7 +1258,9 @@ Windows Update itself, and the Group Policy values that steer it. 4 resources:
   downloads and installs to network logon sessions (SSH, WinRM). It accepts
   EULAs, skips updates that would ask for user input, loops up to five passes
   as later updates become applicable, and logs each update's result code and
-  HRESULT. It returns `reboot_required` when an install needs a restart, so a
+  HRESULT. While another installation runs, such as an automatic update,
+  Windows refuses the install: `apply` tries again every 30 seconds, for up to
+  30 minutes. It returns `reboot_required` when an install needs a restart, so a
   playbook loops apply, reboot, apply until nothing is pending. The default
   `query` is `IsInstalled=0 and IsHidden=0 and Type='Software'` (no drivers);
   `source` picks `:default` (WSUS when policy names one),
@@ -1750,7 +1752,8 @@ version line; use `setup.exe modifySettings`). `product_key` and
 back from an instance.
 
 Tests: four grouped VM tests install Build Tools 2022 with its MSBuild
-workload, add a component, trim it again with `exact`, and uninstall.
+workload, add a component, trim it again with `exact`, and uninstall. One
+more installs it on Windows Server 2022.
 
 ### `vsix`
 
@@ -1796,7 +1799,7 @@ in the shape of the SSAS/SSRS project extensions) plus one Marketplace
 extension, and the portable VS Code zip with a local package for another
 user and one pinned Marketplace extension. Visual Studio 2022 only takes
 VSIX v3 packages (with `manifest.json` and `catalog.json`), so the test
-packages carry both.
+packages carry both. The VS Code installs also run on Windows Server 2022.
 
 ### `mssql`
 
@@ -1967,8 +1970,8 @@ Tests: eight container tests (`config_converges`, `reconcile`, `permissions`,
 `server_certificate_go_sqlcmd`) run against the official 2022 image, and two
 (`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
 and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing
-`sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows,
-and the `analysis_services_setting` Windows VM test edits two seeded
+`sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows
+(`win_tools_added_server2022` on Windows Server 2022), and the `analysis_services_setting` Windows VM test edits two seeded
 `msmdsrv.ini` files and compares them byte for byte. The `win_install` vmlab
 scenario covers the Windows install, instance reconcile, TCP restart and
 availability group; `win_bi` covers Analysis Services, Reporting Services and

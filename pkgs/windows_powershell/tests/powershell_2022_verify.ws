@@ -10,7 +10,7 @@ fn verify(facts: Value) -> Result[bool, string] {
         "$version = & $pwsh -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'\n" +
         "if ($version -ne '7.5.4') {{ $bad.Add('pwsh reports ' + $version) }}\n" +
         "if (@(Get-PSSessionConfiguration -Name PowerShell.7* -ErrorAction SilentlyContinue).Count -lt 1) {{ $bad.Add('no PowerShell 7 endpoint is registered') }}\n" +
-        "$policy = & $pwsh -NoProfile -NonInteractive -Command 'Get-ExecutionPolicy -Scope LocalMachine'\n" +
+        "$policy = (Get-Content -Raw 'C:\\Program Files\\PowerShell\\7\\powershell.config.json' | ConvertFrom-Json).'Microsoft.PowerShell:ExecutionPolicy'\n" +
         "if ($policy -ne 'AllSigned') {{ $bad.Add('the PowerShell 7 machine policy is ' + $policy) }}\n" +
         "$policy = [string](Get-ItemProperty HKCU:\\Software\\Microsoft\\PowerShell\\1\\ShellIds\\Microsoft.PowerShell).ExecutionPolicy\n" +
         "if ($policy -ne 'RemoteSigned') {{ $bad.Add('the Windows PowerShell user policy is ' + $policy) }}\n" +
