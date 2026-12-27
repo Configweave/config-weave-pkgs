@@ -123,7 +123,7 @@ fn rule_users(p: string) -> Result[List[string], string] {
 }
 
 fn mixed_err(p: string, user: string) -> string {
-    p + " holds more than one rule for " + user + " alone. Nothing is changed: move everything else to another file by hand"
+    p + " holds more than a rule for " + user + " alone. Nothing is changed: move everything else to another file by hand"
 }
 
 // Whether a dotted user's rule is still in the file of an earlier version.
