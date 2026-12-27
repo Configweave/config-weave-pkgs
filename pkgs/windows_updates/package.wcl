@@ -29,10 +29,17 @@ package "windows_updates" {
   // Administrators can open. The time of the last drained run is in the
   // registry, under HKLM\SOFTWARE\config-weave\update-stamps.
   //
+  // Windows refuses an install (0x80240016) while another one runs, such as
+  // an automatic update. `apply` then searches and tries again every 30
+  // seconds, up to 60 times (30 minutes) in one run. These tries do not count
+  // as passes.
+  //
   // `apply` returns `reboot_required` when an install needs a restart, and
-  // fails when updates are still pending after a pass that installed
-  // nothing, naming each failed update. It has **no timeout**: a large
-  // update wave can run for hours, and the step waits for it.
+  // when Windows refuses an install because it wants a restart first. It
+  // fails when updates are still pending after a pass that installed nothing
+  // for another reason, or when Windows still refuses after the last try, and
+  // names each failed update. Otherwise it has **no timeout**: a large update
+  // wave can run for hours, and the step waits for it.
   resource "updated" {
     description = "Install outstanding Windows Updates when the last full run is older than max_age"
     script = "resources/updated.ws"

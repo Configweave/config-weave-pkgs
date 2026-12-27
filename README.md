@@ -1260,11 +1260,14 @@ Windows Update itself, and the Group Policy values that steer it. 4 resources:
   as later updates become applicable, and logs each update's result code and
   HRESULT. While another installation runs, such as an automatic update,
   Windows refuses the install: `apply` tries again every 30 seconds, for up to
-  30 minutes. It returns `reboot_required` when an install needs a restart, so a
-  playbook loops apply, reboot, apply until nothing is pending. The default
+  30 minutes, and then fails. It returns `reboot_required` when an install
+  needs a restart, and when Windows refuses an install because it wants a
+  restart first, so a playbook loops apply, reboot, apply until nothing is
+  pending. The default
   `query` is `IsInstalled=0 and IsHidden=0 and Type='Software'` (no drivers);
   `source` picks `:default` (WSUS when policy names one),
-  `:windows_update` or `:microsoft_update`. There is no timeout. The task's
+  `:windows_update` or `:microsoft_update`. An install that runs has no
+  timeout. The task's
   script and log are in `C:\Program Files\config-weave\windows-updates`,
   which only SYSTEM and Administrators can open. The time of the last drained
   run is in the registry, under `HKLM\SOFTWARE\config-weave\update-stamps`.
@@ -2006,9 +2009,10 @@ while iterating — the container tests need no template at all. That is why `ju
 `ci::check`: it is KVM-bound and slow, so convergence stays a deliberate human
 action and the merge bar does not claim to prove it.
 
-The Windows and SQL Server tests run on Windows Server 2025. Each of these
-packages also has at least one small test on Windows Server 2022, with `2022`
-in its name. No test runs on a Windows client or on an older server.
+The Windows tests run on Windows Server 2025. `mssql`, `visual_studio`, `vsix`
+and each `windows_*` package also have at least one small test on Windows
+Server 2022, with `2022` in its name. No test runs on a Windows client or on an
+older server.
 
 A Windows test also needs a Windows build of config-weave to copy into the
 guest. config-weave finds the installed release exe at
