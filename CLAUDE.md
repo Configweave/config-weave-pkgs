@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-Project context for Claude Code.
+Follow [AGENTS.md](AGENTS.md) for the branch and pull request workflow,
+commit subjects, validation, convergence tests and releases.
 
 ## Project Purpose
 
@@ -26,8 +27,7 @@ pkgs/<name>/
   tests/<t>.ws              # optional verify() / scenario drivers
 ```
 
-`.just/` holds the command runner's modules — `.just/ci/mod.just` is the merge
-bar (see Conventions), `.just/shared.just` the helpers modules import.
+The `just` modules in `.just/` import helpers from `.just/shared.just`.
 
 `playbook.wcl` at the root is the validation/documentation harness only — two
 `gather` blocks and one container-safe `baseline` play. It is not part of the
@@ -48,33 +48,16 @@ gitignored, so a package's documentation *is* its doc cells in `package.wcl`.
   a **symbol**, so it must be written `:absent` — the string spelling
   `"absent"` is a validation error. Every symbol param declares its legal
   values.
-- **just** as command runner. `just ci::check` is the **merge bar** — the whole
-  gate a change must pass before it can land. Today it is `ci::validate` alone:
-  a pure WCL parse, schema check and wscript compile, with no network, VM or
-  sudo, so it is safe to run unattended. `just check` and `just validate` at the
-  top level delegate to it, so there is one definition of the gate, not two.
-  The VM-backed `just test` is deliberately *outside* the bar — see below.
-- The `config-weave` binary comes from `PATH` (`just install-tool` installs it
-  from GitHub). Override it to develop the two repos together:
-  `CONFIG_WEAVE=../config-weave/target/debug/config-weave just check`.
-- Conventional Commits, scoped by package (`feat(windows_iis): …`,
-  `fix(tests): …`), with `!` for breaking changes. This library breaks
-  compatibility often and marks it.
 
-## Testing
+## Adding a resource or module
 
-`just test` **unfiltered runs everything**, including container tests
-(`image`), full Linux and Windows VM tests (`template`) and multi-VM
-scenarios (`mssql:win_bi` alone takes about an hour). It needs vmlab, KVM and the
-templates the VM tests name, so it is not safe to run unattended.
+Declare the resource, its parameters and its script path in `package.wcl`.
+Implement `check()` and `apply()` in the resource script. Put shared
+wscript modules in `lib/<module>.ws` within the package and import them
+with `use <module>`. See `pkgs/linux_certs/lib/common.ws` and
+`pkgs/linux_certs/resources/private_key.ws` for an example.
 
-Scope it with a filter instead: `just test linux_files` for a whole package, or
-`just test mssql:config_converges` for a single test.
-
-That is why `test` is not in `ci::check`: package convergence is something to
-watch, not something to retry blind in a fix loop. Passing the merge bar is not
-evidence that a package converges.
-
-This repo has no CI of its own, so `ci::check` *defines* the merge bar rather
-than mirroring a workflow; it is run for this repo on a schedule from the
-aciddog workspace, which files a ticket when it fails.
+Include the package documentation and a test declaration covering the
+behavior. Use a verification script in `tests/` when the test needs
+additional assertions. Update the package entry in `README.md` when
+its public behavior changes.

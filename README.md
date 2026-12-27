@@ -2003,19 +2003,22 @@ and setup, and `win_download_checks` what `instance` runs from a URL.
 ## Development
 
 ```sh
-just ci::check          # the merge bar: everything a change must pass
-just validate           # the one part it is made of, run on its own
+just ci::check          # validate all packages and the harness playbook
+just validate           # run validation directly
 just test               # everything: container tests, VM tests and scenarios
 just test linux_files   # one package
 just test mssql:config_converges   # one test
 just docs
 ```
 
-Every test runs in a disposable vmlab instance. A test declaring `image`
-provisions a **container** — the OCI image booted in a micro-VM, ready in
-seconds; one declaring `template` provisions a full **VM**, which is what
-anything needing a real init system, its own kernel, a reboot or a Windows
-guest uses. An unfiltered `just test` runs both kinds plus the scenarios, so
+Run the [convergence tests](AGENTS.md#test-resource-changes) for each
+resource you add or change.
+
+Every test runs in a disposable vmlab instance and requires KVM. For a
+**container** test declaring `image`, vmlab boots the OCI image in a
+micro-VM. A test declaring `template` provisions a full **VM** for tests
+that need a real init system, their own kernel, a reboot or a Windows guest.
+An unfiltered `just test` runs both kinds plus the scenarios, so
 it needs vmlab with the `x86_64/alpine-3.23`, `x86_64/debian-13`,
 `x86_64/fedora-44`, `x86_64/ubuntu-24.04`, `x86_64/windows-server-2025` and
 `x86_64/windows-server-2022` templates. Filter to a package or `package:test`

@@ -1,7 +1,5 @@
-# The config-weave binary. Defaults to a PATH lookup (`just install-tool`
-# installs it from GitHub) rather than a sibling build tree, because a ticket
-# worktree lives at <repo>/.tree/<ticket> where a relative `../` path resolves
-# to nothing. Point it at a local build to develop the two together:
+# Find config-weave on PATH by default (`just install-tool` installs it
+# from GitHub). To develop both repositories together, use a local build:
 #   CONFIG_WEAVE=../config-weave/target/debug/config-weave just check
 export CONFIG_WEAVE := env("CONFIG_WEAVE", "config-weave")
 
