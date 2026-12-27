@@ -7,8 +7,8 @@ use common
 // partition of the whole disk at a drive letter and format it. The safety
 // rules decide everything else: the boot and system disks are never
 // touched, a disk that is not blank is only wiped with allow_reformat, and
-// a disk that holds another data partition than the volume of the step only
-// with allow_clear_other_partitions as well.
+// a disk that holds another data partition than the volume at the drive
+// letter only with allow_clear_other_partitions as well.
 
 struct Want {
     disk: string,
@@ -169,7 +169,8 @@ fn data_partitions(disk: Value, own: int) -> string {
 }
 
 // The rule for every step that clears a disk that is not blank. `lost`
-// names the partitions the step does not name, "" when there are none.
+// names the data partitions other than the volume at the drive letter, ""
+// when there are none.
 fn allow_clear(w: Want, disk: int, what: string, lost: string) -> Result[unit, string] {
     if lost == "" {
         if w.allow { return Ok(()) }
@@ -177,7 +178,7 @@ fn allow_clear(w: Want, disk: int, what: string, lost: string) -> Result[unit, s
     }
     if w.allow && w.allow_others { return Ok(()) }
     let need = if w.allow { "allow_clear_other_partitions = true" } else if w.allow_others { "allow_reformat = true" } else { "allow_reformat = true and allow_clear_other_partitions = true" }
-    Err(what + ". That clears the whole of disk " + str(disk) + ", which also holds " + lost + "; set " + need + " to allow losing the data on all of them")
+    Err(what + ". That clears the whole of disk " + str(disk) + ", including " + lost + "; set " + need + " to allow losing the data on all of it")
 }
 
 fn also(lost: string) -> string { if lost == "" { "" } else { "; also clearing " + lost } }
@@ -245,10 +246,10 @@ fn plan(w: Want) -> Result[Plan, string] {
             return Ok(Plan { action: "letter", disk: n, partition: common::get_int(p, "partition"), why: "disk " + str(n) + "'s volume is not at " + w.letter + ":" })
         }
     }
-    // One data partition is taken for the step's own volume that drifted.
-    // With more, nothing tells which one is, so all of them count as others.
+    // No volume is at the drive letter, so every data partition counts as
+    // another one, also when it is the only one.
     let count = common::get_list(sel_disk, "data").len()
-    let lost = if count > 1 { data_partitions(sel_disk, -1) } else { "" }
+    let lost = data_partitions(sel_disk, -1)
     let desc = common::get_str(sel_disk, "style") + ", " + str(count) + " data partition(s)"
     allow_clear(w, n, "disk " + str(n) + " is not blank (" + desc + "), and creating volume " + w.letter + ": on it destroys everything on it", lost)?
     Ok(Plan { action: "reformat", disk: n, partition: -1, why: "disk " + str(n) + " holds " + desc + also(lost) })

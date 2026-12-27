@@ -2,7 +2,8 @@
 // second partition (tests/disk-lab). Each case lays out a disk with E: and
 // P:, runs one step that names only E: (or a free letter), and then looks
 // for the file on P:. Every case runs, so one failure shows the whole set.
-// Then the clear is allowed with allow_clear_other_partitions.
+// Then the clear is allowed with allow_clear_other_partitions. The last part
+// does the same on a disk with P: as its only partition.
 // The disk is selected by number, because vmlab can give all disks of a VM
 // the same UniqueId.
 
@@ -49,6 +50,39 @@ fn lay_out(m: Machine, id: string) -> Result[string, string] {
 fn single(m: Machine, id: string, gpt_type: string) -> Result[string, string] {
     lay_out(m, id)?
     ps(m, "$n = " + id + "; Remove-Partition -DriveLetter P -Confirm:$false; New-Partition -DiskNumber $n -Size 500MB -GptType '" + gpt_type + "' | Out-Null")
+}
+
+// P: as in lay_out, as the only partition of the disk.
+fn only_p(m: Machine, id: string) -> Result[string, string] {
+    lay_out(m, id)?
+    ps(m, "Remove-Partition -DriveLetter E -Confirm:$false")
+}
+
+// A step for the free letter H: that does not match P:, so P: must be cleared.
+fn drifted_h(id: string, allow: bool, allow_others: bool) -> Map[string, Value] {
+    #{ "disk": s(id), "drive_letter": s("H"), "label": s("Data"), "allocation_unit_size": Value::Int(65536), "allow_reformat": Value::Bool(allow), "allow_clear_other_partitions": Value::Bool(allow_others) }
+}
+
+// drifted_h fails without both parameters, names the partition with `needle`
+// and the missing parameter, and changes nothing. Returns what went wrong.
+fn refuses_h(lab: Lab, m: Machine, id: string, name: string, needle: string) -> Result[List[string], string] {
+    let bad: List[string] = []
+    let before = layout(m, id)?
+    let cases = [[false, false], [false, true], [true, false]]
+    for c in cases {
+        let allow = c.get(0).unwrap_or(false)
+        let others = c.get(1).unwrap_or(false)
+        let missing = if others { "allow_reformat = true" } else { "allow_clear_other_partitions = true" }
+        let what = name + ", allow_reformat = " + str(allow) + ", allow_clear_other_partitions = " + str(others)
+        let k = m.check_resource(key(), Value::Map(drifted_h(id, allow, others)))?
+        let a = m.apply_resource(key(), Value::Map(drifted_h(id, allow, others)))?
+        let same = layout(m, id)? == before
+        lab.log(what + ": check " + k.status + ", apply " + a.status + " (" + a.message + "); disk unchanged: " + str(same))
+        if !same { bad.push(what + ": the disk was changed (" + a.status + ")") }
+        if k.status != "error" || !k.message.contains(needle) || !k.message.contains(missing) { bad.push(what + ": check: " + k.status + " (" + k.message + ")") }
+        if a.status != "error" || !a.message.contains(needle) || !a.message.contains(missing) { bad.push(what + ": apply: " + a.status + " (" + a.message + ")") }
+    }
+    Ok(bad)
 }
 
 // Everything a refused step must leave as it is.
@@ -161,5 +195,34 @@ fn run(lab: Lab) -> Result[bool, string] {
     free.insert("allow_clear_other_partitions", Value::Bool(true))
     converge(m, "allowed free letter", free)?
     if kept(m)? { return Err("after the allowed free letter P: is still there") }
+
+    // --- P: is the only partition, and the step names a free letter ------------
+    only_p(m, id)?
+    let bad = refuses_h(lab, m, id, "only P:", "(P:, label 'Keep'")?
+    if !kept(m)? { bad.push("only P:: the file on P: was lost") }
+
+    // --- ... also when that partition has no drive letter ----------------------
+    only_p(m, id)?
+    ps(m, "Get-Partition -DriveLetter P | Remove-PartitionAccessPath -AccessPath 'P:\\'")?
+    for b in refuses_h(lab, m, id, "only partition, no letter", "(no drive letter, label 'Keep'")? { bad.push(b) }
+    if bad.len() > 0 { return Err(bad.join(" | ")) }
+    ps(m, "Get-Partition -DiskNumber " + id + " | Where-Object {{ ($_ | Get-Volume -ErrorAction SilentlyContinue).FileSystemLabel -eq 'Keep' }} | Set-Partition -NewDriveLetter P")?
+    if !kept(m)? { return Err("only partition, no letter: the file on it was lost") }
+
+    // --- a matching volume is moved in place, with no parameter ----------------
+    converge(m, "move in place", #{ "disk": s(id), "drive_letter": s("H"), "label": s("Keep") })?
+    let moved = ps(m, "[string][IO.File]::Exists('H:\\keep.txt') + '|' + [bool](Get-Partition -DriveLetter P -ErrorAction SilentlyContinue)")?
+    if moved != "True|False" { return Err("after the move in place: " + moved) }
+
+    // --- both parameters allow the clear ---------------------------------------
+    only_p(m, id)?
+    converge(m, "only P:, allowed", drifted_h(id, true, true))?
+    let got = ps(m, "[string](Get-Volume -DriveLetter H).AllocationUnitSize + '|' + [IO.File]::Exists('H:\\keep.txt') + '|' + [bool](Get-Partition -DriveLetter P -ErrorAction SilentlyContinue)")?
+    if got != "65536|False|False" { return Err("only P:, allowed: " + got) }
+
+    // --- a disk with only a recovery partition needs only allow_reformat -------
+    single(m, id, "{{de94bba4-06d1-4d40-a16a-bfd50179d6ac}}")?
+    ps(m, "Remove-Partition -DriveLetter E -Confirm:$false")?
+    converge(m, "only a recovery partition", drifted_h(id, true, false))?
     Ok(true)
 }

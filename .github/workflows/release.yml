@@ -1,19 +1,19 @@
 name: Release
 
-# Trailer-gated release for the package library. Card work is validated
-# locally with `just ci::check` (AGENTS.md); this workflow runs only on
-# pushes to main and on manual runs. It always runs the merge bar. It tags
-# and publishes a GitHub release only when HEAD of main carries a trailer:
+# Manual runs and pushes to release/** run only `just ci::check`.
+# Pushes to main also run the version job. Once the check passes,
+# the release job tags HEAD and publishes a GitHub release if HEAD
+# carries one of these trailers:
 #   pre-release: true   -> vX.Y.Z-alpha, marked as a GitHub pre-release
 #   release: true       -> vX.Y.Z (promotes vX.Y.Z-alpha when that is the last tag)
-# Neither trailer -> the check only.
+# Neither trailer -> no tag or release.
 #
 # No paths filter: a release commit that changes nothing (an empty
 # `chore: release` with `release: true`) must still run.
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   workflow_dispatch: {}
 
 jobs:
