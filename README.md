@@ -1971,8 +1971,9 @@ Tests: eight container tests (`config_converges`, `reconcile`, `permissions`,
 (`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
 and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing
 `sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows
-(`win_tools_added_server2022` on Windows Server 2022), and the `analysis_services_setting` Windows VM test edits two seeded
-`msmdsrv.ini` files and compares them byte for byte. The `win_install` vmlab
+(`win_tools_added_server2022` on Windows Server 2022), and the
+`analysis_services_setting` Windows VM test edits two seeded `msmdsrv.ini`
+files and compares them byte for byte. The `win_install` vmlab
 scenario covers the Windows install, instance reconcile, TCP restart and
 availability group; `win_bi` covers Analysis Services, Reporting Services and
 Master Data Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
@@ -2000,8 +2001,8 @@ anything needing a real init system, its own kernel, a reboot or a Windows
 guest uses. An unfiltered `just test` runs both kinds plus the scenarios, so
 it needs vmlab with the `x86_64/alpine-3.23`, `x86_64/debian-13`,
 `x86_64/fedora-44`, `x86_64/ubuntu-24.04`, `x86_64/windows-server-2025` and
-`x86_64/windows-server-2022` templates. Filter to a package or `package:test` while iterating — the
-container tests need no template at all. That is why `just test` sits outside
+`x86_64/windows-server-2022` templates. Filter to a package or `package:test`
+while iterating — the container tests need no template at all. That is why `just test` sits outside
 `ci::check`: it is KVM-bound and slow, so convergence stays a deliberate human
 action and the merge bar does not claim to prove it.
 
