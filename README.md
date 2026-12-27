@@ -2,10 +2,7 @@
 
 Standard package library for Config Weave: Linux, Windows and SQL Server.
 
-These packages need config-weave v0.13.0-alpha or newer. Their scripts are
-written in Jarrah (called wscript before) and end in `.jrh`, which an older
-config-weave cannot read. Upgrade config-weave on every machine before you
-update the packages.
+See [Behaviour changes in 0.5.0](#behaviour-changes-in-050) before upgrading.
 
 This repository is meant to live next to `config-weave` and be vendored into
 playbooks by copying or symlinking selected package directories. Run this
@@ -33,6 +30,152 @@ pkgs/<name>/
 
 `weave.jrhi` and `jarrah.toml` in the repo root give the Jarrah LSP the exact
 host API; regenerate them with `just jrhi` after a config-weave upgrade.
+
+## Behaviour changes in 0.5.0
+
+**Upgrade config-weave to v0.13.0-alpha or newer on every machine before
+updating the packages.** Older versions cannot read the new `.jrh` extension
+for Jarrah scripts (formerly wscript). Some steps that used to report success
+now fail if they cannot verify or apply the requested state.
+
+### Do this after the upgrade
+
+- **linux_network** — Add `nftables_saved` after your rules to keep the
+  running ruleset across reboots.
+- **linux_ssh** — Give each port its own `known_host` step. A bare `name`
+  takes the port from the first matching host in `key`. With `ensure = :absent`
+  and no key, it removes only port 22 entries. Use `[host]:2222` for port 2222.
+- **linux_dnf and linux_zypper** — Changing `gpg_key` content removes the
+  old file's keys from RPM before importing the new keys. To revoke a key
+  replaced before this upgrade, use `ensure = :absent` with the old key as
+  `content` and a separate `name` so you keep the current file.
+- **linux_zypper** — Move repository logins to `username` and `password`.
+  `repository` rejects passwords in `url`. With `username` set, remove any
+  user name, fragment or `credentials=` option from the URL. If you ran
+  zypper as root, check `/root/.zypp/credentials.cat` for old credentials
+  ([zypp.conf](https://manpages.debian.org/testing/libzypp-config/zypp.conf.5.en.html)).
+- **windows_installers, windows_updates, visual_studio and vsix** — Downloads,
+  scripts and logs now go under `C:\Program Files\config-weave` or, without
+  elevation, `%LOCALAPPDATA%\config-weave`. Expect fresh downloads when
+  installers run again. Delete old msiexec logs in
+  `C:\ProgramData\config-weave\installers\logs`. Keep the old MSIs while
+  their products are installed.
+- **Windows update schedules** — Registry timestamps replace the old files.
+  Expect `windows_updates.updated`, `windows_packages.chocolatey_updated`
+  and `windows_packages.winget_cache_updated` to check for updates again. This
+  applies to `windows_powershell` steps `modules_updated` and `help_updated`
+  on Windows unless you set `stamp_path`.
+
+### Linux
+
+- Across Linux packages, Git and Subversion, `check` warns and reports
+  the step as unconfigured if an earlier step could supply a missing
+  prerequisite.
+  `apply` fails if they are still missing when needed.
+- **linux_files and linux_kde** — Writes through file symlinks and edits
+  to KDE configuration files normally replace the target. Other hard links
+  keep the old content. A failed replacement leaves the old file or no file.
+  Mount points can still require in-place writes. Special files such as
+  named pipes are refused.
+- **linux_files** — `file` and `template` preserve the symlink target's
+  mode unless you set it. `line_in_file`, `block_in_file` and
+  `file_substitution` run one at a time. Use `requires` to set their order.
+- **linux_ssh, linux_kde and git** — On paths to user configuration files,
+  symlinks owned by anyone except root or the account running config-weave
+  must lead to a directory owned by the link owner. KDE and SSH reject links
+  at the file itself. With `:present`, `authorized_key` and `known_host`
+  also reject a symlink at `.ssh` in a home directory. SSH writes key and
+  host files with ownership and mode set before replacement.
+- **linux_accounts** — `sudoers_user` now maps `john.doe` to
+  `/etc/sudoers.d/john^doe`. Migration fails if the old file is unreadable,
+  contains a NUL byte or mixes the user's rule with other directives or users.
+  `user` fails if `remove_home = true` leaves the home behind. It accepts
+  `groups`, `groups_mode`, `comment`, `password_hash`, `expires`, `locked`
+  and `create_home`.
+- **linux_apt** — `cache_updated` fails on fetch errors. With no `version`
+  and no real package in the index, an installed provider satisfies
+  `:present`. Removing providers requires `remove_providers = true`.
+  `package` and `hold` recognise names with the native architecture suffix.
+- **linux_systemd** — Writing a masked `unit_file` fails. When content
+  differs, a real file replaces any other link. Removing a unit file stops
+  and disables the unit if it would disappear. A starting service no longer
+  counts as stopped. The new `unit` manages all unit types and their masks.
+- **linux_system** — `fstab_mount` matches swap by `spec`, so a different
+  device adds an entry. `cron_job` supports BusyBox on Alpine and systemd-cron.
+  Creating a job requires an installed scheduler. Removal still works without one.
+- **linux_network** — `ufw_rule` compares IPv4 sources by network, treats
+  `/32` as a single host and preserves IPv6 host bits.
+- **git** — `checkout` refuses removal with unpushed commits, stashes or
+  ignored files unless you set `force = true`. Global configuration steps
+  report failures to create the home directory.
+
+### Windows
+
+- **windows_storage** — To clear a disk with any data partition outside
+  `drive_letter`, `volume` needs both `allow_reformat = true` and
+  `allow_clear_other_partitions = true`. This includes a single partition
+  on a disk where the requested letter is free.
+- **windows_network** — `firewall_rule` now compares program, service,
+  remote port, local address and interface. It recognises equivalent IPv6
+  addresses and treats all three profiles together as `:any`. An omitted
+  limit when updating a rule causes an error without changes. Specify the
+  limit to keep it or use `"any"` to clear it (`profile = :any` for profiles).
+  Only TCP and UDP allow ports. The new `firewall_profile` manages profile
+  settings.
+- **windows_powershell** — With `:msi` or `:winget`, `pwsh_installed` picks
+  the newest eligible release with an MSI for stable `"latest"` or a range.
+  A matching installed version satisfies a range. Ranges respect `channel`,
+  except that archive methods also accept explicitly requested prereleases.
+  `:msi`, `:winget` and `:repo` reject exact versions from the wrong channel
+  on install. `module` and `script_resource` check installed versions against
+  ranges. `:tarball` repairs the `pwsh` link without reinstalling and refuses
+  to replace a regular file or directory there.
+- **windows_iis** — Expired certificates no longer satisfy `:present`.
+  Use `renew_before` with `subject` alone for early renewal. `binding` lets
+  you set TLS flags and preserves unspecified flags. `central_certificate_store`
+  restricts its registry state to SYSTEM and administrators.
+- **windows_iis, windows_share and windows_powershell** — With `:absent`,
+  IIS configuration, `share` and `psremoting` checks report read errors.
+  A missing site directory still counts as an absent `web.config` element.
+- **windows_updates** — `updated` retries for up to 30 minutes while another
+  installation runs and reports `RebootRequired` if Windows needs a restart first.
+- **windows_service** — A spaced hyphen before `.exe` is valid even before
+  installation. Keep arguments in `arguments`, separate from `path`.
+- **windows_domain** — `domain_member` locates a responding domain controller
+  and uses the supplied credentials to check `ou_path` as a local administrator.
+
+### SQL Server (mssql)
+
+- `login` defaults to `check_policy = true` for SQL logins. By default,
+  `sqlcmd` skips certificate validation only for local connections. Setting
+  `trust_server_certificate = false` enforces validation even with go-sqlcmd
+  and ODBC `sqlcmd` before version 18.
+- Windows `instance` downloads of setup and go-sqlcmd must match
+  `setup_sha256` or `tools_sha256` respectively, or carry a valid Microsoft
+  signature when the hash is omitted.
+- `sqlcmd` passes `$(...)` through to T-SQL without variable substitution.
+- On Windows, `instance` installs missing `sqlcmd` by default and adds
+  missing engine features from `features`. Adding features requires
+  `setup_path`. With `config_file`, add missing features yourself.
+- Incomplete engine or sub-feature installations now fail with recovery
+  instructions unless `config_file` controls setup. Back up databases before
+  uninstalling an engine. If setup succeeds without recording a requested
+  sub-feature, the step fails and skips further attempts until the record changes.
+- To add `POLYBASE` to an existing SQL Server 2022 engine, run as an
+  administrator with `sysadmin` rights. The engine restarts afterwards.
+  The step refuses SYSTEM for this addition and for a new 2022 installation
+  with `POLYBASE` outside a domain.
+- The next run retries failed restarts and starts SQL Server Agent if a
+  restart left it stopped.
+- `server_role`, `database_role` and `permission` manage roles and permissions.
+
+### New packages
+
+- **linux_certs** manages trusted CA certificates, private keys, certificate
+  requests and certificates.
+- **linux_storage** manages partitions, file systems, swap files and LVM.
+- **windows_environment** manages environment variables and `PATH` entries.
+- **windows_task** manages scheduled tasks and their folders.
 
 ## Packages
 
@@ -982,8 +1125,8 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   update windows keep a stamp
   per edition, scope and module set (on Windows in the registry, under
   `SOFTWARE\config-weave\update-stamps` in HKLM, or in HKCU for a run that is
-  not elevated; a stamp file of an older release does not count), and `help_updated` fails without
-  stamping when every module failed to update.
+  not elevated). If every module fails to update, `help_updated` fails
+  without recording a timestamp.
 
 Module detection uses `Get-Module -ListAvailable` rather than the provider's
 own inventory — `Get-InstalledPSResource` and `Get-InstalledModule` only know
@@ -1248,12 +1391,6 @@ there is only one. A step that changes the letter and the format of a volume
 at the same time therefore needs both parameters. A matching volume that is
 only moved to `drive_letter` needs neither.
 
-**Behaviour change:** `allow_reformat = true` alone used to clear a disk that
-holds other data partitions, and a selected disk whose only data partition is
-not at `drive_letter`. Set `allow_clear_other_partitions = true` next to it for
-the old behaviour. Blank disks, and disks whose only data partition is the
-volume at `drive_letter`, behave as before.
-
 ### `windows_share`
 
 `share` manages an SMB share: its `path`, `description`, `encrypt_data`,
@@ -1297,8 +1434,6 @@ Windows Update itself, and the Group Policy values that steer it. 4 resources:
   script and log are in `C:\Program Files\config-weave\windows-updates`,
   which only SYSTEM and Administrators can open. The time of the last drained
   run is in the registry, under `HKLM\SOFTWARE\config-weave\update-stamps`.
-  A stamp file of an older release does not count, so the first check after
-  an upgrade searches.
 - `policy` — the Configure Automatic Updates values (`NoAutoUpdate`,
   `AUOptions` including option 7, the install schedule, reboot behaviour,
   detection frequency).
@@ -1537,15 +1672,10 @@ same place, each in its own directory. Only administrators can write under
 `C:\Program Files\config-weave`. A run that is not elevated uses
 `%LOCALAPPDATA%\config-weave` instead.
 
-**Older releases** kept these files under `C:\ProgramData\config-weave`.
-Nothing is run from there any more. Every user can read the msiexec logs an
-older release left in `C:\ProgramData\config-weave\installers\logs`, so
-delete them after the upgrade. `msi_package` does not do that for a product
-that is already in the wanted state: it only warns about the log. When it
-installs, upgrades or removes a product, it deletes the old logs for its
-`product_id` and `alt_product_id`, and warns when it cannot. Keep the downloaded MSIs
-beside it while the products are installed: Windows Installer still has that
-path as their source.
+`msi_package` warns about old logs for products already in the requested
+state. On install, upgrade or removal, it deletes old logs for `product_id`
+and `alt_product_id` and warns if it cannot. Windows Installer still uses
+the original MSI download path as its source.
 
 **Migrating:** rename `package_code` to `alt_product_id`. `exe_installer`
 no longer runs `path` with `args` to uninstall. It now uses `uninstall_path`
@@ -1556,8 +1686,7 @@ or the registered uninstall command, or `path` with `uninstall_args`.
 Chocolatey, Scoop and winget, one set of resources per manager.
 `chocolatey_updated` and `winget_cache_updated` keep the time of their last
 run in the registry, under `SOFTWARE\config-weave\update-stamps` in HKLM, or
-in HKCU for a run that is not elevated. A stamp file of an older release does
-not count, so each runs once after an upgrade.
+in HKCU for a run that is not elevated.
 
 - Chocolatey: `chocolatey_package` (with a `version` range),
   `chocolatey_source` (URL and `enabled`), `chocolatey_updated` and the
@@ -1715,20 +1844,9 @@ four VMs.
 Names and interface aliases holding wildcard characters (`*?[]`) are
 refused, because the cmdlets would expand them to other rules or adapters.
 
-**Behaviour change:** a `firewall_rule` step used to remove each limit of an
-existing rule that it did not name. That is an error now. This also applies
-when you take a limit out of a step: write `any` in its place, or the step
-fails on the machines that have the limit. A step that moves a rule with a
-port to a protocol without ports needs `local_port = "any"` (or
-`remote_port = "any"`).
-
-**Behaviour change:** a `firewall_rule` step that gives `local_port` or
-`remote_port` a port with `protocol = :any`, `:icmpv4` or `:icmpv6` is an
-error now, and nothing is changed. Such a step used to ignore the port, so the
-rule was wider than the step read. Write `any` as the port or leave it empty,
-or use `:tcp` or `:udp`. When the rule on the machine has a port limit, only
-`any` works: an empty port is an error then. A step with `ensure = :absent`
-still deletes the rule.
+When changing a rule with a port limit to a protocol without ports, clear
+that limit with `local_port = "any"` or `remote_port = "any"`. Removal
+with `ensure = :absent` still deletes the rule.
 
 ### `windows_defender`
 
@@ -1949,27 +2067,10 @@ address or the machine's own host name (on Windows also with its domain).
 `mds_database` and `mds_web_application` take the param too, for the queries
 they run through `sqlcmd`.
 
-**Breaking changes in the defaults.** An explicit value in the playbook always
-wins.
-
-- `login`: `check_policy` now defaults to true (it was false), as in SQL
-  Server itself. A SQL login that omits it gets the password policy, also when
-  the login exists already. The policy can reject a new or changed password.
-  Enabling it leaves an unchanged password in place even if it is weak.
-  `check_policy = false` gives the old behaviour.
-- `trust_server_certificate`: the certificate of another server is now
-  validated (it was always trusted). `trust_server_certificate = true` gives
-  the old behaviour, for example for a remote engine with a self-signed
-  certificate. An explicit `false` is now also enforced by go-sqlcmd and the
-  ODBC `sqlcmd` before version 18, which did not validate without `-N`.
-
-**Behaviour change:** an `instance` step whose database engine, or a
-sub-feature in `features`, was left not completely installed by an earlier
-setup run is an error now. It used to give at most a warning, and the step
-could be green. Run the uninstall command
-that the error gives, and then the step again. For the engine this removes the
-instance, so back up its databases first. A step with `config_file` is not
-checked for this, neither for a sub-feature nor for the engine.
+The password policy applies to existing SQL logins too. It can reject a new
+or changed password but leaves an unchanged password in place. To retain
+the earlier defaults, set `check_policy = false` for the login and
+`trust_server_certificate = true` for connections to a remote server.
 
 **Not changed in place.** These differences are reported as errors, never
 ignored:
