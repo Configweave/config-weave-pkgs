@@ -23,7 +23,7 @@ package "linux_kde" {
   }
 
   resource "kconfig_entry" {
-    description = "Ensure a KConfig key is present in or absent from a KDE configuration file under ~/.config. Keys match the way KConfig reads them: the line is split at the first '=' and whitespace around the key is ignored, and the value is compared after decoding KConfig escapes. Values are written escaped the way kwriteconfig6 writes them (\\n, \\t, \\r, \\\\, \\xNN for other control characters, \\s for a leading or trailing space), so a multi-line value stays one line. A duplicate of the key in the section is removed. A new file or directory is handed to the owner of `home`, and an existing file owned by anyone else is drift and is handed over too. A symlink at the file's own path, dangling or not, is an error in both check and apply: it is never read, written or handed over through. A symlink on a directory above the file that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, such as a ~/.config kept among the user's dotfiles, and is an error otherwise. `home` must exist. A file that is not valid UTF-8 is reported as drift and apply errors rather than overwrite it. A running Plasma session can overwrite the edit: see the package description"
+    description = "Ensure a KConfig key is present in or absent from a KDE configuration file under ~/.config. Keys match the way KConfig reads them: the line is split at the first '=' and whitespace around the key is ignored, and the value is compared after decoding KConfig escapes. Values are written escaped the way kwriteconfig6 writes them (\\n, \\t, \\r, \\\\, \\xNN for other control characters, \\s for a leading or trailing space), so a multi-line value stays one line. A duplicate of the key in the section is removed. A new file or directory is handed to the owner of `home`, and an existing file owned by anyone else is drift and is handed over too. A symlink at the file's own path, dangling or not, is an error in both check and apply: it is never read, written or handed over through. A symlink on a directory above the file that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, such as a ~/.config kept among the user's dotfiles, and is an error otherwise. Anything else at the path that is not a regular file is an error in apply. The file is replaced as a whole, so another hard link of it keeps the old content; only a file that is a mount point of its own is written in place. `home` must exist. A file that is not valid UTF-8 is reported as drift and apply errors rather than overwrite it. A running Plasma session can overwrite the edit: see the package description"
     script = "resources/kconfig_entry.ws"
     // read-modify-write on one config file — parallel steps on the same file
     // lose writes
@@ -265,6 +265,40 @@ package "linux_kde" {
       description = "A ~/.config link that root made is followed"
       resource = "kconfig_entry"
       properties { home = "/home/cwkdr" file = "newrc" group = "G" key = "k" value = "v" }
+    }
+  }
+
+  // piperc is a named pipe that a process holds open, mountedrc a file that is
+  // a mount point of its own.
+  test "kconfig_special_files" {
+    description = "A path that is not a regular file is an error and is not opened, and a file that is a mount point is written"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+useradd -m cwspec
+mkdir -p /home/cwspec/.config
+cd /home/cwspec/.config
+mkfifo piperc
+printf '[G]\nkeep=1\n' > /srv/mounted-source
+touch mountedrc
+chown -R cwspec: /home/cwspec/.config
+mount --bind /srv/mounted-source mountedrc
+nohup sh -c 'exec 3<>/home/cwspec/.config/piperc; sleep 600' >/dev/null 2>&1 &
+sleep 1
+SETUP
+    verify = "tests/kconfig_special_verify.ws"
+
+    step "pipe" {
+      description = "A named pipe at the file is an error"
+      resource = "kconfig_entry"
+      expect = "error"
+      properties { home = "/home/cwspec" file = "piperc" group = "G" key = "k" value = "v" }
+    }
+
+    step "mounted" {
+      description = "A file that is a mount point gets the key and the owner of the home"
+      resource = "kconfig_entry"
+      properties { home = "/home/cwspec" file = "mountedrc" group = "G" key = "k" value = "v" }
     }
   }
 

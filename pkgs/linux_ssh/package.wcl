@@ -183,6 +183,46 @@ package "linux_ssh" {
     }
   }
 
+  // The names that earlier versions used for their temp files are taken: by a
+  // named pipe that a process holds open, by a symlink and by a directory.
+  test "occupied_names_converge" {
+    description = "authorized_key and known_host write their file whatever else is in the directory, and open none of it"
+    image = "debian:12"
+    setup = <<'SETUP'
+set -e
+useradd -m -g users cwpipe
+useradd -m -g users cwtaken
+mkdir -p /home/cwpipe/.ssh /home/cwtaken/.ssh/.authorized_keys.cw-tmp
+printf 'other\n' > /srv/other.txt
+ln -s /srv/other.txt /home/cwpipe/.ssh/.known_hosts.cw-tmp
+mkfifo /home/cwpipe/.ssh/.authorized_keys.cw-tmp
+chown -hR cwpipe:users /home/cwpipe/.ssh
+chown -hR cwtaken:users /home/cwtaken/.ssh
+nohup sh -c 'exec 3<>/home/cwpipe/.ssh/.authorized_keys.cw-tmp; sleep 600' >/dev/null 2>&1 &
+sleep 1
+SETUP
+    verify = "tests/occupied_names_verify.ws"
+
+    step "key_pipe" {
+      description = "A key beside a named pipe"
+      resource = "authorized_key"
+      properties { user = "cwpipe" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOccupiedNameKey x" }
+    }
+
+    step "key_directory" {
+      description = "A key beside a directory"
+      resource = "authorized_key"
+      properties { user = "cwtaken" key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOccupiedNameKey x" }
+    }
+
+    step "host_link" {
+      description = "A host beside a symlink"
+      resource = "known_host"
+      requires = ["key_pipe"]
+      properties { home = "/home/cwpipe" key = "cw.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOccupiedNameKey" }
+    }
+  }
+
   test "known_host_port_rotation" {
     description = "A bare name rotates the key on the port in the host list"
     image = "debian:12"

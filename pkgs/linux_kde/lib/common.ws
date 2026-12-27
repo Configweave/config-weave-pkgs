@@ -2,6 +2,7 @@ use value
 use env
 use fs
 use shell
+use links
 
 // Helpers shared by linux_kde's resources and gatherers. Imported with
 // `use common`; nothing here is package-external.
@@ -96,4 +97,31 @@ fn user_file(p: string) -> Result[bool, string] {
 fn read_user_file(p: string) -> Result[string, string] {
     if !user_file(p)? { return Ok("") }
     fs::read_with(p, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))
+}
+
+// Make `text` the content of `p`, a path that links::resolve returned, in one
+// step: an error leaves the old file, or no file. With `ids` ("uid:gid") the
+// file has that owner and group before the content is written. A symlink in
+// any part of the path is an error, and so is anything at `p` that is not a
+// regular file.
+fn write_user_file(p: string, text: string, ids: string) -> Result[unit, string] {
+    let opts: Map[string, Value] = #{ "follow_symlinks": Value::String("never") }
+    if ids != "" {
+        let f = ids.split(":")
+        opts.insert("owner", Value::Int(f.get(0).unwrap_or("").parse_int().unwrap_or(-1)))
+        opts.insert("group", Value::Int(f.get(1).unwrap_or("").parse_int().unwrap_or(-1)))
+    }
+    let done = fs::write_with(p, text, Value::Map(opts))
+    if let Err(e) = done {
+        // The file is a mount point of its own (EBUSY, EROFS), or is in a
+        // directory where a user other than root may not create files (EPERM,
+        // EACCES), so nothing can be renamed over it. It is written in place.
+        let codes = if links::own_uid()? == 0 { [16, 30] } else { [1, 13, 16, 30] }
+        if user_file(p)? && codes.any(|n| e.contains("(os error " + str(n) + ")")) {
+            fs::write_with(p, text, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))?
+            if ids != "" { chown_ids(p, ids)? }
+            return Ok(())
+        }
+    }
+    done
 }

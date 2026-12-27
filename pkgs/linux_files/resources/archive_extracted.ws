@@ -117,7 +117,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         let digest = hash::sha256_file(src)?
         fs::mkdir(dest)?
         archive::extract(src, dest)?
-        fs::write(marker(dest), digest + "\n")?
+        common::write_edited(marker(dest), digest + "\n")?
     }
     apply_tree(dest, t)?
     Ok(ApplyResult::Success)
