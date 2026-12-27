@@ -3,7 +3,7 @@ package "linux_dnf" {
 
   resource "package" {
     description = "Ensure an rpm package is installed, at a given version if one is set, or absent, through whichever of dnf5, dnf, microdnf or yum the host has. name is resolved the way dnf install resolves it, against what installed packages provide, so a capability or a file path works too. A versionlock (linux_dnf.hold) makes dnf refuse to change the version; release it first"
-    script = "resources/package.ws"
+    script = "resources/package.jrh"
     concurrency = "exclusive"
     lock = "rpmdb"
     param "name" { description = "Package name, capability (python3dist(requests)) or file path (/usr/bin/foo); must not start with '-'" type = "string" required = true }
@@ -21,7 +21,7 @@ package "linux_dnf" {
 
   resource "cache_updated" {
     description = "Refresh the repository metadata (makecache --refresh with dnf5, dnf or microdnf; clean expire-cache then makecache with yum) when the last refresh this resource made with that front-end is older than max_age, or when /etc/yum.repos.d changed since. The refresh is forced, so it happens even while the cached metadata is younger than the repositories' metadata_expire. The refresh time is the mtime of /var/lib/config-weave/dnf-cache-updated-<front-end>"
-    script = "resources/cache_updated.ws"
+    script = "resources/cache_updated.jrh"
     concurrency = "exclusive"
     lock = "rpmdb"
     param "max_age" {
@@ -33,7 +33,7 @@ package "linux_dnf" {
 
   resource "repository" {
     description = "Ensure a yum/dnf .repo file under /etc/yum.repos.d holds exactly content, or is absent"
-    script = "resources/repository.ws"
+    script = "resources/repository.jrh"
     concurrency = "exclusive"
     param "name" { description = "Repository file basename without .repo: letters, digits, '_', '-', '.', '+' and '@', not starting with '.' or '-'" type = "string" required = true }
     param "ensure" {
@@ -49,7 +49,7 @@ package "linux_dnf" {
 
   resource "gpg_key" {
     description = "Ensure an RPM signing key is imported into the rpm database, with its armored copy at /etc/pki/rpm-gpg/<name>.asc, or that both are gone. Present checks the rpm database as well as the file, so a key removed with rpm -e is imported again. When content changes, every key of the old file is removed from the rpm database before the new content is imported, so a rotated key is no longer trusted. A key that another file also holds is removed too; the step for that file imports it again. Key ids are read with rpm itself (a throwaway rpm database), so no gpg is needed"
-    script = "resources/gpg_key.ws"
+    script = "resources/gpg_key.jrh"
     concurrency = "exclusive"
     lock = "rpmdb"
     param "name" { description = "Key file basename under /etc/pki/rpm-gpg; .asc is appended. Letters, digits, '_', '-', '.', '+' and '@', not starting with '.' or '-'" type = "string" required = true }
@@ -66,7 +66,7 @@ package "linux_dnf" {
 
   resource "hold" {
     description = "Ensure a versionlock on a package is present or absent: present locks the installed version, so dnf neither upgrades nor re-versions it. Needs the versionlock plugin: dnf5-plugins (dnf5), python3-dnf-plugin-versionlock (dnf) or yum-plugin-versionlock (yum); microdnf has none. A missing plugin is reported as not configured, and is an error when the step is applied"
-    script = "resources/hold.ws"
+    script = "resources/hold.jrh"
     concurrency = "exclusive"
     lock = "rpmdb"
     param "name" { description = "Package name, matched exactly against the lock list; must not start with '-'" type = "string" required = true }
@@ -106,7 +106,7 @@ package "linux_dnf" {
     group = "fedora"
     memory = "2GiB"
     setup = "dnf -y -q install which jq dos2unix && dnf -y -q upgrade which && if rpm -q tree >/dev/null; then dnf -y -q remove tree; fi"
-    verify = "tests/dnf_install_verify.ws"
+    verify = "tests/dnf_install_verify.jrh"
 
     step "install" {
       description = "Install tree"
@@ -221,7 +221,7 @@ SETUP
     group = "fedora"
     memory = "2GiB"
     setup = "rpm -q dnf5-plugins >/dev/null || dnf -y -q install dnf5-plugins; dnf -q versionlock delete dnf5 >/dev/null 2>&1; dnf -q versionlock add dnf5-plugins tzdata >/dev/null"
-    verify = "tests/dnf_hold_verify.ws"
+    verify = "tests/dnf_hold_verify.jrh"
 
     step "hold" {
       description = "Lock dnf5 while dnf5-plugins is already locked"
@@ -242,7 +242,7 @@ SETUP
     image = "rockylinux:9"
     memory = "2GiB"
     setup = "rpm -q python3-dnf-plugin-versionlock >/dev/null || dnf -y -q install python3-dnf-plugin-versionlock; dnf -q versionlock delete dnf >/dev/null 2>&1; dnf -q versionlock add dnf-data tzdata >/dev/null"
-    verify = "tests/dnf_hold_verify.ws"
+    verify = "tests/dnf_hold_verify.jrh"
 
     step "hold" {
       description = "Lock dnf while dnf-data is already locked"
@@ -263,7 +263,7 @@ SETUP
     group = "fedora"
     memory = "2GiB"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && dnf -q makecache >/dev/null && rm -f /var/lib/config-weave/dnf-cache-updated-* && touch /tmp/cw-before-refresh && sleep 1"
-    verify = "tests/dnf_cache_verify.ws"
+    verify = "tests/dnf_cache_verify.jrh"
 
     step "refresh" {
       description = "Refresh the metadata"
@@ -280,7 +280,7 @@ SETUP
     group = "fedora"
     memory = "2GiB"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && dnf -q makecache >/dev/null && mkdir -p /var/lib/config-weave && touch -d '-1 hour' /var/lib/config-weave/dnf-cache-updated-dnf5 && touch /etc/yum.repos.d/fedora.repo /tmp/cw-before-refresh && sleep 1"
-    verify = "tests/dnf_cache_verify.ws"
+    verify = "tests/dnf_cache_verify.jrh"
 
     step "refresh" {
       description = "A .repo file newer than the stamp forces a refresh inside max_age"
@@ -296,7 +296,7 @@ SETUP
     group = "fedora"
     memory = "2GiB"
     setup = "mkdir -p /etc/yum.repos.d && printf '[cw-stale]\\nenabled=0\\n' > /etc/yum.repos.d/cw-stale.repo && printf '[cw-test]\\nname=drifted\\n' > /etc/yum.repos.d/cw-test.repo"
-    verify = "tests/yum_repository_verify.ws"
+    verify = "tests/yum_repository_verify.jrh"
 
     step "repo" {
       description = "Rewrite a .repo file whose content drifted"
@@ -361,7 +361,7 @@ rpm --import /etc/pki/rpm-gpg/cw-gone.asc
 rm -f /etc/pki/rpm-gpg/cw-bad.asc /etc/pki/rpm-gpg/.cw-bad.asc.cw-tmp
 echo stale-key > /etc/pki/rpm-gpg/cw-stale.asc
 SETUP
-    verify = "tests/dnf_gpg_verify.ws"
+    verify = "tests/dnf_gpg_verify.jrh"
 
     step "reimport" {
       description = "A key whose file is current but which is missing from the rpm database is imported"
@@ -434,7 +434,7 @@ for id in 9d9b299743f715d03d5723c0f9fc064129409301-6955b900 08bcec6da52e687d518f
 rpm --import /etc/pki/rpm-gpg/cw-rotate.asc
 rpm -q gpg-pubkey-ba41e355d25fc59a6b69e0fc3b4df764a60f2d20-6955b900 gpg-pubkey-08bcec6da52e687d518f462fabb60de39d1ce8ed-6955b900 || exit 1
 SETUP
-    verify = "tests/dnf_gpg_rotate_verify.ws"
+    verify = "tests/dnf_gpg_rotate_verify.jrh"
 
     step "refused" {
       description = "Content that is not a key is an error and removes no key"

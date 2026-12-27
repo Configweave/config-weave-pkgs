@@ -17,7 +17,7 @@ package "windows_environment" {
 
   resource "variable" {
     description = "Ensure an environment variable exists with the given value, or is absent. The stored text is compared, case-sensitively and without expanding references. The value never appears in the log. PATH is refused: use path_entry"
-    script = "resources/variable.ws"
+    script = "resources/variable.jrh"
     concurrency = "parallel"
     param "name" { description = "Variable name, which Windows matches in any case; no '=' or line break, and not PATH" type = "string" required = true }
     param "value" { description = "Variable value; required when present. At most 32767 characters" type = "string" default = "" }
@@ -51,7 +51,7 @@ package "windows_environment" {
 
   resource "path_entry" {
     description = "Ensure one directory is an entry of PATH, or is not. Both modes reject a path made up of slashes or backslashes alone. A new entry goes at the end. If PATH ends in ';', the new entry goes directly after it, filling the final empty entry. Other entries keep their text and order. Matching ignores case, leading and trailing spaces, quotes and trailing backslashes, and treats / and \\ alike. %NAME% references are compared as written, not expanded"
-    script = "resources/path_entry.ws"
+    script = "resources/path_entry.jrh"
     // Every step reads and rewrites the same value.
     concurrency = "exclusive"
     param "path" { description = "The directory: one entry, without ';' or double quotes. When present it must be absolute or start with a %NAME% reference. It need not exist. An entry with a reference turns a REG_SZ PATH into REG_EXPAND_SZ, since Windows would not expand it otherwise; any other entry leaves the kind of PATH alone" type = "string" required = true }
@@ -86,7 +86,7 @@ package "windows_environment" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "set CW_LOG=variable.log& powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('H4sIAAAAAAAC/51Wf2/aSBD9359ilFIZ1NhJeqpOB6oUCjThGgjC9KJTqBpjD7BXe9e3u4agU7/7zayBkCa9VocE+MfszOx7b2b2BUSIqYGZskuwaKyBWKZgbKz5EjJhLErUYJexBY2J0mR9M/gc9SaT/vCic9keXvRC7wV0bj5fXV+AjHM0ZI37pb6BTC2OQUmEudKAcVKFCr1aT2ul24kVSo40zlGjTBDegh9ZVfheLRWa7zrNabIOUK5873alRPqpPsR10LeYg/udbAqErqD0rNIbCN4rTW54dcOrUXDy8bsSMhjFtEvntEbOmlXKnlfLKSUhOfDtQCRaGTW34Y2Qv7wOx7igfejNp2bzSiVxNqhMw+sCZVTOPuCm7kd/RpPeYNopNeVvO0parbII7XR7OY3QGNoiDGIZL1BPe3IltJI5WfvHULO6REpUol0r/eUHWXw0qE3Y0Rhb3CcQnAVvgtenjxy7rVPG/9vf2W/f+COWV7EW8SzDJqRazC0I6bhOYxs74WzvvwiZHrsHuwWkCQUpZmhxj3dIGP0RZyXWfaIimrSvegSHr7KU/yKrhVzwNp41/9AfdtnsZbQhneVjpexLUslPrOz1J5e9MRsWWSwkX/TuC0r2B+surocuv9kGfyLK8OPgnYvyK9l2b6hu/AeOf84x4V2QYj8T+nrTdMDulDpqTy7hC2JhYM2VSbSmam2gKC3baQxhQuYlketsDflaErBU0n+XymIKfstnhgDzwm7AhagY4zpN97VkCswyMqe0YR1vDBXtLDb4tKL8bWoBpxzae+t7Yg71QCoL9QmV+9aWVzca8I8H9LntX4fvRYakwxstLLazbIL3tu6sqDJ2yF7s4WInDBJ/u2qobEXdgVCH3IH8RsP7+hwz2/UHgccYp4/iNsKJFnlPpnXCqAGvCCpqQJ31BSFTXX0g4KetVtI8SdYLenrynIaeUr3L3fkAdtI6cq2tZTAXRy1yftJZd8vihFzT47QsHiJznT6WnavusOtq6nGE2jzOaB8soLaEOElUKW3VwiWuSBJGLCRytR6DUSCo1S/FCkEYYLoyFaeYHtBH8Aeu+3ESEDDCkKylcouCgyYOEWEqbbbhzidkecD0Q9/+vqehGsXGEGops0c73E2fJ2qrHzRwZigszBlh8l097Twdw/mR107TwI2MYLybOWnbEAezTFCjqhpKuC2pkIZJbsAt6OJcSOE2eu57pSEittatR3dh//qbB2MiQOQY9qVFrYoI9UokaL6xehSy5RUlJZRAkhEo0Flf7dBowjC2BFhlvgWYGniqZEYV6wTCM7flXmy9PKyvby24UIkeqAYk37WgmgOXJOQM6xLX2wejWMe5qTcaLfhaOdXURBLuI4r0pEWKwATDjUxHWiV1GuYwoKlH4w7ynQb4w6LKw4GhkG/h9P6s3QAmLGwXNFD3degODINYmyUpfGT1RFWy/ygFrb5y6XBlHk31VB41Wnv3XL/hYRL59uVXEpR/7t3V1hVob4GleD37i3ZxiK3P5wX/u0KqXh/DEcO9ubvTd3cU37t9jkDeEyEfs164z5Sy3vCOzhveGHNCbXt+qc4q/1lEwEG9iM9kAW+McIVCrWluL6k5Q1BFjewmQ7gUaYoSgrZelNwNeWPgc2VpNSe/3EKC3j0mpTt0KUpww8/ebQpSmXv7vjLb14zHp7Z6TRBmpy2g/yCzcPb6FAIeF08aPOXaYLNXr1hcVdZRRs0OgoHIyCkdIiUdIt+cnhIrz84IdsGL7VITVf7haZJGU+qalDui+uThX9SeH8/DCgAA'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
-    verify = "tests/variable_verify.ws"
+    verify = "tests/variable_verify.jrh"
 
     step "machine" {
       description = "Create a machine variable, with quotes and non-ASCII text"
@@ -208,7 +208,7 @@ package "windows_environment" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "set CW_LOG=path.log& powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('H4sIAAAAAAAC/51Wf2/aSBD9359ilFIZ1NhJeqpOB6oUCjThGgjC9KJTqBpjD7BXe9e3u4agU7/7zayBkCa9VocE+MfszOx7b2b2BUSIqYGZskuwaKyBWKZgbKz5EjJhLErUYJexBY2J0mR9M/gc9SaT/vCic9keXvRC7wV0bj5fXV+AjHM0ZI37pb6BTC2OQUmEudKAcVKFCr1aT2ul24kVSo40zlGjTBDegh9ZVfheLRWa7zrNabIOUK5873alRPqpPsR10LeYg/udbAqErqD0rNIbCN4rTW54dcOrUXDy8bsSMhjFtEvntEbOmlXKnlfLKSUhOfDtQCRaGTW34Y2Qv7wOx7igfejNp2bzSiVxNqhMw+sCZVTOPuCm7kd/RpPeYNopNeVvO0parbII7XR7OY3QGNoiDGIZL1BPe3IltJI5WfvHULO6REpUol0r/eUHWXw0qE3Y0Rhb3CcQnAVvgtenjxy7rVPG/9vf2W/f+COWV7EW8SzDJqRazC0I6bhOYxs74WzvvwiZHrsHuwWkCQUpZmhxj3dIGP0RZyXWfaIimrSvegSHr7KU/yKrhVzwNp41/9AfdtnsZbQhneVjpexLUslPrOz1J5e9MRsWWSwkX/TuC0r2B+surocuv9kGfyLK8OPgnYvyK9l2b6hu/AeOf84x4V2QYj8T+nrTdMDulDpqTy7hC2JhYM2VSbSmam2gKC3baQxhQuYlketsDflaErBU0n+XymIKfstnhgDzwm7AhagY4zpN97VkCswyMqe0YR1vDBXtLDb4tKL8bWoBpxzae+t7Yg71QCoL9QmV+9aWVzca8I8H9LntX4fvRYakwxstLLazbIL3tu6sqDJ2yF7s4WInDBJ/u2qobEXdgVCH3IH8RsP7+hwz2/UHgccYp4/iNsKJFnlPpnXCqAGvCCpqQJ31BSFTXX0g4KetVtI8SdYLenrynIaeUr3L3fkAdtI6cq2tZTAXRy1yftJZd8vihFzT47QsHiJznT6WnavusOtq6nGE2jzOaB8soLaEOElUKW3VwiWuSBJGLCRytR6DUSCo1S/FCkEYYLoyFaeYHtBH8Aeu+3ESEDDCkKylcouCgyYOEWEqbbbhzidkecD0Q9/+vqehGsXGEGops0c73E2fJ2qrHzRwZigszBlh8l097Twdw/mR107TwI2MYLybOWnbEAezTFCjqhpKuC2pkIZJbsAt6OJcSOE2eu57pSEittatR3dh//qbB2MiQOQY9qVFrYoI9UokaL6xehSy5RUlJZRAkhEo0Flf7dBowjC2BFhlvgWYGniqZEYV6wTCM7flXmy9PKyvby24UIkeqAYk37WgmgOXJOQM6xLX2wejWMe5qTcaLfhaOdXURBLuI4r0pEWKwATDjUxHWiV1GuYwoKlH4w7ynQb4w6LKw4GhkG/h9P6s3QAmLGwXNFD3degODINYmyUpfGT1RFWy/ygFrb5y6XBlHk31VB41Wnv3XL/hYRL59uVXEpR/7t3V1hVob4GleD37i3ZxiK3P5wX/u0KqXh/DEcO9ubvTd3cU37t9jkDeEyEfs164z5Sy3vCOzhveGHNCbXt+qc4q/1lEwEG9iM9kAW+McIVCrWluL6k5Q1BFjewmQ7gUaYoSgrZelNwNeWPgc2VpNSe/3EKC3j0mpTt0KUpww8/ebQpSmXv7vjLb14zHp7Z6TRBmpy2g/yCzcPb6FAIeF08aPOXaYLNXr1hcVdZRRs0OgoHIyCkdIiUdIt+cnhIrz84IdsGL7VITVf7haZJGU+qalDui+uThX9SeH8/DCgAA'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
-    verify = "tests/path_entry_verify.ws"
+    verify = "tests/path_entry_verify.jrh"
 
     step "machine_gone" {
       description = "Remove a seeded machine entry that is there twice, spelled two ways"
@@ -317,7 +317,7 @@ package "windows_environment" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "setx CW22_STALE old /M & setx CW22_GONE bye /M"
-    verify = "tests/environment_2022_verify.ws"
+    verify = "tests/environment_2022_verify.jrh"
 
     step "stale" {
       description = "Correct a seeded machine variable"

@@ -22,7 +22,7 @@ package "windows_packages" {
   // when one depends on the other.
   resource "chocolatey_package" {
     description = "Ensure a Chocolatey package is installed (at a version) or absent"
-    script = "resources/chocolatey_package.ws"
+    script = "resources/chocolatey_package.jrh"
     concurrency = "exclusive"
     param "name" { description = "Chocolatey package id, matched case-insensitively" type = "string" required = true }
     param "ensure" {
@@ -41,7 +41,7 @@ package "windows_packages" {
   // --local-only, which 2.x no longer accepts and no longer needs.
   resource "chocolatey_source" {
     description = "Ensure a Chocolatey source is registered with a URL and enabled state, or removed"
-    script = "resources/chocolatey_source.ws"
+    script = "resources/chocolatey_source.jrh"
     concurrency = "exclusive"
     param "name" { description = "Source name, matched case-insensitively" type = "string" required = true }
     param "ensure" {
@@ -64,7 +64,7 @@ package "windows_packages" {
   // Upgrade-all tests use dedicated guests and a deterministic local feed.
   resource "chocolatey_updated" {
     description = "Run choco upgrade all when the last upgrade is older than max_age; exit codes 3010 and 1641 report reboot_required"
-    script = "resources/chocolatey_updated.ws"
+    script = "resources/chocolatey_updated.jrh"
     concurrency = "exclusive"
     param "max_age" {
       description = "Upgrade when the last run is older than this span"
@@ -75,7 +75,7 @@ package "windows_packages" {
 
   resource "scoop_package" {
     description = "Ensure a Scoop app is installed (per-user) or absent"
-    script = "resources/scoop_package.ws"
+    script = "resources/scoop_package.jrh"
     concurrency = "exclusive"
     param "name" { description = "Scoop app name, optionally bucket/app (installed from that bucket; detected and removed by the app name)" type = "string" required = true }
     param "ensure" {
@@ -90,7 +90,7 @@ package "windows_packages" {
 
   resource "scoop_bucket" {
     description = "Ensure a Scoop bucket is added from the right repository, or removed"
-    script = "resources/scoop_bucket.ws"
+    script = "resources/scoop_bucket.jrh"
     concurrency = "exclusive"
     param "name" { description = "Bucket name" type = "string" required = true }
     param "ensure" {
@@ -110,7 +110,7 @@ package "windows_packages" {
   // config-weave\cache-updated.
   resource "scoop_cache_updated" {
     description = "Run scoop update when the buckets are older than max_age"
-    script = "resources/scoop_cache_updated.ws"
+    script = "resources/scoop_cache_updated.jrh"
     concurrency = "exclusive"
     param "max_age" {
       description = "Refresh when the last update is older than this span"
@@ -169,7 +169,7 @@ package "windows_packages" {
   // compared on an installed one. all_users = false does not deprovision.
   resource "winget_installed" {
     description = "Ensure winget (App Installer) is provisioned for every user, at least at a version, and callable by SYSTEM through a shim — or removed"
-    script = "resources/winget_installed.ws"
+    script = "resources/winget_installed.jrh"
     concurrency = "exclusive"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -210,7 +210,7 @@ package "windows_packages" {
   // reboot_required, and "no applicable upgrade" (0x8A15002B) is success.
   resource "winget_package" {
     description = "Ensure a winget package is installed (at a version, or kept at the latest) or removed"
-    script = "resources/winget_package.ws"
+    script = "resources/winget_package.jrh"
     concurrency = "exclusive"
     param "id" { description = "winget package identifier, matched exactly but case-insensitively" type = "string" required = true }
     param "ensure" {
@@ -254,7 +254,7 @@ package "windows_packages" {
 
   resource "winget_source" {
     description = "Ensure a winget source is registered with a URL and type (or removed)"
-    script = "resources/winget_source.ws"
+    script = "resources/winget_source.jrh"
     concurrency = "exclusive"
     param "name" { description = "Source name" type = "string" required = true }
     param "ensure" {
@@ -272,7 +272,7 @@ package "windows_packages" {
   // Refreshes the winget source manifests.
   resource "winget_cache_updated" {
     description = "Run winget source update when the sources are older than max_age"
-    script = "resources/winget_cache_updated.ws"
+    script = "resources/winget_cache_updated.jrh"
     concurrency = "exclusive"
     param "max_age" {
       description = "Refresh when the last update is older than this span"
@@ -283,21 +283,21 @@ package "windows_packages" {
 
   gatherer "winget_packages" {
     description = "Enumerate installed winget packages (id, name, version). Without the Microsoft.WinGet.Client module, names are empty and only packages a source provides are listed"
-    script = "gatherers/winget_packages.ws"
+    script = "gatherers/winget_packages.jrh"
     returns "count" { description = "Number of installed packages listed; 0 without winget" type = "int" }
     returns "packages" { description = "One { name, id, version } map per installed package" type = "list" }
   }
 
   gatherer "chocolatey_packages" {
     description = "Enumerate installed Chocolatey packages (name, version)"
-    script = "gatherers/chocolatey_packages.ws"
+    script = "gatherers/chocolatey_packages.jrh"
     returns "count" { description = "Number of installed packages listed; 0 without Chocolatey" type = "int" }
     returns "packages" { description = "One { name, version } map per installed package" type = "list" }
   }
 
   gatherer "scoop_packages" {
     description = "Enumerate installed Scoop apps (name, version) for the current user"
-    script = "gatherers/scoop_packages.ws"
+    script = "gatherers/scoop_packages.jrh"
     returns "count" { description = "Number of installed apps listed; 0 without Scoop" type = "int" }
     returns "packages" { description = "One { name, version } map per installed app" type = "list" }
   }
@@ -402,7 +402,7 @@ package "windows_packages" {
     setup = <<'SETUP'
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $d='C:\cw-choco-updated'; $key='HKLM:\SOFTWARE\config-weave\update-stamps'; $null=New-Item -ItemType Directory -Force -Path $d,($d+'\feed'); if(-not (Test-Path $key)){$null=New-Item -Force -Path $key}; $s=Invoke-RestMethod https://community.chocolatey.org/install.ps1; Invoke-Expression $s; $choco='C:\ProgramData\chocolatey\bin\choco.exe'; & $choco feature enable --name=usePackageExitCodes; if($LASTEXITCODE -ne 0){throw 'feature enable failed'}; & $choco pin add --name=chocolatey; if($LASTEXITCODE -ne 0){throw 'pin failed'}; foreach($line in (& $choco source list --limit-output)){ $name=($line -split '\|')[0]; & $choco source remove ('--name='+$name); if($LASTEXITCODE -ne 0){throw 'source removal failed'} }; & $choco source add --name=cw-local ('--source='+$d+'\feed'); if($LASTEXITCODE -ne 0){throw 'local source failed'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; foreach($v in @('1.0.0','2.0.0')){ $p=$d+'\pkg-'+$v; $null=New-Item -ItemType Directory -Force -Path ($p+'\tools'); Set-Content -LiteralPath ($p+'\cw-updated.nuspec') -Value ('<package><metadata><id>cw-updated</id><version>'+$v+'</version><authors>ConfigWeave</authors><description>Local upgrade fixture</description></metadata></package>') -Encoding UTF8; $install='Set-Content -LiteralPath C:\cw-choco-updated\installed -Value '+$v; if($v -eq '2.0.0'){ $install='Add-Content -LiteralPath C:\cw-choco-updated\attempts -Value upgrade'+[Environment]::NewLine+$install+[Environment]::NewLine+'Set-PowerShellExitCode 0' }; Set-Content -LiteralPath ($p+'\tools\chocolateyinstall.ps1') -Value $install -Encoding UTF8; [IO.Compression.ZipFile]::CreateFromDirectory($p,($d+'\feed\cw-updated.'+$v+'.nupkg')) }; & $choco install cw-updated --version=1.0.0 ('--source='+$d+'\feed') -y --no-progress; if($LASTEXITCODE -ne 0){throw 'seed install failed'}; Set-Content -LiteralPath ($d+'\mode') -Value 'missing'; Remove-ItemProperty -Path $key -Name chocolatey-updated -ErrorAction SilentlyContinue; Set-Content -LiteralPath ($d+'\before') -Value missing; exit 0"
 SETUP
-    verify = "tests/chocolatey_updated_verify.ws"
+    verify = "tests/chocolatey_updated_verify.jrh"
     step "upgrade_window" {
       description = "Exercise the periodic upgrade window and outcome"
       resource = "chocolatey_updated"
@@ -418,7 +418,7 @@ SETUP
     setup = <<'SETUP'
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $d='C:\cw-choco-updated'; $key='HKLM:\SOFTWARE\config-weave\update-stamps'; $null=New-Item -ItemType Directory -Force -Path $d,($d+'\feed'); if(-not (Test-Path $key)){$null=New-Item -Force -Path $key}; $s=Invoke-RestMethod https://community.chocolatey.org/install.ps1; Invoke-Expression $s; $choco='C:\ProgramData\chocolatey\bin\choco.exe'; & $choco feature enable --name=usePackageExitCodes; if($LASTEXITCODE -ne 0){throw 'feature enable failed'}; & $choco pin add --name=chocolatey; if($LASTEXITCODE -ne 0){throw 'pin failed'}; foreach($line in (& $choco source list --limit-output)){ $name=($line -split '\|')[0]; & $choco source remove ('--name='+$name); if($LASTEXITCODE -ne 0){throw 'source removal failed'} }; & $choco source add --name=cw-local ('--source='+$d+'\feed'); if($LASTEXITCODE -ne 0){throw 'local source failed'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; foreach($v in @('1.0.0','2.0.0')){ $p=$d+'\pkg-'+$v; $null=New-Item -ItemType Directory -Force -Path ($p+'\tools'); Set-Content -LiteralPath ($p+'\cw-updated.nuspec') -Value ('<package><metadata><id>cw-updated</id><version>'+$v+'</version><authors>ConfigWeave</authors><description>Local upgrade fixture</description></metadata></package>') -Encoding UTF8; $install='Set-Content -LiteralPath C:\cw-choco-updated\installed -Value '+$v; if($v -eq '2.0.0'){ $install='Add-Content -LiteralPath C:\cw-choco-updated\attempts -Value upgrade'+[Environment]::NewLine+$install+[Environment]::NewLine+'Set-PowerShellExitCode 0' }; Set-Content -LiteralPath ($p+'\tools\chocolateyinstall.ps1') -Value $install -Encoding UTF8; [IO.Compression.ZipFile]::CreateFromDirectory($p,($d+'\feed\cw-updated.'+$v+'.nupkg')) }; & $choco install cw-updated --version=1.0.0 ('--source='+$d+'\feed') -y --no-progress; if($LASTEXITCODE -ne 0){throw 'seed install failed'}; Set-Content -LiteralPath ($d+'\mode') -Value 'stale'; $t=[DateTimeOffset]::UtcNow.AddDays(-2).ToUnixTimeSeconds(); $null=New-ItemProperty -Force -Path $key -Name chocolatey-updated -PropertyType QWord -Value $t; Set-Content -LiteralPath ($d+'\before') -Value $t; exit 0"
 SETUP
-    verify = "tests/chocolatey_updated_verify.ws"
+    verify = "tests/chocolatey_updated_verify.jrh"
     step "upgrade_window" {
       description = "Exercise the periodic upgrade window and outcome"
       resource = "chocolatey_updated"
@@ -434,7 +434,7 @@ SETUP
     setup = <<'SETUP'
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $d='C:\cw-choco-updated'; $key='HKLM:\SOFTWARE\config-weave\update-stamps'; $null=New-Item -ItemType Directory -Force -Path $d,($d+'\feed'); if(-not (Test-Path $key)){$null=New-Item -Force -Path $key}; $s=Invoke-RestMethod https://community.chocolatey.org/install.ps1; Invoke-Expression $s; $choco='C:\ProgramData\chocolatey\bin\choco.exe'; & $choco feature enable --name=usePackageExitCodes; if($LASTEXITCODE -ne 0){throw 'feature enable failed'}; & $choco pin add --name=chocolatey; if($LASTEXITCODE -ne 0){throw 'pin failed'}; foreach($line in (& $choco source list --limit-output)){ $name=($line -split '\|')[0]; & $choco source remove ('--name='+$name); if($LASTEXITCODE -ne 0){throw 'source removal failed'} }; & $choco source add --name=cw-local ('--source='+$d+'\feed'); if($LASTEXITCODE -ne 0){throw 'local source failed'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; foreach($v in @('1.0.0','2.0.0')){ $p=$d+'\pkg-'+$v; $null=New-Item -ItemType Directory -Force -Path ($p+'\tools'); Set-Content -LiteralPath ($p+'\cw-updated.nuspec') -Value ('<package><metadata><id>cw-updated</id><version>'+$v+'</version><authors>ConfigWeave</authors><description>Local upgrade fixture</description></metadata></package>') -Encoding UTF8; $install='Set-Content -LiteralPath C:\cw-choco-updated\installed -Value '+$v; if($v -eq '2.0.0'){ $install='Add-Content -LiteralPath C:\cw-choco-updated\attempts -Value upgrade'+[Environment]::NewLine+$install+[Environment]::NewLine+'Set-PowerShellExitCode 0' }; Set-Content -LiteralPath ($p+'\tools\chocolateyinstall.ps1') -Value $install -Encoding UTF8; [IO.Compression.ZipFile]::CreateFromDirectory($p,($d+'\feed\cw-updated.'+$v+'.nupkg')) }; & $choco install cw-updated --version=1.0.0 ('--source='+$d+'\feed') -y --no-progress; if($LASTEXITCODE -ne 0){throw 'seed install failed'}; Set-Content -LiteralPath ($d+'\mode') -Value 'fresh'; $t=[DateTimeOffset]::UtcNow.AddDays(0).ToUnixTimeSeconds(); $null=New-ItemProperty -Force -Path $key -Name chocolatey-updated -PropertyType QWord -Value $t; Set-Content -LiteralPath ($d+'\before') -Value $t; exit 0"
 SETUP
-    verify = "tests/chocolatey_updated_verify.ws"
+    verify = "tests/chocolatey_updated_verify.jrh"
     step "upgrade_window" {
       description = "Exercise the periodic upgrade window and outcome"
       resource = "chocolatey_updated"
@@ -451,7 +451,7 @@ SETUP
     setup = <<'SETUP'
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $d='C:\cw-choco-updated'; $key='HKLM:\SOFTWARE\config-weave\update-stamps'; $null=New-Item -ItemType Directory -Force -Path $d,($d+'\feed'); if(-not (Test-Path $key)){$null=New-Item -Force -Path $key}; $s=Invoke-RestMethod https://community.chocolatey.org/install.ps1; Invoke-Expression $s; $choco='C:\ProgramData\chocolatey\bin\choco.exe'; & $choco feature enable --name=usePackageExitCodes; if($LASTEXITCODE -ne 0){throw 'feature enable failed'}; & $choco pin add --name=chocolatey; if($LASTEXITCODE -ne 0){throw 'pin failed'}; foreach($line in (& $choco source list --limit-output)){ $name=($line -split '\|')[0]; & $choco source remove ('--name='+$name); if($LASTEXITCODE -ne 0){throw 'source removal failed'} }; & $choco source add --name=cw-local ('--source='+$d+'\feed'); if($LASTEXITCODE -ne 0){throw 'local source failed'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; foreach($v in @('1.0.0','2.0.0')){ $p=$d+'\pkg-'+$v; $null=New-Item -ItemType Directory -Force -Path ($p+'\tools'); Set-Content -LiteralPath ($p+'\cw-updated.nuspec') -Value ('<package><metadata><id>cw-updated</id><version>'+$v+'</version><authors>ConfigWeave</authors><description>Local upgrade fixture</description></metadata></package>') -Encoding UTF8; $install='Set-Content -LiteralPath C:\cw-choco-updated\installed -Value '+$v; if($v -eq '2.0.0'){ $install='Add-Content -LiteralPath C:\cw-choco-updated\attempts -Value upgrade'+[Environment]::NewLine+$install+[Environment]::NewLine+'throw ''controlled upgrade failure''' }; Set-Content -LiteralPath ($p+'\tools\chocolateyinstall.ps1') -Value $install -Encoding UTF8; [IO.Compression.ZipFile]::CreateFromDirectory($p,($d+'\feed\cw-updated.'+$v+'.nupkg')) }; & $choco install cw-updated --version=1.0.0 ('--source='+$d+'\feed') -y --no-progress; if($LASTEXITCODE -ne 0){throw 'seed install failed'}; Set-Content -LiteralPath ($d+'\mode') -Value 'failure'; $t=[DateTimeOffset]::UtcNow.AddDays(-2).ToUnixTimeSeconds(); $null=New-ItemProperty -Force -Path $key -Name chocolatey-updated -PropertyType QWord -Value $t; Set-Content -LiteralPath ($d+'\before') -Value $t; exit 0"
 SETUP
-    verify = "tests/chocolatey_updated_verify.ws"
+    verify = "tests/chocolatey_updated_verify.jrh"
     step "upgrade_window" {
       description = "Exercise the periodic upgrade window and outcome"
       resource = "chocolatey_updated"
@@ -468,7 +468,7 @@ SETUP
     setup = <<'SETUP'
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $d='C:\cw-choco-updated'; $key='HKLM:\SOFTWARE\config-weave\update-stamps'; $null=New-Item -ItemType Directory -Force -Path $d,($d+'\feed'); if(-not (Test-Path $key)){$null=New-Item -Force -Path $key}; $s=Invoke-RestMethod https://community.chocolatey.org/install.ps1; Invoke-Expression $s; $choco='C:\ProgramData\chocolatey\bin\choco.exe'; & $choco feature enable --name=usePackageExitCodes; if($LASTEXITCODE -ne 0){throw 'feature enable failed'}; & $choco pin add --name=chocolatey; if($LASTEXITCODE -ne 0){throw 'pin failed'}; foreach($line in (& $choco source list --limit-output)){ $name=($line -split '\|')[0]; & $choco source remove ('--name='+$name); if($LASTEXITCODE -ne 0){throw 'source removal failed'} }; & $choco source add --name=cw-local ('--source='+$d+'\feed'); if($LASTEXITCODE -ne 0){throw 'local source failed'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; foreach($v in @('1.0.0','2.0.0')){ $p=$d+'\pkg-'+$v; $null=New-Item -ItemType Directory -Force -Path ($p+'\tools'); Set-Content -LiteralPath ($p+'\cw-updated.nuspec') -Value ('<package><metadata><id>cw-updated</id><version>'+$v+'</version><authors>ConfigWeave</authors><description>Local upgrade fixture</description></metadata></package>') -Encoding UTF8; $install='Set-Content -LiteralPath C:\cw-choco-updated\installed -Value '+$v; if($v -eq '2.0.0'){ $install='Add-Content -LiteralPath C:\cw-choco-updated\attempts -Value upgrade'+[Environment]::NewLine+$install+[Environment]::NewLine+'Set-PowerShellExitCode 3010' }; Set-Content -LiteralPath ($p+'\tools\chocolateyinstall.ps1') -Value $install -Encoding UTF8; [IO.Compression.ZipFile]::CreateFromDirectory($p,($d+'\feed\cw-updated.'+$v+'.nupkg')) }; & $choco install cw-updated --version=1.0.0 ('--source='+$d+'\feed') -y --no-progress; if($LASTEXITCODE -ne 0){throw 'seed install failed'}; Set-Content -LiteralPath ($d+'\mode') -Value 'reboot_3010'; $t=[DateTimeOffset]::UtcNow.AddDays(-2).ToUnixTimeSeconds(); $null=New-ItemProperty -Force -Path $key -Name chocolatey-updated -PropertyType QWord -Value $t; Set-Content -LiteralPath ($d+'\before') -Value $t; exit 0"
 SETUP
-    verify = "tests/chocolatey_updated_verify.ws"
+    verify = "tests/chocolatey_updated_verify.jrh"
     step "upgrade_window" {
       description = "Exercise the periodic upgrade window and outcome"
       resource = "chocolatey_updated"
@@ -485,7 +485,7 @@ SETUP
     setup = <<'SETUP'
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $d='C:\cw-choco-updated'; $key='HKLM:\SOFTWARE\config-weave\update-stamps'; $null=New-Item -ItemType Directory -Force -Path $d,($d+'\feed'); if(-not (Test-Path $key)){$null=New-Item -Force -Path $key}; $s=Invoke-RestMethod https://community.chocolatey.org/install.ps1; Invoke-Expression $s; $choco='C:\ProgramData\chocolatey\bin\choco.exe'; & $choco feature enable --name=usePackageExitCodes; if($LASTEXITCODE -ne 0){throw 'feature enable failed'}; & $choco pin add --name=chocolatey; if($LASTEXITCODE -ne 0){throw 'pin failed'}; foreach($line in (& $choco source list --limit-output)){ $name=($line -split '\|')[0]; & $choco source remove ('--name='+$name); if($LASTEXITCODE -ne 0){throw 'source removal failed'} }; & $choco source add --name=cw-local ('--source='+$d+'\feed'); if($LASTEXITCODE -ne 0){throw 'local source failed'}; Add-Type -AssemblyName System.IO.Compression.FileSystem; foreach($v in @('1.0.0','2.0.0')){ $p=$d+'\pkg-'+$v; $null=New-Item -ItemType Directory -Force -Path ($p+'\tools'); Set-Content -LiteralPath ($p+'\cw-updated.nuspec') -Value ('<package><metadata><id>cw-updated</id><version>'+$v+'</version><authors>ConfigWeave</authors><description>Local upgrade fixture</description></metadata></package>') -Encoding UTF8; $install='Set-Content -LiteralPath C:\cw-choco-updated\installed -Value '+$v; if($v -eq '2.0.0'){ $install='Add-Content -LiteralPath C:\cw-choco-updated\attempts -Value upgrade'+[Environment]::NewLine+$install+[Environment]::NewLine+'Set-PowerShellExitCode 1641' }; Set-Content -LiteralPath ($p+'\tools\chocolateyinstall.ps1') -Value $install -Encoding UTF8; [IO.Compression.ZipFile]::CreateFromDirectory($p,($d+'\feed\cw-updated.'+$v+'.nupkg')) }; & $choco install cw-updated --version=1.0.0 ('--source='+$d+'\feed') -y --no-progress; if($LASTEXITCODE -ne 0){throw 'seed install failed'}; Set-Content -LiteralPath ($d+'\mode') -Value 'reboot_1641'; $t=[DateTimeOffset]::UtcNow.AddDays(-2).ToUnixTimeSeconds(); $null=New-ItemProperty -Force -Path $key -Name chocolatey-updated -PropertyType QWord -Value $t; Set-Content -LiteralPath ($d+'\before') -Value $t; exit 0"
 SETUP
-    verify = "tests/chocolatey_updated_verify.ws"
+    verify = "tests/chocolatey_updated_verify.jrh"
     step "upgrade_window" {
       description = "Exercise the periodic upgrade window and outcome"
       resource = "chocolatey_updated"
@@ -499,7 +499,7 @@ SETUP
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $s=irm https://community.chocolatey.org/install.ps1; iex $s & C:\\ProgramData\\chocolatey\\bin\\choco.exe install chocolatey-core.extension -y --no-progress & C:\\ProgramData\\chocolatey\\bin\\choco.exe install chocolatey-dotnetfx.extension --version 1.0.1 -y --no-progress & C:\\ProgramData\\chocolatey\\bin\\choco.exe source add --name=cwtest --source=https://example.com/old/ & C:\\ProgramData\\chocolatey\\bin\\choco.exe source add --name=cwdis --source=https://example.com/dis/ & C:\\ProgramData\\chocolatey\\bin\\choco.exe source disable --name=cwdis & C:\\ProgramData\\chocolatey\\bin\\choco.exe source add --name=cwgone --source=https://example.com/gone/ & exit 0"
-    verify = "tests/chocolatey_verify.ws"
+    verify = "tests/chocolatey_verify.jrh"
 
     gather "choco" {
       description = "The gatherer lists what setup installed"
@@ -578,7 +578,7 @@ SETUP
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $f=Join-Path $env:TEMP 'install-scoop.ps1'; if (-not (Test-Path (Join-Path $env:USERPROFILE 'scoop\\shims\\scoop.cmd'))) { irm get.scoop.sh -OutFile $f; iex ($f + ' -RunAsAdmin') } & %USERPROFILE%\\scoop\\shims\\scoop.cmd install git & set PATH=%USERPROFILE%\\scoop\\apps\\git\\current\\cmd;%USERPROFILE%\\scoop\\shims;%PATH% & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwgone https://github.com/ScoopInstaller/Java & %USERPROFILE%\\scoop\\shims\\scoop.cmd bucket add cwurl https://github.com/ScoopInstaller/PHP & git -C %USERPROFILE%\\scoop\\buckets\\cwurl remote set-url origin https://example.invalid/cw.git & %USERPROFILE%\\scoop\\shims\\scoop.cmd install which & exit 0"
-    verify = "tests/scoop_verify.ws"
+    verify = "tests/scoop_verify.jrh"
 
     gather "scoop" {
       description = "The gatherer lists what setup installed"
@@ -641,7 +641,7 @@ SETUP
     group = "wingetinstall"
     memory = "4GiB"
     setup = "powershell -NoProfile -NonInteractive -Command $ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\\Program Files\\7-Zip\\7z.exe')) { Invoke-WebRequest https://www.7-zip.org/a/7z2408-x64.exe -OutFile C:\\cw-7z.exe; $null = Start-Process C:\\cw-7z.exe -ArgumentList '/S' -Wait -PassThru }"
-    verify = "tests/winget_installed_verify.ws"
+    verify = "tests/winget_installed_verify.jrh"
 
     step "gallery_refused" {
       description = "method :gallery without PowerShell 7 is apply's own error"
@@ -699,7 +699,7 @@ SETUP
     template = "x86_64/windows-server-2025"
     group = "wingetinstall"
     memory = "4GiB"
-    verify = "tests/winget_nonremovable_verify.ws"
+    verify = "tests/winget_nonremovable_verify.jrh"
 
     step "shim_dropped" {
       description = "system_shim = false deletes the shim this resource wrote"
@@ -725,7 +725,7 @@ SETUP
     template = "x86_64/windows-server-2022"
     group = "winget2022"
     memory = "4GiB"
-    verify = "tests/winget_2022_verify.ws"
+    verify = "tests/winget_2022_verify.jrh"
 
     step "provisioned" {
       description = "Provision App Installer, the runtime and the shim"
@@ -751,7 +751,7 @@ SETUP
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ProgressPreference='SilentlyContinue'; if (-not (Test-Path C:\\vcr.exe)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\\vcr.exe; $null = Start-Process C:\\vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; $w = @(Get-ChildItem 'C:\\Program Files\\WindowsApps\\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\\winget.exe')[-1].FullName; foreach ($id in '7zip.7zip','jqlang.jq') { $null = Start-Process -FilePath $w -ArgumentList ('install --exact --id ' + $id + ' --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity') -Wait -NoNewWindow -PassThru }; $null = New-Item -ItemType Directory -Force C:\\ProgramData\\config-weave; Set-Content C:\\ProgramData\\config-weave\\winget-cache-updated winget"
-    verify = "tests/winget_verify.ws"
+    verify = "tests/winget_verify.jrh"
 
     gather "winget" {
       description = "The gatherer lists what setup installed"

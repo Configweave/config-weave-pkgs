@@ -9,7 +9,7 @@ package "windows_files" {
 
   resource "file" {
     description = "Ensure a file exists with exact content or downloaded from a URL (verified by size and SHA-256, retried, never left half-written), or is absent. Content is written in place, so the file keeps its own NTFS permissions; content that is not valid UTF-8 counts as drift and is replaced. A directory at path is an error"
-    script = "resources/file.ws"
+    script = "resources/file.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of the file, e.g. C:\\app\\app.conf; parent directories are created" type = "string" required = true }
     param "ensure" {
@@ -41,7 +41,7 @@ package "windows_files" {
   // `permissions` resource below, exactly as `file` leaves them alone.
   resource "template" {
     description = "Render a Tera template to a file with exact content, or ensure it is absent. The file is compared with what the template renders now, so a changed variable is drift"
-    script = "resources/template.ws"
+    script = "resources/template.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of the file, e.g. C:\\app\\app.conf; parent directories are created" type = "string" required = true }
     param "ensure" {
@@ -67,7 +67,7 @@ package "windows_files" {
 
   resource "directory" {
     description = "Ensure a directory exists (parents included), or is absent (recursive delete). :absent refuses drive and share roots, the Windows system directories (Windows, Program Files, ProgramData, Users, ...), user profile roots, the directories the environment names (%SystemRoot%, %ProgramFiles%, ...) and links"
-    script = "resources/directory.ws"
+    script = "resources/directory.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of the directory" type = "string" required = true }
     param "ensure" {
@@ -82,7 +82,7 @@ package "windows_files" {
 
   resource "symlink" {
     description = "Ensure a symbolic link or junction points at a target, or is absent. A link whose target is missing (dangling) still counts as existing, and is retargeted or removed like any other; a real file or directory at path is never replaced"
-    script = "resources/symlink.ws"
+    script = "resources/symlink.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of the link; parent directories are created" type = "string" required = true }
     param "ensure" {
@@ -118,7 +118,7 @@ package "windows_files" {
   // link has its target's ACL managed, as before.
   resource "permissions" {
     description = "Ensure a file or directory carries the given NTFS owner, explicit Allow and Deny rules, and inheritance state. Identities are compared as SIDs and rights as bit masks over the path's explicit rules; inherited rules never satisfy a rule and are never removed by it"
-    script = "resources/permissions.ws"
+    script = "resources/permissions.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of the file or directory (must exist by the time the step applies)" type = "string" required = true }
     param "owner" { description = "Account that should own the path, as a name (BUILTIN\\Administrators, Administrators, DOMAIN\\svc) or a SID string; empty leaves ownership unmanaged. An owner other than the agent's own account is set with SeRestorePrivilege, which the agent enables" type = "string" default = "" }
@@ -149,7 +149,7 @@ package "windows_files" {
   // mounts it again.
   resource "iso_mount" {
     description = "Ensure an ISO image is mounted, at a given drive letter if one is set, or dismounted. An image that does not exist yet (a download in a later-running step) is drift on check and an error on apply"
-    script = "resources/iso_mount.ws"
+    script = "resources/iso_mount.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of the .iso file" type = "string" required = true }
     param "drive_letter" { description = "Drive letter the image is mounted at, e.g. S; a mount at another letter is moved there. Must not be in use by another volume or drive. Empty takes the letter Windows assigns and accepts any" type = "string" default = "" }
@@ -165,7 +165,7 @@ package "windows_files" {
 
   resource "iso_extract" {
     description = "Ensure a directory holds an exact copy of an ISO image's contents, or is absent. The image is mounted for the copy (and always dismounted afterwards, unless it was already mounted, which is left as it was), copied with robocopy /MIR and with the read-only attribute cleared, then a completion marker recording the image's path, size and modification time is written to <destination>\\.config-weave-iso. A copy that stopped part way, or a different image at path, is drift. The marker is all check reads: files changed after the extract are not drift"
-    script = "resources/iso_extract.ws"
+    script = "resources/iso_extract.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of the .iso file. Once extracted it may be deleted: with no image to compare against, a finished extract from the same path stands" type = "string" required = true }
     param "destination" { description = "Absolute Windows path of the directory to fill; it is created. The copy mirrors the image, deleting anything else in it, so it must be a directory of its own: drive roots, system directories and profile roots are refused, as for directory with ensure = :absent" type = "string" required = true }
@@ -187,7 +187,7 @@ package "windows_files" {
   // as a change on its own.
   resource "xml_value" {
     description = "Ensure one element's text or attribute in an XML file has a value, or is absent, optionally restarting a service when the file changed. Everything else in the file is kept: whitespace, line endings, comments, encoding and BOM. The file is written to a temp file beside it and swapped in with ReplaceFile, so its NTFS permissions stay"
-    script = "resources/xml_value.ws"
+    script = "resources/xml_value.jrh"
     concurrency = "exclusive"
     param "path" { description = "Absolute Windows path of an existing XML file. A missing file is drift on check and an error on apply" type = "string" required = true }
     param "xpath" { description = "XPath 1.0 expression selecting the element (or attribute) to set, e.g. /ConfigurationSettings/ThreadPool/Process/MaxThreads or /configuration/appSettings/add[@key='Mode']/@value. Matching more than one node is an error unless all = true; matching none is an error unless create = true" type = "string" required = true }
@@ -209,7 +209,7 @@ package "windows_files" {
 
   gatherer "path_info" {
     description = "Report a path's existence, type, size, attributes and owner. Describes the path itself and never follows a link: a dangling link exists, and a link to a directory reports is_link rather than is_dir"
-    script = "gatherers/path_info.ws"
+    script = "gatherers/path_info.jrh"
     returns "path" { description = "The path that was examined" type = "string" }
     returns "exists" { description = "True when anything is at the path, a dangling link included" type = "bool" }
     returns "is_file" { description = "True for a regular file (only when exists)" type = "bool" }
@@ -229,7 +229,7 @@ package "windows_files" {
 
   gatherer "paths_matching" {
     description = "List the paths under a root whose names match a wildcard pattern"
-    script = "gatherers/paths_matching.ws"
+    script = "gatherers/paths_matching.jrh"
     returns "root" { description = "The root the search ran under" type = "string" }
     returns "pattern" { description = "The pattern" type = "string" }
     returns "count" { description = "Number of matches" type = "int" }
@@ -243,7 +243,7 @@ package "windows_files" {
     description = "Files, templates, directories, links and NTFS permissions converge, including drift seeded before the run"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/files_verify.ws"
+    verify = "tests/files_verify.jrh"
     // Seeds the drift the steps converge away from, under
     // C:\weave-files-seed: stale and UTF-16 content, files and a directory
     // tree to delete, a link to retarget and one to remove, a directory
@@ -496,7 +496,7 @@ package "windows_files" {
     description = "url downloads check size before digest, fail a download of the wrong size, replace a truncated file, discard an interrupted run's temp file and keep a replaced file's NTFS rules"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/download_verify.ws"
+    verify = "tests/download_verify.jrh"
     // A truncated download at a target, an interrupted run's temp file, and
     // a file carrying an explicit Guests rule that the replacement must
     // keep. No double quotes: setups run under cmd.exe.
@@ -552,7 +552,7 @@ package "windows_files" {
     description = "ISO images mount at a letter and extract (mounted or not), and a partial copy or a marker from another image is drift"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/iso_verify.ws"
+    verify = "tests/iso_verify.jrh"
     // Destination b holds a partial copy with no marker and a stray file
     // the mirror removes; destination c holds a marker from another image.
     setup = "mkdir C:\\weave-media\\b 2>NUL & mkdir C:\\weave-media\\c 2>NUL & echo partial> C:\\weave-media\\b\\setup.txt & echo stray> C:\\weave-media\\b\\stray.txt & echo c:\\weave-iso\\other.iso^|1^|1> C:\\weave-media\\c\\.config-weave-iso & exit 0"
@@ -639,7 +639,7 @@ package "windows_files" {
     description = "A mounted image moves to a new drive letter, ensure = :absent dismounts one, and an extract is removed"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/iso_remount_verify.ws"
+    verify = "tests/iso_remount_verify.jrh"
 
     step "move_a" {
       description = "Move a mounted image to another drive letter"
@@ -666,7 +666,7 @@ package "windows_files" {
     description = "xml_value sets text and attributes, creates and removes nodes, handles namespaces and several matches, keeps encoding, BOM, line endings and comments, and restarts a service only after a change"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/xml_verify.ws"
+    verify = "tests/xml_verify.jrh"
     // A pending-restart marker for ready.xml + Spooler, as a restart that
     // failed after the file was written leaves it: the next run must
     // restart the service although the file is already right. The name is
@@ -812,7 +812,7 @@ package "windows_files" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "mkdir C:\\weave-files-2022\\exact & echo old> C:\\weave-files-2022\\drift.txt & icacls C:\\weave-files-2022\\exact /grant *S-1-5-32-546:(OI)(CI)F"
-    verify = "tests/files_2022_verify.ws"
+    verify = "tests/files_2022_verify.jrh"
 
     step "dir" {
       description = "Create a directory"

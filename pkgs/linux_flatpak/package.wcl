@@ -3,7 +3,7 @@ package "linux_flatpak" {
 
   resource "package" {
     description = "Ensure a Flatpak app or runtime is installed in an installation from a given remote, or is not installed. An app installed from another remote is reinstalled from this one (flatpak install --reinstall). A flatpak that is not installed is reported as not configured, and is an error when the step is applied"
-    script = "resources/package.ws"
+    script = "resources/package.jrh"
     concurrency = "exclusive"
     lock = "flatpak"
     param "id" { description = "Application or runtime id (org.mozilla.firefox): letters, digits, '_', '-' and '.'. Every installed branch counts" type = "string" required = true }
@@ -36,7 +36,7 @@ package "linux_flatpak" {
 
   resource "remote" {
     description = "Ensure a Flatpak remote is configured, enabled, at url and with the wanted GPG verification, or is absent. A disabled remote (Fedora ships flathub disabled) is drift and is re-enabled. Changes are made with remote-modify, so apps installed from it stay. A flatpak that is not installed is reported as not configured, and is an error when the step is applied"
-    script = "resources/remote.ws"
+    script = "resources/remote.jrh"
     concurrency = "exclusive"
     lock = "flatpak"
     param "name" { description = "Remote name: letters, digits, '_', '-' and '.'" type = "string" required = true }
@@ -65,7 +65,7 @@ package "linux_flatpak" {
   // remote live, so an `--appstream` refresh would buy nothing.
   resource "updated" {
     description = "Run flatpak update, which upgrades every installed app and runtime in the installation to its remote's latest commit, when the last update this resource made is older than max_age. Disruptive: running apps keep their old version until restarted, and an update can change app behaviour. The update time is the mtime of /var/lib/config-weave/flatpak-updated-<installation>"
-    script = "resources/updated.ws"
+    script = "resources/updated.jrh"
     concurrency = "exclusive"
     lock = "flatpak"
     param "installation" {
@@ -112,7 +112,7 @@ flatpak remote-add --no-gpg-verify cw-url file:///srv/cw-flatpak && flatpak remo
 flatpak remote-add --no-gpg-verify cw-gone file:///srv/cw-flatpak
 flatpak remote-add --no-gpg-verify cw-user file:///srv/cw-flatpak
 SETUP
-    verify = "tests/remote_verify.ws"
+    verify = "tests/remote_verify.jrh"
 
     step "add" {
       description = "Add a remote"
@@ -174,7 +174,7 @@ flatpak install --system -y --noninteractive cw2 org.cw.Platform >/dev/null
 flatpak install --system -y --noninteractive cw2 org.cw.Hello >/dev/null
 flatpak install --system -y --noninteractive cw org.cw.Gone >/dev/null
 SETUP
-    verify = "tests/package_verify.ws"
+    verify = "tests/package_verify.jrh"
 
     step "install" {
       description = "Install an app"
@@ -223,7 +223,7 @@ SETUP
     image = "fedora:44"
     memory = "2GiB"
     setup = "command -v flatpak >/dev/null || dnf -y -q install flatpak >/dev/null; rm -f /var/lib/config-weave/flatpak-updated-*"
-    verify = "tests/updated_verify.ws"
+    verify = "tests/updated_verify.jrh"
 
     step "system" {
       description = "Update the system installation"
@@ -245,7 +245,7 @@ SETUP
     image = "fedora:44"
     memory = "2GiB"
     setup = "command -v flatpak >/dev/null || dnf -y -q install flatpak >/dev/null"
-    verify = "tests/flathub_verify.ws"
+    verify = "tests/flathub_verify.jrh"
 
     step "flathub" {
       description = "Add the flathub remote"

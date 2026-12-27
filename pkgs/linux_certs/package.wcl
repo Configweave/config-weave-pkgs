@@ -3,7 +3,7 @@ package "linux_certs" {
 
   resource "ca_certificate" {
     description = "Ensure a CA certificate is trusted by the system, or that a certificate this resource added is not. The certificate is written to <name>.crt in the distribution's directory for local certificates, and the distribution's own tool then generates the trust store from it: /usr/local/share/ca-certificates with update-ca-certificates (Debian, Ubuntu, Alpine), /etc/pki/ca-trust/source/anchors with update-ca-trust (RHEL, Fedora), /etc/pki/trust/anchors with update-ca-certificates (SUSE), or /etc/ca-certificates/trust-source/anchors with update-ca-trust (Arch). check compares the file and also looks for the certificate in the generated bundle, so a file the tool has not read yet is not reported as configured. Needs the ca-certificates package, which minimal images lack; without it check reports drift and apply is an error. When the tool fails or leaves the certificate out, the old file is put back and the step fails. A program that is already running keeps the trust store it loaded until it is restarted"
-    script = "resources/ca_certificate.ws"
+    script = "resources/ca_certificate.jrh"
     // every step regenerates the one store of the host
     concurrency = "exclusive"
     param "name" { description = "File basename without .crt: letters, digits, '_', '-' and '.', not starting with '.' or '-'" type = "string" required = true }
@@ -20,7 +20,7 @@ package "linux_certs" {
 
   resource "private_key" {
     description = "Ensure a private key made on this host exists, as an unencrypted PEM file. A key that is there already is kept when its kind fits; one of another kind, or a file that is no readable key, is an error unless allow_replace is set, because everything that uses the old key stops working. The new key is readable by root alone until the file has its owner, group and mode, and it never appears on a command line or in a log. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
-    script = "resources/private_key.ws"
+    script = "resources/private_key.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute path of the key file (no .. segments, not a symlink)" type = "string" required = true }
     param "ensure" {
@@ -58,7 +58,7 @@ package "linux_certs" {
 
   resource "csr" {
     description = "Ensure a certificate signing request (PKCS #10, PEM) exists for a private key. check builds the request again and compares everything but the signature, so another key, subject, name or usage is drift and the request is written again. A file at path that is not empty and not a certificate request in PEM or DER, or that contains a PEM private key marker, is never overwritten. The step fails. Keep keys in separate files because a PEM block with an appended DER key can be overwritten. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
-    script = "resources/csr.ws"
+    script = "resources/csr.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute path of the request (no .. segments, not a symlink)" type = "string" required = true }
     param "ensure" {
@@ -88,7 +88,7 @@ package "linux_certs" {
 
   resource "certificate" {
     description = "Ensure a certificate (X.509, PEM) exists for a request and does not expire soon. It is signed with the key of the request (self-signed: private_key) or by a CA whose key is on this host (ca_certificate and ca_private_key). Subject, names and usages come from the request; the serial number is random. The certificate is replaced when it expires within renew_before, when the request has another key, subject, name or usage, when the issuer differs, or when its signature does not verify. A new certificate is checked in the same way before it takes the place of the old one, which stays when the step fails. A CA signs every name the request asks for, so only trusted users may be able to write the request file; a request for a CA certificate is refused there and can only be self-signed. An expired CA certificate is reported as not configured, and is an error when the step is applied, even when the certificate itself is still valid. A new certificate ends no later than its CA certificate: it gets fewer days than valid_days when the CA ends before that, and it is an error when it would then expire within renew_before. A file at path that is not empty and not a certificate in PEM or DER, or that contains a PEM private key marker, is never overwritten. The step fails. Keep keys in separate files because a PEM block with an appended DER key can be overwritten. A service that uses the certificate must be reloaded to see a new one. The new file is made beside path, gets its owner, group and mode there, and is then renamed to path. A missing parent directory is created. owner and group that are not given stay as they are on an existing file. Needs openssl 1.1.1 or later on the host; without it check reports drift and apply is an error"
-    script = "resources/certificate.ws"
+    script = "resources/certificate.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute path of the certificate (no .. segments, not a symlink)" type = "string" required = true }
     param "ensure" {
@@ -182,7 +182,7 @@ update-ca-certificates
 openssl verify old.pem gone.pem
 if openssl verify corp.pem; then exit 1; fi
 SETUP
-    verify = "tests/ca_certificate_verify.ws"
+    verify = "tests/ca_certificate_verify.jrh"
 
     step "trust" {
       description = "Trust a new CA certificate"
@@ -313,7 +313,7 @@ update-ca-certificates
 openssl verify old.pem gone.pem
 if openssl verify corp.pem; then exit 1; fi
 SETUP
-    verify = "tests/ca_certificate_verify.ws"
+    verify = "tests/ca_certificate_verify.jrh"
 
     step "trust" {
       description = "Trust a new CA certificate"
@@ -418,7 +418,7 @@ PEM
 install -m 0644 keep.pem /etc/pki/ca-trust/source/anchors/cw-keep.crt
 update-ca-trust
 SETUP
-    verify = "tests/ca_certificate_verify.ws"
+    verify = "tests/ca_certificate_verify.jrh"
 
     step "trust" {
       description = "Trust a new CA certificate"
@@ -522,7 +522,7 @@ update-ca-trust
 openssl verify old.pem gone.pem
 if openssl verify corp.pem; then exit 1; fi
 SETUP
-    verify = "tests/ca_certificate_verify.ws"
+    verify = "tests/ca_certificate_verify.jrh"
 
     step "trust" {
       description = "Trust a new CA certificate"
@@ -614,7 +614,7 @@ update-ca-certificates
 openssl verify old.pem gone.pem
 if openssl verify corp.pem; then exit 1; fi
 SETUP
-    verify = "tests/ca_certificate_verify.ws"
+    verify = "tests/ca_certificate_verify.jrh"
 
     step "trust" {
       description = "Trust a new CA certificate"
@@ -703,7 +703,7 @@ update-ca-trust
 openssl verify old.pem gone.pem
 if openssl verify corp.pem; then exit 1; fi
 SETUP
-    verify = "tests/ca_certificate_verify.ws"
+    verify = "tests/ca_certificate_verify.jrh"
 
     step "trust" {
       description = "Trust a new CA certificate"
@@ -748,7 +748,7 @@ PEM
 chmod 0644 /usr/local/share/ca-certificates/cw-stale.crt
 if openssl verify /usr/local/share/ca-certificates/cw-stale.crt; then exit 1; fi
 SETUP
-    verify = "tests/stale_bundle_verify.ws"
+    verify = "tests/stale_bundle_verify.jrh"
 
     step "stale" {
       description = "The file is in place, but update-ca-certificates has not run since"
@@ -787,7 +787,7 @@ sleep 1 # busybox compares file times in whole seconds
 rm /usr/local/share/ca-certificates/cw-gone.crt
 openssl verify gone.pem
 SETUP
-    verify = "tests/removal_verify.ws"
+    verify = "tests/removal_verify.jrh"
 
     step "gone" {
       description = "The file is gone, the bundle still has the certificate"
@@ -823,7 +823,7 @@ update-ca-certificates
 rm /usr/local/share/ca-certificates/cw-gone.crt
 openssl verify gone.pem
 SETUP
-    verify = "tests/removal_verify.ws"
+    verify = "tests/removal_verify.jrh"
 
     step "not_in_bundle" {
       description = "The bundle does not have this certificate, so nothing has to change"
@@ -867,7 +867,7 @@ update-ca-certificates
 rm /usr/local/share/ca-certificates/cw-copy.crt
 openssl verify copy.pem
 SETUP
-    verify = "tests/removal_verify.ws"
+    verify = "tests/removal_verify.jrh"
 
     step "copy" {
       description = "The same certificate is there under another name"
@@ -918,7 +918,7 @@ SH
 chmod 755 /usr/bin/chown
 rm -f /.vmlab/bin/chown
 SETUP
-    verify = "tests/keys_verify.ws"
+    verify = "tests/keys_verify.jrh"
 
     step "server_key" {
       description = "An RSA key with an owner, a group and a mode"
@@ -990,7 +990,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 apk add -q openssl
 openssl version | grep -F "OpenSSL 1.1.1"
 SETUP
-    verify = "tests/keys_verify.ws"
+    verify = "tests/keys_verify.jrh"
 
     step "server_key" {
       description = "An RSA key with an owner, a group and a mode"
@@ -1061,7 +1061,7 @@ set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 apk add -q openssl
 SETUP
-    verify = "tests/keys_verify.ws"
+    verify = "tests/keys_verify.jrh"
 
     step "server_key" {
       description = "An RSA key with an owner, a group and a mode"
@@ -1133,7 +1133,7 @@ set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 rpm -q openssl >/dev/null || dnf -y -q install openssl
 SETUP
-    verify = "tests/keys_verify.ws"
+    verify = "tests/keys_verify.jrh"
 
     step "server_key" {
       description = "An RSA key with an owner, a group and a mode"
@@ -1231,7 +1231,7 @@ cp fresh.crt gone.crt
 mkdir /srv/pki/before
 cp -p * /srv/pki/before/
 SETUP
-    verify = "tests/keys_existing_verify.ws"
+    verify = "tests/keys_existing_verify.jrh"
 
     step "key_attrs" {
       description = "A key that fits stays, and gets its owner and mode"
@@ -1458,7 +1458,7 @@ echo "not a certificate" > notes.txt
 mkdir /srv/pki/before
 cp -p * /srv/pki/before/
 SETUP
-    verify = "tests/keys_guard_verify.ws"
+    verify = "tests/keys_guard_verify.jrh"
 
     step "crt_der_key" {
       description = "A certificate does not overwrite a key in DER"
@@ -1589,7 +1589,7 @@ echo "not a certificate" > notes.txt
 mkdir /srv/pki/before
 cp -p * /srv/pki/before/
 SETUP
-    verify = "tests/keys_guard_verify.ws"
+    verify = "tests/keys_guard_verify.jrh"
 
     step "crt_der_key" {
       description = "A certificate does not overwrite a key in DER"
@@ -1735,7 +1735,7 @@ sign ca20 5 brief
 mkdir /srv/pki/before
 cp -p * /srv/pki/before/
 SETUP
-    verify = "tests/ca_expiry_verify.ws"
+    verify = "tests/ca_expiry_verify.jrh"
 
     step "outlives" {
       description = "A certificate that is still valid is an error when its CA has expired"

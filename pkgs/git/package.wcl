@@ -46,7 +46,7 @@ package "git" {
 
   resource "user" {
     description = "Ensure git identity settings (user.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/user.ws"
+    script = "resources/user.jrh"
     // Every resource here read-modify-writes the one gitconfig, and
     // `exclusive` only serializes steps of the SAME resource type — so a
     // git.user and a git.core step would still race for git's lock file.
@@ -68,7 +68,7 @@ package "git" {
 
   resource "core" {
     description = "Ensure core git settings (core.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/core.ws"
+    script = "resources/core.jrh"
     concurrency = "global"
     param "editor" { description = "core.editor: editor invoked for commit messages and interactive commands" type = "string" }
     param "pager" { description = "core.pager: pager used for paginated output" type = "string" }
@@ -142,7 +142,7 @@ package "git" {
 
   resource "init" {
     description = "Ensure repository-creation defaults (init.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/init.ws"
+    script = "resources/init.jrh"
     concurrency = "global"
     param "default_branch" { description = "init.defaultBranch: branch created by git init, such as main" type = "string" }
     param "template_dir" { description = "init.templateDir: directory copied into new repositories" type = "string" }
@@ -177,7 +177,7 @@ package "git" {
 
   resource "commit" {
     description = "Ensure commit settings (commit.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/commit.ws"
+    script = "resources/commit.jrh"
     concurrency = "global"
     param "gpg_sign" { description = "commit.gpgSign: sign every commit" type = "bool" }
     param "cleanup" {
@@ -206,7 +206,7 @@ package "git" {
 
   resource "push" {
     description = "Ensure push settings (push.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/push.ws"
+    script = "resources/push.jrh"
     concurrency = "global"
     param "default" {
       description = "push.default: which refs a bare git push sends"
@@ -253,7 +253,7 @@ package "git" {
 
   resource "pull" {
     description = "Ensure pull settings (pull.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/pull.ws"
+    script = "resources/pull.jrh"
     concurrency = "global"
     param "rebase" {
       description = "pull.rebase: rebase instead of merging (:true, :false, :merges or :interactive)"
@@ -288,7 +288,7 @@ package "git" {
 
   resource "fetch" {
     description = "Ensure fetch settings (fetch.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/fetch.ws"
+    script = "resources/fetch.jrh"
     concurrency = "global"
     param "prune" { description = "fetch.prune: delete remote-tracking refs that no longer exist upstream" type = "bool" }
     param "prune_tags" { description = "fetch.pruneTags: also prune local tags that no longer exist upstream" type = "bool" }
@@ -335,7 +335,7 @@ package "git" {
 
   resource "merge" {
     description = "Ensure merge settings (merge.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/merge.ws"
+    script = "resources/merge.jrh"
     concurrency = "global"
     param "tool" { description = "merge.tool: merge tool used by git mergetool" type = "string" }
     param "guitool" { description = "merge.guitool: merge tool used by git mergetool --gui" type = "string" }
@@ -392,7 +392,7 @@ package "git" {
 
   resource "rebase" {
     description = "Ensure rebase settings (rebase.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/rebase.ws"
+    script = "resources/rebase.jrh"
     concurrency = "global"
     param "auto_squash" { description = "rebase.autoSquash: honour fixup! and squash! commits automatically" type = "bool" }
     param "auto_stash" { description = "rebase.autoStash: stash and reapply local changes around the rebase" type = "bool" }
@@ -443,7 +443,7 @@ package "git" {
 
   resource "diff" {
     description = "Ensure diff settings (diff.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/diff.ws"
+    script = "resources/diff.jrh"
     concurrency = "global"
     param "tool" { description = "diff.tool: diff tool used by git difftool" type = "string" }
     param "guitool" { description = "diff.guitool: diff tool used by git difftool --gui" type = "string" }
@@ -523,7 +523,7 @@ package "git" {
 
   resource "status" {
     description = "Ensure status settings (status.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/status.ws"
+    script = "resources/status.jrh"
     concurrency = "global"
     param "short" { description = "status.short: use short-format output by default" type = "bool" }
     param "branch" { description = "status.branch: show branch and tracking info in short format" type = "bool" }
@@ -562,7 +562,7 @@ package "git" {
 
   resource "log" {
     description = "Ensure log settings (log.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/log.ws"
+    script = "resources/log.jrh"
     concurrency = "global"
     param "date" { description = "log.date: default date format, such as relative, iso or short" type = "string" }
     param "decorate" {
@@ -606,7 +606,7 @@ package "git" {
 
   resource "color" {
     description = "Ensure colour switches (color.*) in the global or system config; an omitted or empty param leaves its key alone"
-    script = "resources/color.ws"
+    script = "resources/color.jrh"
     concurrency = "global"
     // Individual colour slots (color.diff.meta and friends) are not
     // enumerated here — reach them with git.config_entry.
@@ -738,7 +738,7 @@ package "git" {
 
   resource "alias" {
     description = "Ensure a git alias is present in or absent from the global or system config"
-    script = "resources/alias.ws"
+    script = "resources/alias.jrh"
     concurrency = "global"
     param "name" { description = "Alias name, as in git <name>: letters, digits and -, starting with a letter (a dotted name such as a.b is stored as [alias \"a\"] b)" type = "string" required = true }
     param "command" { description = "Command the alias expands to; prefix with ! for a shell command (required when present)" type = "string" default = "" }
@@ -763,7 +763,7 @@ package "git" {
 
   resource "safe_directory" {
     description = "Ensure a path is listed in or removed from safe.directory"
-    script = "resources/safe_directory.ws"
+    script = "resources/safe_directory.jrh"
     concurrency = "global"
     // safe.directory is multi-valued, so this adds and removes single
     // entries and leaves any siblings alone.
@@ -789,7 +789,7 @@ package "git" {
 
   resource "config_entry" {
     description = "Ensure an arbitrary git config entry is present in or absent from the global or system config"
-    script = "resources/config_entry.ws"
+    script = "resources/config_entry.jrh"
     concurrency = "global"
     // The escape hatch for the ~900 variables without a typed resource,
     // and the only way to remove a key a section resource can set.
@@ -824,7 +824,7 @@ package "git" {
 
   resource "checkout" {
     description = "Manage a git checkout on Linux. With :present, the step converges when dest is the work tree root, remote.origin.url matches repo exactly and HEAD points to the requested commit. With force = true, tracked files must also be clean. Check uses a full commit ID directly and resolves branches and tags with git ls-remote. A moved branch is drift. A failed lookup or missing remote ref is an error. If git is missing, check reports drift and apply fails"
-    script = "resources/checkout.ws"
+    script = "resources/checkout.jrh"
     // Different destinations are independent. Steps on the same dest
     // must be ordered with `requires`.
     concurrency = "parallel"
@@ -888,7 +888,7 @@ package "git" {
     description = "Every section resource converges across every parameter it declares"
     image = "archlinux:latest"
     setup = "pacman -Sy --noconfirm --needed git && mkdir -p /root/sections"
-    verify = "tests/sections_verify.ws"
+    verify = "tests/sections_verify.jrh"
 
     step "user" {
       description = "All of user.*"
@@ -1144,7 +1144,7 @@ package "git" {
     image = "debian:12"
     group = "git"
     setup = "command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git); mkdir -p /root/preserve && printf '[core]\\n\\tpager = less\\n\\tautocrlf = true\\n[user]\\n\\temail = seed@example.invalid\\n[alias]\\n\\tco = checkout\\n' > /root/preserve/.gitconfig"
-    verify = "tests/preserve_verify.ws"
+    verify = "tests/preserve_verify.jrh"
 
     step "editor_only" {
       description = "Set core.editor and nothing else"
@@ -1177,7 +1177,7 @@ package "git" {
     image = "debian:12"
     group = "git"
     setup = "command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git); mkdir -p /root/converged && printf '[core]\\n\\tfileMode = yes\\n\\tcompression = 9\\n[pull]\\n\\tautoStash = on\\n[fetch]\\n\\tprune = 1\\n\\trecurseSubmodules = on-demand\\n\\tparallel = true\\n[status]\\n\\tshort\\n[merge]\\n\\tlog = true\\n[cw]\\n\\tcount = true\\n\\tflag = yes\\n' > /root/converged/.gitconfig"
-    verify = "tests/converged_verify.ws"
+    verify = "tests/converged_verify.jrh"
 
     step "core_folded" {
       description = "core.fileMode = yes already satisfies file_mode = true"
@@ -1299,7 +1299,7 @@ package "git" {
     image = "debian:12"
     group = "git"
     setup = "command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git); mkdir -p /root/entries && printf '[alias]\\n\\toldco = checkout\\n\\tst = status\\n\\tst = status -sb\\n[safe]\\n\\tdirectory = /srv/stale\\n[core]\\n\\teditor = seeded-editor\\n[http]\\n\\textraHeader = X-One: 1\\n\\textraHeader = X-Two: 2\\n[url \"git@example.com:\"]\\n\\tinsteadOf = https://one.invalid/\\n\\tinsteadOf = https://two.invalid/\\n' > /root/entries/.gitconfig"
-    verify = "tests/entries_verify.ws"
+    verify = "tests/entries_verify.jrh"
 
     // The value carries # and " — the characters the old hand-rolled INI
     // writer ate, and the reason this package shells out to git.
@@ -1393,7 +1393,7 @@ package "git" {
     image = "debian:12"
     group = "git"
     setup = "(command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)) && for u in cwgitp cwgito cwgitr cwgitd cwgitc; do id $u >/dev/null 2>&1 || useradd -m $u; done && mkdir -p /root/cw-protected-git /home/cwgito/dots /home/cwgitc/dots && printf '[cw]\\n\\tsecret = 1\\n' > /root/cw-protected-git/config && printf '[cw]\\n\\tseeded = 1\\n' > /home/cwgito/dots/gitconfig && printf '[cw]\\n\\tseeded = 1\\n' > /root/cw-protected-git/shared && ln -sfn /root/cw-protected-git/config /home/cwgitp/.gitconfig && ln -sfn dots/gitconfig /home/cwgito/.gitconfig && ln -sfn /root/cw-protected-git/shared /home/cwgitr/.gitconfig && ln -sfn /root/cw-protected-git/missing /home/cwgitd/.gitconfig && ln -sfn dots/gitconfig /home/cwgitc/.gitconfig && ln -sfn /root/cw-protected-git/config /home/cwgitc/dots/gitconfig && for u in cwgitp cwgito cwgitd cwgitc; do chown -h $u: /home/$u/.gitconfig; done && chown -hR cwgito: /home/cwgito/dots && chown -hR cwgitc: /home/cwgitc/dots"
-    verify = "tests/linked_config_verify.ws"
+    verify = "tests/linked_config_verify.jrh"
 
     step "other_owner" {
       description = "A link to another account's file is not written through"
@@ -1459,7 +1459,7 @@ package "git" {
     image = "debian:12"
     group = "git"
     setup = "command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git); rm -rf /root/not-a-home; printf '[user]\\n\\tname = Seeded System\\n[safe]\\n\\tdirectory = /srv/sys-stale\\n' > /etc/gitconfig"
-    verify = "tests/system_verify.ws"
+    verify = "tests/system_verify.jrh"
 
     step "system_identity" {
       description = "Overwrite the seeded system-wide identity"
@@ -1533,7 +1533,7 @@ git -C "$B/seed" push -q "$B/origin.git" main dev v1 v2
 git clone -q "$B/origin.git" "$B/ready"
 mkdir "$B/empty"
 SETUP
-    verify = "tests/checkout_verify.ws"
+    verify = "tests/checkout_verify.jrh"
 
     step "default_branch" {
       description = "An empty ref clones the remote's default branch"
@@ -1619,7 +1619,7 @@ mkdir "$B/occupied" && echo mine > "$B/occupied/keep.txt"
 cm three && git -C "$B/seed" push -q "$B/origin.git" main
 git clone -q "$B/origin.git" "$B/edited" && echo local-edit > "$B/edited/file.txt"
 SETUP
-    verify = "tests/checkout_updates_verify.ws"
+    verify = "tests/checkout_updates_verify.jrh"
 
     step "remote_moved" {
       description = "A clean checkout of the default branch follows the branch after it moved on the remote"
@@ -1743,7 +1743,7 @@ mkdir "$B/nested/sub" && echo s > "$B/nested/sub/s.txt"
 mkdir "$B/foreign" && echo mine > "$B/foreign/keep.txt"
 mkdir "$B/empty"
 SETUP
-    verify = "tests/checkout_removal_verify.ws"
+    verify = "tests/checkout_removal_verify.jrh"
 
     step "rm_clean" {
       description = "Remove a clean checkout; no repo is needed"
@@ -1856,7 +1856,7 @@ git clone -q --depth 1 "file://$B/origin.git" "$B/pinned"
 git -C "$B/pinned" fetch -q --depth 1 origin "$PINNED" && git -C "$B/pinned" checkout -q --detach "$PINNED"
 for d in commit branch detached stash ignored pushed tag pinned; do test -z "$(git -C "$B/$d" status --porcelain)"; done
 SETUP
-    verify = "tests/checkout_unpushed_verify.ws"
+    verify = "tests/checkout_unpushed_verify.jrh"
 
     step "rm_commit_refused" {
       description = "A commit on the current branch that was never pushed is kept"
@@ -1927,7 +1927,7 @@ SETUP
     image = "debian:12"
     group = "git-checkout"
     setup = "command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git); rm -rf /srv/cw-co/input /tmp/cw-injected; mkdir -p /srv/cw-co/input"
-    verify = "tests/checkout_input_verify.ws"
+    verify = "tests/checkout_input_verify.jrh"
 
     step "relative_dest" {
       description = "A relative dest"

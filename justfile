@@ -50,10 +50,10 @@ docs:
 	rm -rf docs
 	{{CONFIG_WEAVE}} docs . docs --pkg-only
 
-# Regenerate weave.wscripti (and wscript.toml) for editor/LSP support
+# Regenerate weave.jrhi (and jarrah.toml) for editor/LSP support
 [group('docs')]
-wscripti:
-	{{CONFIG_WEAVE}} wscripti .
+jrhi:
+	{{CONFIG_WEAVE}} jrhi .
 
 # Rebuild the package docs and serve them with WCL's watch-rebuild dev
 # server (live reload). Needs `wcl` on PATH.

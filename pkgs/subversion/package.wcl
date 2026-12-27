@@ -9,7 +9,7 @@ package "subversion" {
 
   resource "checkout" {
     description = "Ensure a Subversion working copy of a repository URL at a revision is present at a path, or remove it (Linux; needs svn installed). A missing svn is reported as not configured, and is an error when the step is applied"
-    script = "resources/checkout.ws"
+    script = "resources/checkout.jrh"
     // Different destinations are independent. Steps on the same dest
     // must be ordered with `requires`.
     concurrency = "parallel"
@@ -84,7 +84,7 @@ co 3 mixed && svn update -q -r 1 "$B/mixed/file.txt"
 co 3 remove_me
 co 3 remove_url
 SETUP
-    verify = "tests/checkout_verify.ws"
+    verify = "tests/checkout_verify.jrh"
 
     step "head_checkout" {
       description = "A missing dest is checked out at the repository's HEAD"
@@ -206,7 +206,7 @@ mkdir "$B/rm_empty"
 co 3 target_b && ln -s "$B/target_b" "$B/link_b"
 co 3 nest_b
 SETUP
-    verify = "tests/checkout_verify.ws"
+    verify = "tests/checkout_verify.jrh"
 
     step "edited" {
       description = "Local edits block an update"

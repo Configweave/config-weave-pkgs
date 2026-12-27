@@ -52,7 +52,7 @@ package "windows_powershell" {
   // error; use :msi or :zip for it.
   resource "pwsh_installed" {
     description = "Ensure a PowerShell 7 build is installed, at a given version, by MSI, winget, zip, the distro repository or the release tarball"
-    script = "resources/pwsh_installed.ws"
+    script = "resources/pwsh_installed.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -102,7 +102,7 @@ package "windows_powershell" {
   // PowerShell.7 endpoints rather than a name the caller has to know.
   resource "psremoting" {
     description = "Enable or disable WinRM PowerShell remoting for an edition's session endpoints (Enable-PSRemoting / Disable-PSRemoting)"
-    script = "resources/psremoting.ws"
+    script = "resources/psremoting.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present enables remoting, :absent disables it"
@@ -134,7 +134,7 @@ package "windows_powershell" {
   // changed by hand with Set-PSSessionConfiguration -ShowSecurityDescriptorUI.
   resource "session_configuration" {
     description = "Ensure a WinRM session configuration (a remoting endpoint) is registered with the given settings, or unregistered"
-    script = "resources/session_configuration.ws"
+    script = "resources/session_configuration.jrh"
     concurrency = "global"
     param "name" { description = "Session configuration name, e.g. RestrictedAdmin; wildcard characters are rejected" type = "string" required = true }
     param "ensure" {
@@ -194,7 +194,7 @@ package "windows_powershell" {
 
   resource "config_setting" {
     description = "Ensure one key in powershell.config.json has the given value, addressed by a dot-separated path such as PowerShellPolicies.ScriptExecution.ExecutionPolicy"
-    script = "resources/config_setting.ws"
+    script = "resources/config_setting.jrh"
     concurrency = "global"
     param "key" { description = "Dot-separated key path into the JSON document; only dots split, so a module-qualified key like Microsoft.PowerShell:ExecutionPolicy must be given as its own single segment via `literal_key`" type = "string" required = true }
     param "literal_key" { description = "Treat `key` as one literal top-level key rather than a dot-separated path — needed for module-qualified keys such as Microsoft.PowerShell:ExecutionPolicy" type = "bool" default = false }
@@ -240,7 +240,7 @@ package "windows_powershell" {
 
   resource "module_path" {
     description = "Ensure the PSModulePath setting in powershell.config.json contains (or omits) the given directories"
-    script = "resources/module_path.ws"
+    script = "resources/module_path.jrh"
     concurrency = "global"
     param "entries" { description = "Directories to add or remove; %VARIABLE% references are written through untouched" type = "list" required = true }
     param "ensure" {
@@ -281,7 +281,7 @@ package "windows_powershell" {
 
   resource "experimental_feature" {
     description = "Ensure an experimental feature is listed (or not listed) in the ExperimentalFeatures array of powershell.config.json"
-    script = "resources/experimental_feature.ws"
+    script = "resources/experimental_feature.jrh"
     concurrency = "global"
     param "name" { description = "Feature name, e.g. PSCommandNotFoundSuggestion" type = "string" required = true }
     param "ensure" {
@@ -317,7 +317,7 @@ package "windows_powershell" {
   // and the two module lists that fence it in.
   resource "win_compat" {
     description = "Configure the Windows PowerShell compatibility layer in powershell.config.json — DisableImplicitWinCompat and the compatibility deny and no-clobber module lists"
-    script = "resources/win_compat.ws"
+    script = "resources/win_compat.jrh"
     concurrency = "global"
     param "implicit_win_compat" {
       description = "Whether PowerShell 7 may implicitly import a module through Windows PowerShell compatibility (DisableImplicitWinCompat, inverted)"
@@ -358,7 +358,7 @@ package "windows_powershell" {
   // split on spaces, commas or pipes.
   resource "log_setting" {
     description = "Configure the Linux and macOS logging settings in powershell.config.json — LogLevel, LogChannels, LogKeywords and LogIdentity"
-    script = "resources/log_setting.ws"
+    script = "resources/log_setting.jrh"
     concurrency = "global"
     param "log_level" {
       description = "LogLevel: the lowest severity written to the log"
@@ -421,7 +421,7 @@ package "windows_powershell" {
   // Policy scopes are registry keys for both.
   resource "execution_policy" {
     description = "Ensure the PowerShell execution policy for one scope has the given value, or is unset (what Set-ExecutionPolicy writes)"
-    script = "resources/execution_policy.ws"
+    script = "resources/execution_policy.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present sets `policy`, :absent removes the scope's value so the next scope in the chain decides"
@@ -465,7 +465,7 @@ package "windows_powershell" {
 
   resource "script_block_logging" {
     description = "Enable or disable script block logging, the policy that writes every compiled script block to event 4104"
-    script = "resources/script_block_logging.ws"
+    script = "resources/script_block_logging.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present enables logging, :absent disables it"
@@ -496,7 +496,7 @@ package "windows_powershell" {
 
   resource "module_logging" {
     description = "Enable or disable module logging and set the module names whose pipeline execution is recorded as event 4103"
-    script = "resources/module_logging.ws"
+    script = "resources/module_logging.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present enables logging, :absent disables it"
@@ -519,7 +519,7 @@ package "windows_powershell" {
 
   resource "transcription" {
     description = "Enable or disable over-the-shoulder transcription and set the directory transcripts are written to"
-    script = "resources/transcription.ws"
+    script = "resources/transcription.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present enables transcription, :absent disables it"
@@ -551,7 +551,7 @@ package "windows_powershell" {
 
   resource "protected_event_logging" {
     description = "Enable or disable protected event logging, which encrypts logged event data to a CMS certificate. One policy key — HKLM\\Software\\Policies\\Microsoft\\Windows\\EventLog\\ProtectedEventLogging — serves both Windows PowerShell 5.1 and PowerShell 7"
-    script = "resources/protected_event_logging.ws"
+    script = "resources/protected_event_logging.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present enables protected event logging, :absent disables it"
@@ -566,7 +566,7 @@ package "windows_powershell" {
 
   resource "console_session_configuration" {
     description = "Ensure the PowerShell 7 console session configuration policy is enabled with the given endpoint name, so local pwsh consoles run inside that session configuration"
-    script = "resources/console_session_configuration.ws"
+    script = "resources/console_session_configuration.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present enables the policy, :absent disables it"
@@ -629,7 +629,7 @@ package "windows_powershell" {
   // marked block, and the two would overwrite each other on every run.
   resource "profile" {
     description = "Ensure a PowerShell profile script exists with exactly the given content, or is absent — this resource owns the whole file, so point the block-writing resources at a different profile"
-    script = "resources/profile.ws"
+    script = "resources/profile.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -668,7 +668,7 @@ package "windows_powershell" {
 
   resource "profile_snippet" {
     description = "Ensure a named block of PowerShell exists inside a profile, delimited by config-weave markers so the rest of the file is left alone"
-    script = "resources/profile_snippet.ws"
+    script = "resources/profile_snippet.jrh"
     concurrency = "global"
     param "name" { description = "Block name written into the BEGIN and END markers; unique per profile" type = "string" required = true }
     param "ensure" {
@@ -710,7 +710,7 @@ package "windows_powershell" {
   // sets only what it cares about and the generated block stays minimal.
   resource "psreadline_option" {
     description = "Persist Set-PSReadLineOption settings into a managed profile block — edit mode, prediction, history, the bell, colours and the rest"
-    script = "resources/psreadline_option.ws"
+    script = "resources/psreadline_option.jrh"
     concurrency = "global"
     param "block_name" { description = "Name of the managed block the options are written into" type = "string" default = "psreadline" }
     param "ensure" {
@@ -866,7 +866,7 @@ package "windows_powershell" {
 
   resource "psreadline_key_handler" {
     description = "Persist a Set-PSReadLineKeyHandler binding into a managed profile block, binding a chord to a named function or a script block"
-    script = "resources/psreadline_key_handler.ws"
+    script = "resources/psreadline_key_handler.jrh"
     concurrency = "global"
     param "chord" { description = "Key chord to bind, e.g. Ctrl+d or UpArrow. Case matters: Ctrl+d and Ctrl+D are different keys and get separate blocks. A block written by an older release under the lowercased name is migrated when it binds this exact chord" type = "string" required = true }
     param "ensure" {
@@ -916,7 +916,7 @@ package "windows_powershell" {
 
   resource "default_parameter_values" {
     description = "Persist a $PSDefaultParameterValues entry into a managed profile block, so a cmdlet parameter gets an implicit default in every session"
-    script = "resources/default_parameter_values.ws"
+    script = "resources/default_parameter_values.jrh"
     concurrency = "global"
     param "key" { description = "Entry key in Cmdlet:Parameter form, e.g. Export-Csv:NoTypeInformation or *:Encoding" type = "string" required = true }
     param "ensure" {
@@ -965,7 +965,7 @@ package "windows_powershell" {
 
   resource "preference_variable" {
     description = "Persist a PowerShell preference variable such as $ErrorActionPreference or $ProgressPreference into a managed profile block"
-    script = "resources/preference_variable.ws"
+    script = "resources/preference_variable.jrh"
     concurrency = "global"
     param "name" {
       description = "Preference variable to set"
@@ -1049,7 +1049,7 @@ package "windows_powershell" {
 
   resource "repository" {
     description = "Ensure a PowerShell repository is registered with the given URI, trust and priority, or is unregistered"
-    script = "resources/repository.ws"
+    script = "resources/repository.jrh"
     concurrency = "exclusive"
     param "name" { description = "Repository name, e.g. PSGallery or an internal feed name" type = "string" required = true }
     param "ensure" {
@@ -1107,7 +1107,7 @@ package "windows_powershell" {
 
   resource "module" {
     description = "Ensure a module from a registered repository is installed at the given version and scope, or is uninstalled. Only the scope's own module directory counts: a copy elsewhere on PSModulePath (another scope, $PSHOME, System32) neither satisfies :present nor blocks :absent"
-    script = "resources/module.ws"
+    script = "resources/module.jrh"
     concurrency = "exclusive"
     param "name" { description = "Module name as published to the repository" type = "string" required = true }
     param "ensure" {
@@ -1167,7 +1167,7 @@ package "windows_powershell" {
   // changed upstream archive is drift.
   resource "module_from_path" {
     description = "Install a module by copying or extracting it into a module directory, without a repository — the manual install path for private or vendored modules"
-    script = "resources/module_from_path.ws"
+    script = "resources/module_from_path.jrh"
     concurrency = "exclusive"
     param "name" { description = "Module name, which is also the directory it is installed under" type = "string" required = true }
     param "ensure" {
@@ -1206,7 +1206,7 @@ package "windows_powershell" {
 
   resource "script_resource" {
     description = "Ensure a script published to a repository (an Install-PSResource -Type Script or Install-Script package) is installed or removed"
-    script = "resources/script_resource.ws"
+    script = "resources/script_resource.jrh"
     concurrency = "exclusive"
     param "name" { description = "Script name as published to the repository" type = "string" required = true }
     param "ensure" {
@@ -1259,7 +1259,7 @@ package "windows_powershell" {
   // real update of one named module from a local feed.
   resource "modules_updated" {
     description = "Update installed modules when the last update run is older than max_age"
-    script = "resources/modules_updated.ws"
+    script = "resources/modules_updated.jrh"
     concurrency = "exclusive"
     param "max_age" {
       description = "Update when the last run is older than this span"
@@ -1308,7 +1308,7 @@ package "windows_powershell" {
   // internet).
   resource "help_updated" {
     description = "Run Update-Help when the last help refresh is older than max_age"
-    script = "resources/help_updated.ws"
+    script = "resources/help_updated.jrh"
     concurrency = "exclusive"
     param "max_age" {
       description = "Refresh help when the last run is older than this span"
@@ -1351,7 +1351,7 @@ package "windows_powershell" {
 
   gatherer "powershell_info" {
     description = "Report which PowerShell editions are installed, their versions and homes, and the module, profile and configuration paths they use"
-    script = "gatherers/powershell_info.ws"
+    script = "gatherers/powershell_info.jrh"
     param "edition" {
       description = "Edition the path-shaped keys are reported for"
       type = "symbol"
@@ -1387,7 +1387,7 @@ package "windows_powershell" {
 
   gatherer "execution_policies" {
     description = "Report the execution policy of every scope and the effective policy that results (Get-ExecutionPolicy -List). PowerShell is run with -Command and no -ExecutionPolicy switch, so the Process scope reports what a new session inherits rather than the gatherer's own bypass"
-    script = "gatherers/execution_policies.ws"
+    script = "gatherers/execution_policies.jrh"
     param "edition" {
       description = "Which PowerShell is asked"
       type = "symbol"
@@ -1416,7 +1416,7 @@ package "windows_powershell" {
 
   gatherer "repositories" {
     description = "Enumerate the registered PowerShell repositories with their URI, trust and priority"
-    script = "gatherers/repositories.ws"
+    script = "gatherers/repositories.jrh"
     param "provider" {
       description = "Which generation of the cmdlets is queried"
       type = "symbol"
@@ -1444,7 +1444,7 @@ package "windows_powershell" {
 
   gatherer "modules" {
     description = "Enumerate the installed modules with their version, repository and install location"
-    script = "gatherers/modules.ws"
+    script = "gatherers/modules.jrh"
     param "name" { description = "Module name to report on; empty lists every installed module" type = "string" default = "" }
     param "scope" {
       description = "Which installation scope is listed"
@@ -1473,7 +1473,7 @@ package "windows_powershell" {
 
   gatherer "config" {
     description = "Read and report the contents of a powershell.config.json file"
-    script = "gatherers/config.ws"
+    script = "gatherers/config.jrh"
     param "scope" {
       description = "Which configuration file is read"
       type = "symbol"
@@ -1502,7 +1502,7 @@ package "windows_powershell" {
 
   gatherer "psreadline_options" {
     description = "Report the current PSReadLine options (Get-PSReadLineOption)"
-    script = "gatherers/psreadline_options.ws"
+    script = "gatherers/psreadline_options.jrh"
     param "edition" {
       description = "Which PowerShell is asked"
       type = "symbol"
@@ -1543,7 +1543,7 @@ package "windows_powershell" {
     // /cwcfglink's powershell.config.json is a symlink to a root-only file,
     // and /cwcfgdir's .config/powershell a symlink to a root-only directory.
     setup = "mkdir -p /root/cw-protected-cfg /cwcfglink/.config/powershell /cwcfgdir/.config && printf '%s' '{\"CwSecret\":1}' > /root/cw-secret.config.json && printf '%s' '{\"CwSecret\":1}' > /root/cw-protected-cfg/powershell.config.json && chmod 600 /root/cw-secret.config.json /root/cw-protected-cfg/powershell.config.json && ln -sfn /root/cw-secret.config.json /cwcfglink/.config/powershell/powershell.config.json && ln -sfn /root/cw-protected-cfg /cwcfgdir/.config/powershell && mkdir -p /etc/cw && printf '%s' '{\"ExperimentalFeatures\":[\"PSStale\"],\"CWStale\":\"gone\"}' > /etc/cw/powershell.config.json && printf '%s' '{\"PSModulePath\":\"/seeded/one:/seeded/two\"}' > /etc/cw/merge.config.json && printf '%s' '{\"Microsoft.PowerShell:ExecutionPolicy\":\"Bypass\",\"CWKeep\":1}' > /etc/cw/ep.config.json"
-    verify = "tests/config_verify.ws"
+    verify = "tests/config_verify.jrh"
 
     step "execution_policy_key" {
       description = "Set the module-qualified execution policy key"
@@ -1757,7 +1757,7 @@ package "windows_powershell" {
     // symlink to a directory holding a profile, and /cwmkhome's .config is a
     // symlink to an empty directory a write would have to mkdir inside.
     setup = "mkdir -p /root/cw-protected/powershell /root/cw-empty /cwlinkhome/.config/powershell /cwdirhome /cwmkhome && printf '# secret\\n' > /root/cw-secret-profile.ps1 && printf '# protected\\n' > /root/cw-protected/powershell/profile.ps1 && chmod 600 /root/cw-secret-profile.ps1 /root/cw-protected/powershell/profile.ps1 && ln -sfn /root/cw-secret-profile.ps1 /cwlinkhome/.config/powershell/profile.ps1 && ln -sfn /root/cw-protected /cwdirhome/.config && ln -sfn /root/cw-empty /cwmkhome/.config && mkdir -p /cwhome/.config/powershell && printf '%s\\n' '# hand written above' '# BEGIN config-weave: stale' 'Write-Host old' '# END config-weave: stale' '# hand written below' '# BEGIN config-weave: preference-warning-preference' '$WarningPreference = 1' '# END config-weave: preference-warning-preference' > /cwhome/.config/powershell/Microsoft.PowerShell_profile.ps1 && printf '# keep\\r\\n# BEGIN config-weave: old\\r\\nWrite-Host old\\r\\n# END config-weave: old\\r\\n# keep too\\r\\n' > /cwhome/crlf_profile.ps1 && printf '# BEGIN config-weave: broken\\nWrite-Host broken\\n# hand written after the unterminated block\\n' > /cwhome/broken_profile.ps1"
-    verify = "tests/profile_verify.ws"
+    verify = "tests/profile_verify.jrh"
 
     step "all_hosts_profile" {
       description = "Own an all-hosts profile outright"
@@ -1930,7 +1930,7 @@ package "windows_powershell" {
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     group = "pwsh"
     setup = "mkdir -p /cwhome2/.config/powershell"
-    verify = "tests/psreadline_verify.ws"
+    verify = "tests/psreadline_verify.jrh"
 
     step "options" {
       description = "Set the editor, prediction, history and bell options"
@@ -2011,7 +2011,7 @@ package "windows_powershell" {
     // A file-based repository needs no network. The stale registration is
     // what the :absent step converges away from.
     setup = "mkdir -p /srv/cwrepo /srv/cwstale && pwsh -NoProfile -NonInteractive -Command 'Register-PSResourceRepository -Name cwstale -Uri /srv/cwstale -Trusted -Force'"
-    verify = "tests/repository_verify.ws"
+    verify = "tests/repository_verify.jrh"
 
     step "register" {
       description = "Register a trusted local repository at a low priority"
@@ -2069,7 +2069,7 @@ package "windows_powershell" {
     // The stamp at the old, unqualified default path is fresh: an update
     // step that still used it would wrongly skip.
     setup = "mkdir -p /var/lib/config-weave && touch /var/lib/config-weave/cw-modules-updated /var/lib/config-weave/powershell-modules-updated && pwsh -NoProfile -NonInteractive -Command 'New-Item -ItemType Directory -Force -Path /srv/cwfeed,/srv/cwbuild | Out-Null; Register-PSResourceRepository -Name cwfeed -Uri /srv/cwfeed -Trusted -Force; Register-PSResourceRepository -Name cwuntrusted -Uri /srv/cwfeed -Force; foreach ($p in \"CwSample:1.0.0:\",\"CwSample:1.2.0:\",\"CwPinned:1.0.0:\",\"CwPinned:2.0.0:\",\"CwSeeded:1.0.0:\",\"CwOtherScope:1.0.0:\",\"CwUntrusted:1.0.0:\",\"CwPre:1.0.0:beta1\") { $n,$v,$pre = $p -split \":\"; $md = Join-Path (Join-Path /srv/cwbuild ($n + \"-\" + $v + $pre)) $n; New-Item -ItemType Directory -Force -Path $md | Out-Null; Set-Content -LiteralPath (Join-Path $md ($n + \".psm1\")) -Value (\"function Get-\" + $n + \" { 1 }\"); $extra = @{}; if ($pre) { $extra.Prerelease = $pre }; New-ModuleManifest -Path (Join-Path $md ($n + \".psd1\")) -ModuleVersion $v -RootModule ($n + \".psm1\") -Author cw -Description cw @extra; Publish-PSResource -Path $md -Repository cwfeed }; foreach ($sn in \"CwScript\",\"CwScriptSeeded\") { $sf = Join-Path /srv/cwbuild ($sn + \".ps1\"); New-PSScriptFileInfo -Path $sf -Version 1.0.0 -Description cw -Author cw; Publish-PSResource -Path $sf -Repository cwfeed }; Install-PSResource -Name CwSeeded -Repository cwfeed -TrustRepository -Scope AllUsers; Install-PSResource -Name CwOtherScope -Repository cwfeed -TrustRepository -Scope AllUsers; Install-PSResource -Name CwScriptSeeded -Repository cwfeed -TrustRepository -Scope AllUsers'"
-    verify = "tests/module_verify.ws"
+    verify = "tests/module_verify.jrh"
 
     step "install" {
       description = "Install the newest version from the local repository"
@@ -2230,7 +2230,7 @@ package "windows_powershell" {
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     group = "pwshmodrange"
     setup = "pwsh -NoProfile -NonInteractive -Command 'New-Item -ItemType Directory -Force -Path /srv/cwfeed,/srv/cwbuild | Out-Null; Register-PSResourceRepository -Name cwfeed -Uri /srv/cwfeed -Trusted -Force; foreach ($p in \"CwUp:1.0.0:\",\"CwUp:2.1.0:\",\"CwUp:3.0.0:\",\"CwWild:1.0.0:\",\"CwWild:2.1.0:\",\"CwWild:3.0.0:\",\"CwIn:1.0.0:\",\"CwIn:2.0.0:\",\"CwOnly:1.0.0:\",\"CwBeta:1.0.0:\",\"CwBeta:1.5.0:beta1\",\"CwBetaPin:1.0.0:\",\"CwBetaPin:1.5.0:beta1\",\"CwBetaNew:1.0.0:\",\"CwBetaNew:1.5.0:beta1\") { $n,$v,$pre = $p -split \":\"; $md = Join-Path (Join-Path /srv/cwbuild ($n + \"-\" + $v + $pre)) $n; New-Item -ItemType Directory -Force -Path $md | Out-Null; Set-Content -LiteralPath (Join-Path $md ($n + \".psm1\")) -Value (\"function Get-\" + $n + \" { 1 }\"); $extra = @{}; if ($pre) { $extra.Prerelease = $pre }; New-ModuleManifest -Path (Join-Path $md ($n + \".psd1\")) -ModuleVersion $v -RootModule ($n + \".psm1\") -Author cw -Description cw @extra; Publish-PSResource -Path $md -Repository cwfeed }; foreach ($p in \"CwScriptUp:1.0.0\",\"CwScriptUp:2.1.0\",\"CwScriptUp:3.0.0\",\"CwScriptIn:1.0.0\",\"CwScriptIn:2.0.0\",\"CwScriptBeta:1.0.0\",\"CwScriptBeta:1.5.0-beta1\") { $n,$v = $p -split \":\"; $sd = Join-Path /srv/cwbuild ($n + \"-\" + $v); New-Item -ItemType Directory -Force -Path $sd | Out-Null; $sf = Join-Path $sd ($n + \".ps1\"); New-PSScriptFileInfo -Path $sf -Version $v -Description cw -Author cw; Publish-PSResource -Path $sf -Repository cwfeed }; foreach ($n in \"CwUp\",\"CwIn\",\"CwOnly\",\"CwScriptUp\",\"CwScriptIn\") { Install-PSResource -Name $n -Version 1.0.0 -Repository cwfeed -TrustRepository -Scope AllUsers }; Install-PSResource -Name CwBeta -Version 1.5.0-beta1 -Prerelease -Repository cwfeed -TrustRepository -Scope AllUsers'"
-    verify = "tests/module_range_verify.ws"
+    verify = "tests/module_range_verify.jrh"
 
     step "out_of_range" {
       description = "An installed version outside the range is drift, and the newest version inside it is installed"
@@ -2502,7 +2502,7 @@ package "windows_powershell" {
     // /cwmodhome's .local is a symlink planted at a root-only directory that
     // already holds a module, for the steps that must refuse it.
     setup = "mkdir -p /root/cw-protected-mods/share/powershell/Modules/CwPlanted /cwmodhome && printf 'function Get-CwPlanted { 1 }\\n' > /root/cw-protected-mods/share/powershell/Modules/CwPlanted/CwPlanted.psm1 && ln -sfn /root/cw-protected-mods /cwmodhome/.local && pwsh -NoProfile -NonInteractive -Command 'foreach ($p in \"CwLocalDir:2.1.0\",\"CwLocalZip:1.4.2\",\"CwMismatch:1.0.0\") { $n,$v = $p -split \":\"; $d = Join-Path /srv/cwsrc $n; New-Item -ItemType Directory -Force -Path $d | Out-Null; Set-Content -LiteralPath (Join-Path $d ($n + \".psm1\")) -Value (\"function Get-\" + $n + \" { 1 }\"); New-ModuleManifest -Path (Join-Path $d ($n + \".psd1\")) -ModuleVersion $v -RootModule ($n + \".psm1\") -Author cw -Description cw }; $w = New-Item -ItemType Directory -Force -Path /srv/cwzip/CwLocalZip; Copy-Item /srv/cwsrc/CwLocalZip/* $w; Compress-Archive -Path $w -DestinationPath /srv/cwsrc/CwLocalZip.zip -Force; $m = \"/cwhome3/.local/share/powershell/Modules\"; $seed = Join-Path $m \"CwSeededManual/1.0.0\"; New-Item -ItemType Directory -Force -Path $seed | Out-Null; Set-Content -LiteralPath (Join-Path $seed \"CwSeededManual.psm1\") -Value \"function Get-CwSeededManual { 1 }\"; $stale = Join-Path $m \"CwLocalDir/2.1.0\"; New-Item -ItemType Directory -Force -Path $stale | Out-Null; Copy-Item /srv/cwsrc/CwLocalDir/* $stale; Set-Content -LiteralPath (Join-Path $stale \"CwLocalDir.psm1\") -Value \"function Get-CwLocalDir { 0 }\"'"
-    verify = "tests/module_from_path_verify.ws"
+    verify = "tests/module_from_path_verify.jrh"
 
     step "from_dir" {
       description = "Install a module by copying a directory over a stale copy of it"
@@ -2634,7 +2634,7 @@ package "windows_powershell" {
     description = "A real PSGallery install, version pin and removal converge"
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     group = "pwshgallery"
-    verify = "tests/gallery_verify.ws"
+    verify = "tests/gallery_verify.jrh"
 
     step "trust_gallery" {
       description = "Mark PSGallery trusted so installs do not prompt"
@@ -2671,7 +2671,7 @@ package "windows_powershell" {
     description = "A matching tarball install repairs missing and misdirected links without downloading"
     image = "debian:12"
     setup = "mkdir -p /opt/cw-pwsh && printf '#!/bin/sh\\necho 7.4.6\\n' > /opt/cw-pwsh/pwsh && chmod +x /opt/cw-pwsh/pwsh && ln -s /bin/sh /usr/local/bin/cw-stale"
-    verify = "tests/tarball_links_verify.ws"
+    verify = "tests/tarball_links_verify.jrh"
 
     step "missing" {
       description = "Create a missing link and its parent for an exact pin"
@@ -2708,7 +2708,7 @@ package "windows_powershell" {
     // Seeds an unmarked tarball-style root from an older release — a pwsh
     // that answers with its version — for the :absent step to remove.
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates libicu72 >/dev/null && mkdir -p /opt/pwsh-7.4.6 && printf '#!/bin/sh\\necho 7.4.6\\n' > /opt/pwsh-7.4.6/pwsh && chmod +x /opt/pwsh-7.4.6/pwsh && ln -s /nonexistent/pwsh /usr/local/bin/pwsh-cwtest"
-    verify = "tests/install_verify.ws"
+    verify = "tests/install_verify.jrh"
 
     step "install" {
       description = "Extract the pinned release tarball into a versioned root"
@@ -2754,7 +2754,7 @@ package "windows_powershell" {
     group = "pwshlts"
     memory = "2GiB"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg apt-transport-https >/dev/null"
-    verify = "tests/lts_install_verify.ws"
+    verify = "tests/lts_install_verify.jrh"
 
     step "install" {
       description = "Install the LTS distro package"
@@ -2771,7 +2771,7 @@ package "windows_powershell" {
     image = "debian:12"
     group = "pwshrepo"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg apt-transport-https >/dev/null"
-    verify = "tests/repo_install_verify.ws"
+    verify = "tests/repo_install_verify.jrh"
 
     // Pinned to an older release than the repository's newest, so only a
     // pinned package spec converges.
@@ -2818,7 +2818,7 @@ package "windows_powershell" {
     image = "debian:12"
     group = "pwshlatest"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates libicu72 >/dev/null && mkdir -p /opt/pwsh-latest && printf '#!/bin/sh\\necho 7.4.6\\n' > /opt/pwsh-latest/pwsh && chmod +x /opt/pwsh-latest/pwsh && touch /opt/pwsh-latest/.config-weave-archive"
-    verify = "tests/latest_verify.ws"
+    verify = "tests/latest_verify.jrh"
 
     step "lookup_unreachable" {
       description = "A release lookup that cannot connect errors rather than passing"
@@ -2862,7 +2862,7 @@ package "windows_powershell" {
     image = "debian:12"
     group = "pwshrange"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates libicu72 >/dev/null && mkdir -p /opt/pwsh-range && printf '#!/bin/sh\\necho 7.3.12\\n' > /opt/pwsh-range/pwsh && chmod +x /opt/pwsh-range/pwsh && touch /opt/pwsh-range/.config-weave-archive"
-    verify = "tests/range_verify.ws"
+    verify = "tests/range_verify.jrh"
 
     step "upgraded" {
       description = "The seeded 7.3.12 build is replaced by the newest 7.4 release (~7.4)"
@@ -2905,7 +2905,7 @@ package "windows_powershell" {
     image = "debian:12"
     group = "pwshrangechannel"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates libicu72 >/dev/null && seed() { mkdir -p /opt/pwsh-$1 && printf '#!/bin/sh\\necho %s\\n' $2 > /opt/pwsh-$1/pwsh && chmod +x /opt/pwsh-$1/pwsh && touch /opt/pwsh-$1/.config-weave-archive; } && seed replaced 7.6.7 && seed kept 7.6.0-preview.4 && seed none 7.6.0 && seed stable 7.6.0-rc.1"
-    verify = "tests/range_channel_tarball_verify.ws"
+    verify = "tests/range_channel_tarball_verify.jrh"
 
     step "preview_range" {
       description = "The range also holds 7.6.7, a stable release: the seeded 7.6.7 is replaced by 7.6.0-rc.1"
@@ -2983,7 +2983,7 @@ package "windows_powershell" {
     group = "pwshrangechannelrepo"
     memory = "2GiB"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg apt-transport-https >/dev/null"
-    verify = "tests/range_channel_repo_verify.ws"
+    verify = "tests/range_channel_repo_verify.jrh"
 
     step "stable_range" {
       description = "The newest release in the range is a pre-release, which the powershell package never holds: 7.4.6 is installed"
@@ -3056,7 +3056,7 @@ package "windows_powershell" {
     group = "pwshltslatest"
     memory = "2GiB"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg >/dev/null && install -d /usr/share/keyrings && curl -fsSL --http1.1 --retry 5 --retry-all-errors https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg && curl -fsSL --http1.1 --retry 5 --retry-all-errors -o /etc/apt/sources.list.d/microsoft-prod.list https://packages.microsoft.com/config/debian/12/prod.list && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq powershell-lts=7.4.19-1.deb >/dev/null"
-    verify = "tests/latest_lts_verify.ws"
+    verify = "tests/latest_lts_verify.jrh"
 
     step "upgraded" {
       description = "The seeded 7.4.19 package is upgraded to the current LTS release"
@@ -3078,7 +3078,7 @@ package "windows_powershell" {
     group = "pwshpreview"
     memory = "2GiB"
     setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg >/dev/null"
-    verify = "tests/preview_install_verify.ws"
+    verify = "tests/preview_install_verify.jrh"
 
     step "install" {
       description = "Install powershell-preview pinned to a prerelease"
@@ -3118,7 +3118,7 @@ package "windows_powershell" {
     // holding a powershell.config.json; and linkhome's all-hosts profile and
     // configuration file are file symlinks.
     setup = "mkdir C:\\weave-ps\\protected\\WindowsPowerShell 2>NUL & echo # protected>C:\\weave-ps\\protected\\WindowsPowerShell\\profile.ps1 & mkdir C:\\weave-ps\\junchome 2>NUL & mklink /J C:\\weave-ps\\junchome\\Documents C:\\weave-ps\\protected & mkdir C:\\weave-ps\\protectedcfg 2>NUL & echo {\"CwSecret\":1}>C:\\weave-ps\\protectedcfg\\powershell.config.json & mkdir C:\\weave-ps\\cfghome\\Documents 2>NUL & mklink /J C:\\weave-ps\\cfghome\\Documents\\PowerShell C:\\weave-ps\\protectedcfg & echo # secret>C:\\weave-ps\\secret.ps1 & echo {\"CwSecret\":1}>C:\\weave-ps\\secret.config.json & mkdir C:\\weave-ps\\linkhome\\Documents\\WindowsPowerShell 2>NUL & mkdir C:\\weave-ps\\linkhome\\Documents\\PowerShell 2>NUL & mklink C:\\weave-ps\\linkhome\\Documents\\WindowsPowerShell\\profile.ps1 C:\\weave-ps\\secret.ps1 & mklink C:\\weave-ps\\linkhome\\Documents\\PowerShell\\powershell.config.json C:\\weave-ps\\secret.config.json & mkdir C:\\weave-ps 2>NUL & mkdir C:\\weave-ps\\home 2>NUL & mkdir C:\\weave-ps\\feed 2>NUL & reg add HKCU\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore /v ExecutionPolicy /t REG_SZ /d Restricted /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging /v EnableModuleLogging /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v Microsoft.PowerShell.Utility /t REG_SZ /d Microsoft.PowerShell.Utility /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v PSReadLine /t REG_SZ /d PSReadLine /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ModuleLogging\\ModuleNames /v CwExtra /t REG_SZ /d CwExtra /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging /v EnableModuleLogging /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging\\ModuleNames /v CwSeeded /t REG_SZ /d CwSeeded /f & mkdir C:\\ProgramData\\config-weave 2>NUL & echo stamp>C:\\ProgramData\\config-weave\\powershell-help-updated-d963a1c70e38 & powershell -NoProfile -Command $k='HKLM:\\SOFTWARE\\config-weave\\update-stamps'; if (-not (Test-Path $k)) { $null = New-Item -Force -Path $k }; $null = New-ItemProperty -Force -Path $k -Name powershell-help-updated-61ca45146976 -PropertyType QWord -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) & exit 0"
-    verify = "tests/windows_verify.ws"
+    verify = "tests/windows_verify.jrh"
 
     step "user_execution_policy" {
       description = "Set the per-user execution policy preference"
@@ -3411,7 +3411,7 @@ package "windows_powershell" {
     template = "x86_64/windows-server-2025"
     group = "win2025ps7"
     memory = "4GiB"
-    verify = "tests/pwsh7_verify.ws"
+    verify = "tests/pwsh7_verify.jrh"
 
     step "install_pwsh" {
       description = "Install PowerShell 7 from the release MSI"
@@ -3531,7 +3531,7 @@ package "windows_powershell" {
     template = "x86_64/windows-server-2025"
     group = "win2025modpath"
     setup = "powershell -NoProfile -NonInteractive -Command foreach ($n in 'CwUtf16', 'CwUtf16Bad') { $d = Join-Path 'C:\\cwsrc' $n; $null = New-Item -ItemType Directory -Force -Path $d; Set-Content -LiteralPath (Join-Path $d ($n + '.psm1')) -Value ('function Get-' + $n + ' { 1 }'); $v = if ($n -eq 'CwUtf16') { '3.2.1' } else { '1.0.0' }; New-ModuleManifest -Path (Join-Path $d ($n + '.psd1')) -ModuleVersion $v -RootModule ($n + '.psm1') -Author cw -Description cw }"
-    verify = "tests/module_utf16_verify.ws"
+    verify = "tests/module_utf16_verify.jrh"
 
     step "install" {
       description = "Install the module at the version its UTF-16LE manifest declares"
@@ -3583,7 +3583,7 @@ powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyC
 powershell -NoProfile -NonInteractive -Command "$w = (Get-ChildItem 'C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe\winget.exe' | Sort-Object { [version]($_.Directory.Name -split '_')[1] } | Select-Object -Last 1).FullName; $show = 'show', '--id', 'Microsoft.PowerShell', '--exact', '--source', 'winget', '--accept-source-agreements', '--disable-interactivity'; $all = @(& $w @show --versions | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+(\.\d+){1,3}$' } | Sort-Object { [version]$_ } -Descending); $found = ''; foreach ($v in $all) { if ((& $w @show --version $v --scope machine --installer-type wix) -match 'Installer Url: .*\.msi') { $found = $v -replace '^(\d+\.\d+\.\d+)\.0$', '$1'; break } }; if (-not $found) { [Console]::Error.WriteLine('winget offers no MSI of PowerShell among ' + $all.Count + ' versions'); exit 1 }; $null = New-Item -ItemType Directory -Force C:\cw-latest; ConvertTo-Json @{ StableReleaseTag = 'v' + $found; LTSReleaseTag = @('v7.4.6') } | Set-Content -Encoding Ascii C:\cw-latest\metadata.json" || exit /b 1
 powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; Set-Content C:\cw-latest\serve.ps1 '$l = New-Object Net.HttpListener; $l.Prefixes.Add(''http://localhost:8099/''); $l.Start(); while ($true) { $c = $l.GetContext(); try { $b = [IO.File]::ReadAllBytes(''C:\cw-latest\metadata.json''); $c.Response.OutputStream.Write($b, 0, $b.Length); $c.Response.Close() } catch { } }'; $a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\cw-latest\serve.ps1'; $null = Register-ScheduledTask -Force -TaskName cw-latest -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest; Start-ScheduledTask cw-latest; for ($n = 0; $n -lt 30; $n++) { try { $null = Invoke-WebRequest -UseBasicParsing http://localhost:8099/; exit 0 } catch { Start-Sleep 1 } }; [Console]::Error.WriteLine('the metadata server does not answer'); exit 1" || exit /b 1
 CMD
-    verify = "tests/pwsh7_latest_verify.ws"
+    verify = "tests/pwsh7_latest_verify.jrh"
 
     step "lookup_unreachable" {
       description = "A release lookup that cannot connect errors rather than passing"
@@ -3666,7 +3666,7 @@ CMD
 powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
 powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $null = New-Item -ItemType Directory -Force C:\cw-latest; foreach ($t in '7.4.9', '7.7.1', '7.2.20') { ConvertTo-Json @{ StableReleaseTag = 'v' + $t } | Set-Content -Encoding Ascii ('C:\cw-latest\stable-' + $t + '.json') }; Set-Content C:\cw-latest\serve.ps1 '$l = New-Object Net.HttpListener; $l.Prefixes.Add(''http://localhost:8099/''); $l.Start(); while ($true) { $c = $l.GetContext(); try { $b = [IO.File]::ReadAllBytes(''C:\cw-latest'' + $c.Request.Url.LocalPath); $c.Response.OutputStream.Write($b, 0, $b.Length) } catch { $c.Response.StatusCode = 404 }; try { $c.Response.Close() } catch { } }'; $a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\cw-latest\serve.ps1'; $null = Register-ScheduledTask -Force -TaskName cw-latest -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest; Start-ScheduledTask cw-latest; for ($n = 0; $n -lt 30; $n++) { try { $null = Invoke-WebRequest -UseBasicParsing http://localhost:8099/stable-7.4.9.json; exit 0 } catch { Start-Sleep 1 } }; [Console]::Error.WriteLine('the metadata server does not answer'); exit 1" || exit /b 1
 CMD
-    verify = "tests/pwsh7_latest_without_msi_verify.ws"
+    verify = "tests/pwsh7_latest_without_msi_verify.jrh"
 
     step "newer_kept" {
       description = "The served release (7.2.20) is older than the installed 7.4.6, which is not downgraded"
@@ -3723,7 +3723,7 @@ CMD
 powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\Windows\System32\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\cw-vcr.exe; $null = Start-Process C:\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
 powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; $null = New-Item -ItemType Directory -Force C:\cw-latest; foreach ($t in '7.4.9', '7.7.1', '7.2.20') { ConvertTo-Json @{ StableReleaseTag = 'v' + $t } | Set-Content -Encoding Ascii ('C:\cw-latest\stable-' + $t + '.json') }; Set-Content C:\cw-latest\serve.ps1 '$l = New-Object Net.HttpListener; $l.Prefixes.Add(''http://localhost:8099/''); $l.Start(); while ($true) { $c = $l.GetContext(); try { $b = [IO.File]::ReadAllBytes(''C:\cw-latest'' + $c.Request.Url.LocalPath); $c.Response.OutputStream.Write($b, 0, $b.Length) } catch { $c.Response.StatusCode = 404 }; try { $c.Response.Close() } catch { } }'; $a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\cw-latest\serve.ps1'; $null = Register-ScheduledTask -Force -TaskName cw-latest -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -User SYSTEM -RunLevel Highest; Start-ScheduledTask cw-latest; for ($n = 0; $n -lt 30; $n++) { try { $null = Invoke-WebRequest -UseBasicParsing http://localhost:8099/stable-7.4.9.json; exit 0 } catch { Start-Sleep 1 } }; [Console]::Error.WriteLine('the metadata server does not answer'); exit 1" || exit /b 1
 CMD
-    verify = "tests/pwsh7_latest_without_msi_winget_verify.ws"
+    verify = "tests/pwsh7_latest_without_msi_winget_verify.jrh"
 
     step "newer_kept" {
       description = "The served release (7.2.20) is older than the installed 7.4.6, which is not downgraded"
@@ -3781,7 +3781,7 @@ CMD
     setup = <<'CMD'
 powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
 CMD
-    verify = "tests/pwsh7_range_without_msi_verify.ws"
+    verify = "tests/pwsh7_range_without_msi_verify.jrh"
 
     step "in_range_kept" {
       description = "The installed build is in the range, so it is converged although the range holds newer releases"
@@ -3845,7 +3845,7 @@ CMD
     setup = <<'CMD'
 powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\Windows\System32\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\cw-vcr.exe; $null = Start-Process C:\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
 CMD
-    verify = "tests/pwsh7_range_without_msi_winget_verify.ws"
+    verify = "tests/pwsh7_range_without_msi_winget_verify.jrh"
 
     step "in_range_kept" {
       description = "The installed build is in the range, so it is converged although the range holds newer releases"
@@ -3911,7 +3911,7 @@ CMD
     setup = <<'CMD'
 powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; foreach ($i in @(@('7', '7.4.6'), @('7-preview', '7.6.0-preview.4'))) { $exe = 'C:\Program Files\PowerShell\' + $i[0] + '\pwsh.exe'; if (-not (Test-Path $exe)) { Invoke-WebRequest ('https://github.com/PowerShell/PowerShell/releases/download/v' + $i[1] + '/PowerShell-' + $i[1] + '-win-x64.msi') -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }; if (-not (Test-Path $exe)) { [Console]::Error.WriteLine($exe + ' was not installed'); exit 1 } }" || exit /b 1
 CMD
-    verify = "tests/pwsh7_range_channel_verify.ws"
+    verify = "tests/pwsh7_range_channel_verify.jrh"
 
     step "preview_in_range_kept" {
       description = "The installed preview is in the range, so it is converged although the range holds newer releases"
@@ -4047,7 +4047,7 @@ CMD
 powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
 powershell -NoProfile -NonInteractive -Command Unregister-PSSessionConfiguration -Name cwtest.* -Force -NoServiceRestart -ErrorAction SilentlyContinue; Register-PSSessionConfiguration -Name cwtest.drift -AccessMode Remote -Force -NoServiceRestart; Register-PSSessionConfiguration -Name cwtest.gone -Force -NoServiceRestart
 CMD
-    verify = "tests/pwsh7_session_verify.ws"
+    verify = "tests/pwsh7_session_verify.jrh"
 
     // Not :remote_signed — the PowerShell 7 MSI already leaves the machine
     // preference there, so that value would report already_configured and
@@ -4121,7 +4121,7 @@ CMD
     memory = "4GiB"
     // No double quotes in a Windows setup: they reach PowerShell escaped.
     setup = "powershell -NoProfile -NonInteractive -Command $ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\\Program Files\\PowerShell\\7\\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\\cw-pwsh.msi', '/quiet', '/norestart' -Wait }; if (-not (Test-Path 'C:\\Program Files\\PowerShell\\7.4.6\\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.zip -OutFile C:\\cw-pwsh.zip; Expand-Archive C:\\cw-pwsh.zip -DestinationPath 'C:\\Program Files\\PowerShell\\7.4.6' -Force }"
-    verify = "tests/pwsh7_removed_verify.ws"
+    verify = "tests/pwsh7_removed_verify.jrh"
 
     step "preview_absent" {
       description = "The preview channel was never installed, so removing it leaves the stable MSI alone"
@@ -4158,7 +4158,7 @@ CMD
     description = "Remove only the generated entry and preserve unrelated profile text"
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     setup = "mkdir -p /tmp/cfw42-psreadline_option && printf '%s' '# before\n$Keep = '\\''sentinel'\\''\n# BEGIN config-weave: sibling\n$Sibling = 1\n# END config-weave: sibling\n# after\n# BEGIN config-weave: psreadline\nSet-PSReadLineOption -EditMode Emacs\n# END config-weave: psreadline\n' > /tmp/cfw42-psreadline_option/remove.ps1 && printf '%s' '# before\n$Keep = '\\''sentinel'\\''\n# BEGIN config-weave: sibling\n$Sibling = 1\n# END config-weave: sibling\n# after\n' > /tmp/cfw42-psreadline_option/configured.ps1"
-    verify = "tests/psreadline_option_removal_verify.ws"
+    verify = "tests/psreadline_option_removal_verify.jrh"
     step "remove" {
       description = "Remove the seeded target and keep unrelated content"
       resource = "psreadline_option"
@@ -4194,7 +4194,7 @@ CMD
     description = "Remove only the generated entry and preserve unrelated profile text"
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     setup = "mkdir -p /tmp/cfw42-psreadline_key_handler && printf '%s' '# before\n$Keep = '\\''sentinel'\\''\n# BEGIN config-weave: sibling\n$Sibling = 1\n# END config-weave: sibling\n# after\n# BEGIN config-weave: psreadline-key-Ctrl-x\nSet-PSReadLineKeyHandler -Chord '\\''Ctrl+x'\\'' -Function '\\''Cut'\\''\n# END config-weave: psreadline-key-Ctrl-x\n' > /tmp/cfw42-psreadline_key_handler/remove.ps1 && printf '%s' '# before\n$Keep = '\\''sentinel'\\''\n# BEGIN config-weave: sibling\n$Sibling = 1\n# END config-weave: sibling\n# after\n' > /tmp/cfw42-psreadline_key_handler/configured.ps1"
-    verify = "tests/psreadline_key_handler_removal_verify.ws"
+    verify = "tests/psreadline_key_handler_removal_verify.jrh"
     step "remove" {
       description = "Remove the seeded target and keep unrelated content"
       resource = "psreadline_key_handler"
@@ -4230,7 +4230,7 @@ CMD
     description = "Remove only the generated entry and preserve unrelated profile text"
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     setup = "mkdir -p /tmp/cfw42-default_parameter_values && printf '%s' '# before\n$Keep = '\\''sentinel'\\''\n# BEGIN config-weave: sibling\n$Sibling = 1\n# END config-weave: sibling\n# after\n# BEGIN config-weave: defaultparam-get-childitem-force\n$PSDefaultParameterValues['\\''Get-ChildItem:Force'\\''] = $true\n# END config-weave: defaultparam-get-childitem-force\n' > /tmp/cfw42-default_parameter_values/remove.ps1 && printf '%s' '# before\n$Keep = '\\''sentinel'\\''\n# BEGIN config-weave: sibling\n$Sibling = 1\n# END config-weave: sibling\n# after\n' > /tmp/cfw42-default_parameter_values/configured.ps1"
-    verify = "tests/default_parameter_values_removal_verify.ws"
+    verify = "tests/default_parameter_values_removal_verify.jrh"
     step "remove" {
       description = "Remove the seeded target and keep unrelated content"
       resource = "default_parameter_values"
@@ -4265,7 +4265,7 @@ CMD
     description = "Remove selected module paths, dropping the final key without losing other settings"
     image = "mcr.microsoft.com/powershell:7.5-ubuntu-24.04"
     setup = "mkdir -p /tmp/cfw42-module && printf '%s' '{\"PSModulePath\":\"/keep/one:/remove:/keep/two\",\"Sentinel\":17}' > /tmp/cfw42-module/remove.json && printf '%s' '{\"PSModulePath\":\"/remove\",\"Sentinel\":17}' > /tmp/cfw42-module/last.json && printf '%s' '{\"Sentinel\":17}' > /tmp/cfw42-module/configured.json"
-    verify = "tests/module_path_removal_verify.ws"
+    verify = "tests/module_path_removal_verify.jrh"
     step "remove" {
       description = "Remove the seeded target and keep unrelated content"
       resource = "module_path"
@@ -4310,7 +4310,7 @@ CMD
     template = "x86_64/windows-server-2022"
     group = "win2022ps7"
     memory = "4GiB"
-    verify = "tests/powershell_2022_verify.ws"
+    verify = "tests/powershell_2022_verify.jrh"
 
     step "install_pwsh" {
       description = "method = :auto installs PowerShell 7"
@@ -4343,7 +4343,7 @@ CMD
     description = "Disable the console policy without a name, retaining the stored name"
     template = "x86_64/windows-server-2025"
     setup = "reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ConsoleSessionConfiguration /v EnableConsoleSessionConfiguration /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\PowerShellCore\\ConsoleSessionConfiguration /v ConsoleSessionConfigurationName /t REG_SZ /d CwSentinel /f"
-    verify = "tests/console_removal_verify.ws"
+    verify = "tests/console_removal_verify.jrh"
     step "disable" {
       description = "Disable the seeded console policy without specifying a name"
       resource = "console_session_configuration"
@@ -4358,7 +4358,7 @@ CMD
     memory = "4GiB"
     // No double quotes in a Windows setup: they reach PowerShell escaped.
     setup = "powershell -NoProfile -NonInteractive -Command $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.5.4/PowerShell-7.5.4-win-x64.msi -OutFile C:\\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\\cw-pwsh.msi', '/quiet', '/norestart', 'ENABLE_PSREMOTING=1' -Wait; Set-Service WinRM -StartupType Disabled; Stop-Service WinRM -Force"
-    verify = "tests/psremoting_stopped_verify.ws"
+    verify = "tests/psremoting_stopped_verify.jrh"
 
     step "windows_powershell_absent" {
       description = "Disable the microsoft.powershell endpoint"

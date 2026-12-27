@@ -42,7 +42,7 @@ package "windows_updates" {
   // wave can run for hours, and the step waits for it.
   resource "updated" {
     description = "Install outstanding Windows Updates when the last full run is older than max_age"
-    script = "resources/updated.ws"
+    script = "resources/updated.jrh"
     concurrency = "global"
     param "max_age" {
       description = "Search for updates when the last fully drained run for this query and source is older than this span"
@@ -77,7 +77,7 @@ package "windows_updates" {
   // unmanaged.
   resource "policy" {
     description = "Configure the Automatic Updates policy (the AU Group Policy key)"
-    script = "resources/policy.ws"
+    script = "resources/policy.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present writes the managed values, :absent deletes them all"
@@ -147,7 +147,7 @@ package "windows_updates" {
   // unmanaged.
   resource "wsus" {
     description = "Point the client at a WSUS server (the Specify intranet update service location policy)"
-    script = "resources/wsus.ws"
+    script = "resources/wsus.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present writes the managed values, :absent deletes them all"
@@ -184,7 +184,7 @@ package "windows_updates" {
   // active-hours value; the other params must then be left unmanaged.
   resource "deferral" {
     description = "Defer feature and quality updates, set the servicing channel, and set active hours"
-    script = "resources/deferral.ws"
+    script = "resources/deferral.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present writes the managed values, :absent deletes them all"
@@ -224,7 +224,7 @@ package "windows_updates" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "reg delete HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU /v ScheduledInstallTime /f >nul 2>&1 & reg delete HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU /v UseWUServer /f >nul 2>&1 & exit 0"
-    verify = "tests/updates_verify.ws"
+    verify = "tests/updates_verify.jrh"
 
     step "au_policy" {
       description = "Allow automatic updates on a Wednesday midnight schedule, checking every 22 hours"
@@ -308,7 +308,7 @@ package "windows_updates" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU /v AUOptions /t REG_DWORD /d 3 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU /v DetectionFrequency /t REG_DWORD /d 5 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU /v UseWUServer /t REG_DWORD /d 0 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate /v WUServer /t REG_SZ /d http://seeded.example.test /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate /v TargetGroup /t REG_SZ /d seeded /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate /v DeferQualityUpdates /t REG_DWORD /d 1 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate /v BranchReadinessLevel /t REG_DWORD /d 32 /f & reg add HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate /v ActiveHoursStart /t REG_DWORD /d 8 /f"
-    verify = "tests/updates_removed_verify.ws"
+    verify = "tests/updates_removed_verify.jrh"
 
     step "policy_absent" {
       description = "Delete the Automatic Updates policy values"
@@ -372,7 +372,7 @@ package "windows_updates" {
     description = "updated installs pending Defender definition updates through the SYSTEM task"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/updated_verify.ws"
+    verify = "tests/updated_verify.jrh"
 
     step "definitions" {
       description = "Install the pending definition updates"
@@ -394,7 +394,7 @@ package "windows_updates" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "powershell -NoProfile -Command $m = 'C:\\Program Files\\Windows Defender\\MpCmdRun.exe'; Start-Process $m -ArgumentList '-RemoveDefinitions', '-All' -Wait -WindowStyle Hidden; Start-Process $m -ArgumentList '-SignatureUpdate' -WindowStyle Hidden"
-    verify = "tests/updated_2022_verify.ws"
+    verify = "tests/updated_2022_verify.jrh"
 
     step "definitions" {
       description = "Install the pending definition updates"

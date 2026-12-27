@@ -7,7 +7,7 @@ package "linux_sysvinit" {
   // manage an existing service without supplying a script.
   resource "service" {
     description = "Ensure a SysV init service's script, boot enablement and running state. The script must be executable by everyone (a missing exec bit is restored with chmod a+x). Enablement uses update-rc.d (Debian) or chkconfig (RHEL family). When `script` changes and `state` is :running, a running service is restarted with the script's `restart` verb; whether a running daemon was started from an older script cannot be detected afterwards"
-    script = "resources/service.ws"
+    script = "resources/service.jrh"
     concurrency = "exclusive"
     param "name" { description = "Service name, and the basename of its script under /etc/init.d: no '/', '\\', whitespace or glob characters, and no leading '.' or '-'" type = "string" required = true }
     param "ensure" {
@@ -75,7 +75,7 @@ mk cw-stopme v1 && /etc/init.d/cw-stopme start
 mk cw-change v1 && /etc/init.d/cw-change start
 mk cw-noexec v1 && chmod a-x /etc/init.d/cw-noexec
 SH
-    verify = "tests/state_verify.ws"
+    verify = "tests/state_verify.jrh"
 
     step "start" {
       description = "Start the seeded service"
@@ -158,7 +158,7 @@ update-rc.d cw-klinks defaults >/dev/null && update-rc.d cw-klinks disable >/dev
 update-rc.d cw-orphan defaults >/dev/null && rm /etc/init.d/cw-orphan
 update-rc.d cw-gone defaults >/dev/null && /etc/init.d/cw-gone start && cp /run/cw-gone.pid /run/cw-gone.seeded
 SH
-    verify = "tests/enable_verify.ws"
+    verify = "tests/enable_verify.jrh"
 
     step "enable" {
       description = "Enable the seeded service"
@@ -282,7 +282,7 @@ done
 chkconfig --add cw-ckdis
 chkconfig --add cw-ckgone && chkconfig cw-ckgone off
 SH
-    verify = "tests/chkconfig_verify.ws"
+    verify = "tests/chkconfig_verify.jrh"
 
     step "enable" {
       description = "Enable a script chkconfig has never seen"
