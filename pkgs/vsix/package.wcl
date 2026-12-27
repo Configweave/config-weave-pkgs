@@ -290,4 +290,37 @@ package "vsix" {
       }
     }
   }
+
+  // The same setup as code_install.
+  test "code_server2022" {
+    description = "On Server 2022 VS Code gets a local VSIX in the profile of another user, and a pinned Marketplace version for the running account"
+    template = "x86_64/windows-server-2022"
+    memory = "4GiB"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    verify = "tests/code_install_verify.ws"
+
+    step "for_user" {
+      description = "Install the local cw-test.vsix into cwdev's extensions directory, running as SYSTEM"
+      resource = "extension"
+      properties {
+        host = :vscode
+        id = "config-weave.cw-test"
+        version = "0.0.1"
+        source = "C:\\weave-vsix\\cw-test.vsix"
+        user = "cwdev"
+        code = "C:\\vscode\\bin\\code.cmd"
+      }
+    }
+
+    step "marketplace_pinned" {
+      description = "Install EditorConfig 0.18.2 from the Marketplace for the account config-weave runs as"
+      resource = "extension"
+      properties {
+        host = :vscode
+        id = "EditorConfig.EditorConfig"
+        version = "0.18.2"
+        code = "C:\\vscode\\bin\\code.cmd"
+      }
+    }
+  }
 }

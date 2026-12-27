@@ -122,6 +122,49 @@ package "windows_share" {
     }
   }
 
+  test "share_server2022" {
+    description = "On Server 2022 a share with every setting converges, drift is reconciled, and removal works"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "mkdir C:\\weave-share-2022 & powershell -NoProfile -Command New-SmbShare -Name weave22-drift -Path C:\\weave-share-2022 -Description old -FullAccess Administrators -ChangeAccess Users; Block-SmbShareAccess -Name weave22-drift -AccountName Guests -Force; New-SmbShare -Name weave22-gone -Path C:\\weave-share-2022"
+    verify = "tests/share_2022_verify.ws"
+
+    step "data_share" {
+      description = "Share a new directory, given with a trailing backslash, with every setting managed"
+      resource = "share"
+      properties {
+        name = "weave22-data"
+        path = "C:\\weave-share-2022-new"
+        description = "config-weave test share"
+        full_access = ["Administrators"]
+        change_access = ["BUILTIN\\Users"]
+        read_access = ["Everyone"]
+        encrypt_data = true
+        caching_mode = :none
+        folder_enumeration_mode = :access_based
+        concurrent_user_limit = 5
+      }
+    }
+
+    step "drift_share" {
+      description = "Reconcile a seeded share: new description, an added grant, revoked grants and a removed Deny"
+      resource = "share"
+      properties {
+        name = "weave22-drift"
+        path = "C:\\weave-share-2022"
+        description = "new description"
+        full_access = ["BUILTIN\\Administrators"]
+        read_access = ["NT AUTHORITY\\Authenticated Users"]
+      }
+    }
+
+    step "gone_share" {
+      description = "Remove a seeded share"
+      resource = "share"
+      properties { name = "weave22-gone" ensure = :absent }
+    }
+  }
+
   // On its own machine: the Server service stays disabled during the steps.
   // Only a disabled one does not answer, since a query starts a stopped one.
   test "disabled_server_service" {

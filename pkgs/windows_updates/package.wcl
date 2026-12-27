@@ -29,10 +29,17 @@ package "windows_updates" {
   // Administrators can open. The time of the last drained run is in the
   // registry, under HKLM\SOFTWARE\config-weave\update-stamps.
   //
+  // Windows refuses an install (0x80240016) while another one runs, such as
+  // an automatic update. `apply` then searches and tries again every 30
+  // seconds, up to 60 times (30 minutes) in one run. These tries do not count
+  // as passes.
+  //
   // `apply` returns `reboot_required` when an install needs a restart, and
-  // fails when updates are still pending after a pass that installed
-  // nothing, naming each failed update. It has **no timeout**: a large
-  // update wave can run for hours, and the step waits for it.
+  // when Windows refuses an install because it wants a restart first. It
+  // fails when updates are still pending after a pass that installed nothing
+  // for another reason, or when Windows still refuses after the last try, and
+  // names each failed update. Otherwise it has **no timeout**: a large update
+  // wave can run for hours, and the step waits for it.
   resource "updated" {
     description = "Install outstanding Windows Updates when the last full run is older than max_age"
     script = "resources/updated.ws"
@@ -366,6 +373,28 @@ package "windows_updates" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     verify = "tests/updated_verify.ws"
+
+    step "definitions" {
+      description = "Install the pending definition updates"
+      resource = "updated"
+      properties {
+        query = "IsInstalled=0 and IsHidden=0 and Type='Software' and CategoryIDs contains 'e0789628-ce08-4437-be74-2495b842f43b'"
+        source = :windows_update
+      }
+    }
+  }
+
+  // Setup drops the newest definitions and starts Defender's own update, which
+  // goes through the Windows Update Agent too. When that one installs at the
+  // moment of the step, Windows refuses the install of the step, which then
+  // waits. Whether they meet differs from run to run, so verify accepts the
+  // updates from either of them.
+  test "updated_server2022" {
+    description = "On Server 2022 updated installs pending Defender definition updates while Defender updates itself"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "powershell -NoProfile -Command $m = 'C:\\Program Files\\Windows Defender\\MpCmdRun.exe'; Start-Process $m -ArgumentList '-RemoveDefinitions', '-All' -Wait -WindowStyle Hidden; Start-Process $m -ArgumentList '-SignatureUpdate' -WindowStyle Hidden"
+    verify = "tests/updated_2022_verify.ws"
 
     step "definitions" {
       description = "Install the pending definition updates"

@@ -156,6 +156,47 @@ package "windows_features" {
     }
   }
 
+  // Offline and without a reboot. Server 2022 ships the OpenSSH Client but not
+  // the OpenSSH Server, so the capability removed here is the client.
+  test "features_server2022" {
+    description = "On Server 2022 a server feature, optional features and a capability converge"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $null = Enable-WindowsOptionalFeature -Online -FeatureName SimpleTCP -All -NoRestart"
+    verify = "tests/features_2022_verify.ws"
+
+    step "telnet_client" {
+      description = "Install the Telnet-Client feature"
+      resource = "windows_server_feature"
+      properties { name = "Telnet-Client" }
+    }
+
+    step "tftp_enabled" {
+      description = "Enable the TFTP client optional feature"
+      resource = "windows_optional_feature"
+      properties { name = "TFTP" }
+    }
+
+    step "simple_tcp_disabled" {
+      description = "Disable the SimpleTCP optional feature that setup enabled"
+      resource = "windows_optional_feature"
+      properties { name = "SimpleTCP" ensure = :absent }
+    }
+
+    step "openssh_client_removed" {
+      description = "Remove the preinstalled OpenSSH Client capability"
+      resource = "windows_capability"
+      properties { name = "OpenSSH.Client~~~~0.0.1.0" ensure = :absent }
+    }
+
+    step "unknown_feature_errors" {
+      description = "A server feature name that matches nothing is an error"
+      resource = "windows_server_feature"
+      expect = "error"
+      properties { name = "CW-No-Such-Feature" }
+    }
+  }
+
   // Must stay the last test in the group: it leaves a reboot pending.
   test "server_feature_removed_with_tools" {
     description = "Removing a feature with include_management_tools removes its tools too, and reports the reboot it needs"

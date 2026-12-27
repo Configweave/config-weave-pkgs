@@ -86,8 +86,12 @@ fn pending(params: Value) -> Result[int, string] {
 // The install script the scheduled task runs. It loops search, download,
 // install until nothing is pending, a reboot is needed, a pass installs
 // nothing, or five passes have run — later updates often only become
-// applicable once earlier ones are in. Every line goes to install.log, and
-// the exit code to install.done, which is what the caller waits for.
+// applicable once earlier ones are in. Windows refuses an install with
+// WU_E_INSTALL_NOT_ALLOWED (0x80240016) while another one runs, such as an
+// automatic update, or before a restart it needs: the first is waited for, up
+// to 60 times 30 seconds, and does not count as a pass. Every line goes to
+// install.log, and the exit code to install.done, which is what the caller
+// waits for.
 //   0 drained, 3010 reboot required, 2 updates still pending, 1 error.
 fn install_script(params: Value, dir: string) -> Result[string, string] {
     let register = if source(params)? == "microsoft_update" {
@@ -102,6 +106,7 @@ fn install_script(params: Value, dir: string) -> Result[string, string] {
         "function Say($m) {{ Add-Content -LiteralPath $log -Value $m -Encoding UTF8 }}\n" +
         "function Hex($h) {{ '0x' + ([int64]$h -band 0xFFFFFFFF).ToString('X8') }}\n" +
         "$code = 1\n" +
+        "$waits = 0\n" +
         "try {{\n" + register +
         "  for ($pass = 1; $pass -le 5; $pass++) {{\n" +
         "    " + search_ps(params)? + "\n" +
@@ -121,14 +126,23 @@ fn install_script(params: Value, dir: string) -> Result[string, string] {
         "    }}\n" +
         "    if ($ready.Count -eq 0) {{ throw ('no update downloaded (download ResultCode ' + $dr.ResultCode + ', HResult ' + (Hex $dr.HResult) + ')') }}\n" +
         "    $inst = $session.CreateUpdateInstaller(); $inst.Updates = $ready; $ir = $inst.Install()\n" +
-        "    $installed = 0\n" +
+        "    $installed = 0; $refused = 0\n" +
         "    for ($i = 0; $i -lt $ready.Count; $i++) {{\n" +
         "      $r = $ir.GetUpdateResult($i)\n" +
         "      Say ('installed: ' + $ready.Item($i).Title + ' ResultCode ' + $r.ResultCode + ' HResult ' + (Hex $r.HResult))\n" +
         "      if ($r.ResultCode -eq 2 -or $r.ResultCode -eq 3) {{ $installed++ }}\n" +
+        "      if ($r.HResult -eq 0x80240016) {{ $refused++ }}\n" +
         "    }}\n" +
         "    Say ('install: ResultCode ' + $ir.ResultCode + ' HResult ' + (Hex $ir.HResult) + ' RebootRequired ' + $ir.RebootRequired)\n" +
         "    if ($ir.RebootRequired) {{ $code = 3010; break }}\n" +
+        "    if ($installed -eq 0 -and $refused -gt 0) {{\n" +
+        "      if ($inst.RebootRequiredBeforeInstallation) {{ $code = 3010; break }}\n" +
+        "      if ($waits -ge 60) {{ break }}\n" +
+        "      $waits++; $pass--\n" +
+        "      Say 'another installation is running, trying again in 30 seconds'\n" +
+        "      Start-Sleep -Seconds 30\n" +
+        "      continue\n" +
+        "    }}\n" +
         "    if ($installed -eq 0) {{ break }}\n" +
         "  }}\n" +
         "}} catch {{\n" +
