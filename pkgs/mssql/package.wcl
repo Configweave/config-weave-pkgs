@@ -241,7 +241,7 @@ package "mssql" {
     param "default_language"        { description = "Default language, e.g. us_english; empty = leave as is" type = "string" default = "" }
     param "enabled"                 { description = "Whether the login is enabled" type = "bool" default = true }
     param "server_roles"            { description = "Server roles the login must be a member of, comma separated, e.g. sysadmin,dbcreator. Roles not listed are left alone" type = "string" default = "" }
-    param "check_policy"            { description = "SQL logins: enforce the Windows password policy (CHECK_POLICY), as SQL Server does by default. A password that the policy refuses is an error; set false to allow it" type = "bool" default = true }
+    param "check_policy"            { description = "SQL logins: enforce the Windows password policy (CHECK_POLICY), as SQL Server does by default. The policy checks a new or changed password. Turning it on leaves a matching password in place even if it is weak" type = "bool" default = true }
     param "check_expiration"        { description = "SQL logins: enforce password expiration (CHECK_EXPIRATION); needs check_policy" type = "bool" default = false }
     param "recreate_on_auth_change" { description = "Allow changing auth on an existing login by dropping and recreating it. The new login gets a new SID, which orphans its database users (mssql.database_user remaps them)" type = "bool" default = false }
     param "server"                    { description = "Target server/host; empty = (local) on Windows, localhost on Linux" type = "string" default = "" }

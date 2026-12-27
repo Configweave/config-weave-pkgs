@@ -54,7 +54,7 @@
 // (system.web/* — sessionState, machineKey, customErrors, forms auth) live
 // in web.config and are better served by windows_files.template.
 package "windows_iis" {
-  description = "Manage IIS: role services, application pools, sites, bindings, the delegated feature sections, certificates and URL Rewrite"
+  description = "Manage IIS: role services, application pools, sites, bindings, the delegated feature sections, certificates and URL Rewrite. If IIS cannot read a collection because a physical directory is missing, the fallback looks for entries for that site or its parent locations only in the local applicationHost.config, even with IIS shared configuration"
 
   // ---------------------------------------------------------------------
   // Installation
@@ -357,7 +357,7 @@ package "windows_iis" {
   // the old tuple to retire it; that also deletes the HTTP.sys certificate
   // binding for its endpoint, unless another https binding still uses it.
   resource "binding" {
-    description = "Ensure a site binding exists on the given protocol, address, port and host header, or is absent"
+    description = "Ensure a site binding exists on the given protocol, address, port and host header, or is absent. HTTPS bindings without SNI on the same IP address and port share one HTTP.sys certificate binding. Use the same certificate and TLS settings for all of them. TLS settings can be stored in IIS but have no effect until the endpoint has a certificate binding"
     script = "resources/binding.ws"
     concurrency = "global"
     param "site" { description = "Site name" type = "string" required = true }
@@ -1749,7 +1749,7 @@ package "windows_iis" {
     param "thumbprint" { description = "SHA-1 thumbprint identifying the certificate. Give this when you know it — it is the only identity that cannot match the wrong certificate. After an import the step fails unless a certificate matching it (or subject) is in the store" type = "string" default = "" }
     param "subject" { description = "Subject to identify the certificate by when thumbprint is empty, such as CN=www.example.com. An expired certificate does not count as present: the PFX is imported beside it, and the step fails if the PFX has expired too. The old certificate stays in the store. With ensure = :absent, more than one certificate with this subject, expired ones included, is an error: give thumbprint to say which" type = "string" default = "" }
     param "exportable" { description = "Mark the private key exportable, so the certificate can be moved to another node later. Applied at import only: the exportability of a key already in the store cannot be changed" type = "bool" default = false }
-    param "renew_before" { description = "With subject: import the PFX once the certificate in the store expires within this span and the PFX holds one that expires later. Until it does, the step stays converged and logs a warning. A PFX given as a URL is downloaded by each check in that span. A binding step with certificate_subject takes the new certificate, at the latest on the next run. Not allowed with thumbprint. The default, 0s, replaces a certificate only after it has expired" type = "duration" default = 0s }
+    param "renew_before" { description = "With subject: import the PFX once the certificate in the store expires within this span and the PFX holds one that expires later. While the stored certificate is still valid but due for renewal, check logs a warning and stays converged if pfx_path is omitted or the PFX has no newer certificate. An unreadable PFX makes check fail even while the stored certificate is valid. A PFX given as a URL is downloaded by each check in that span. A binding step with certificate_subject takes the new certificate, at the latest on the next run. Not allowed with thumbprint. The default, 0s, replaces a certificate only after it has expired" type = "duration" default = 0s }
   }
 
   // Converges on "the store holds an unexpired self-signed certificate for

@@ -63,9 +63,10 @@ terrarium run config-weave-helios-vmlab --name <card-id>-converge -- sh -c 'expo
 
 Put each test's summary line and any failure lines in the move comment.
 Never run `just test` unfiltered. Notes on the testlab:
-- Every step is checked before the first apply, so a step that `requires`
-  an earlier step on the same file sees the file before that step ran. The
-  protocol's second apply already proves idempotence: do not add "run it
+- `config-weave check` and the test runner check all steps against the
+  initial state. During `config-weave apply`, each step is checked after
+  the steps it `requires` have run. The protocol's second apply already
+  proves idempotence: do not add "run it
   again" steps.
 - Package installs inside the micro-VMs are slow (minutes for one apt
   package): keep setups small.
