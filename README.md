@@ -150,7 +150,8 @@ modes. 9 resources and 2 gatherers:
   renamed into place, so other users cannot read content that `mode` closes
   to them, and a step that fails leaves the old file, or no file. The old
   file's owner, group and mode (those of the target, when `path` is a
-  symlink) are kept unless `mode`/`owner`/`group` say otherwise. A download
+  symlink) are kept unless `mode`/`owner`/`group` say otherwise. Another hard
+  link of the file keeps the old content. A download
   goes to a private directory `.<name>.cw-tmp` beside the target, is
   verified against `size` and `sha256` before it replaces anything, and a
   failed or short download is retried (`retries`, default 3), so an
@@ -684,7 +685,9 @@ KDE Plasma configuration files, edited directly with no KDE tools needed.
   writes them, and a duplicate key is removed. `value` is required when
   `:present`; `""` writes an empty value. Files and directories it creates
   belong to the owner of `home`, and `home` must already exist. A symlink at
-  the file is an error, never read or written through. A symlink on a
+  the file is an error, never read or written through, and so is anything
+  else there that is not a regular file. The file is replaced as a whole, so
+  another hard link of it keeps the old content. A symlink on a
   directory above it that belongs neither to root nor to the account
   config-weave runs as is followed only when it leads to a directory of the
   link's own owner (a `~/.config` in a dotfiles directory), and is an error

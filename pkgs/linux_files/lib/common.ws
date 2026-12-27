@@ -157,8 +157,7 @@ fn content_is(p: string, want: string) -> bool {
 }
 
 // The temp name beside `p`: same filesystem, so a rename onto `p` is atomic
-// (fs::temp_file lives in /tmp, which is often another filesystem). It holds
-// a file for text and a private directory for a download.
+// (fs::temp_file lives in /tmp, which is often another filesystem).
 fn tmp_sibling(p: string) -> string {
     path::join(path::parent(p), "." + path::filename(p) + ".cw-tmp")
 }
@@ -178,29 +177,9 @@ fn clear_tmp(tmp: string) -> Result[unit, string] {
     fs::delete(tmp)
 }
 
-fn write_no_follow(p: string, text: string) -> Result[unit, string] {
-    fs::write_with(p, text, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))
-}
-
-// Write `text` to a new file that only the current user can read, from the
-// moment the file exists. The host API cannot create a file with a mode, so
-// the shell does: umask 077 gives mode 0600, and set -C makes the open fail
-// when anything is at `tmp`. The text goes in on stdin, never on the command
-// line. shell::bash is an Err only when the host has no shell to start; the
-// mode is then set on the empty file, before the text goes in.
-fn write_private(tmp: string, text: string) -> Result[unit, string] {
-    let opts = Value::Map(#{ "stdin": Value::String(text) })
-    if let Ok(out) = shell::bash("umask 077 && set -C && cat > " + q(tmp), opts) {
-        if !out.success { return Err(cmd_err("write " + tmp, out)) }
-        return Ok(())
-    }
-    write_no_follow(tmp, "")?
-    fs::chmod(tmp, Value::String("0600"))?
-    write_no_follow(tmp, text)
-}
-
 // Make the empty directory `dir`, which only the current user can enter.
-// mkdir(1) fails when anything is at `dir`. Without a shell: as above.
+// mkdir(1) fails when anything is at `dir`. shell::bash is an Err only when
+// the host has no shell to start; the mode is then set after the mkdir.
 fn private_dir(dir: string) -> Result[unit, string] {
     clear_tmp(dir)?
     if let Ok(out) = shell::bash("umask 077 && mkdir -- " + q(dir), Value::Null) {
@@ -238,68 +217,166 @@ fn set_tmp_attrs(tmp: string, p: string, a: Attrs) -> Result[unit, string] {
     Ok(())
 }
 
-// The path that a chain of symlinks at `p` ends at, which may not exist.
-fn link_target(p: string) -> string {
-    let cur = p
+fn meta_int(p: string, key: string) -> int {
+    if let Ok(md) = fs::metadata(p) { return md.get(key).unwrap_or(Value::Null).as_int().unwrap_or(-1) }
+    -1
+}
+
+// The uid config-weave runs as. The final "." is there because /proc/self is
+// a symlink, which fs::metadata does not follow.
+fn own_uid() -> int { meta_int("/proc/self/.", "uid") }
+
+// Err for a symlink that fs.protected_symlinks forbids to follow: one in a
+// sticky, world-writable directory that belongs neither to the owner of that
+// directory nor to the account config-weave runs as. The kernel applies the
+// setting only to a link that it follows itself.
+fn allowed_link(link: string) -> Result[unit, string] {
+    if fs::read("/proc/sys/fs/protected_symlinks").unwrap_or("0").trim() == "0" { return Ok(()) }
+    let dir = path::join(path::parent(link), ".")
+    let mode = unix_mode(dir)
+    let sticky = (mode / 512) % 2 == 1 && (mode / 2) % 2 == 1
+    let owner = meta_int(link, "uid")
+    if !sticky || owner == own_uid() || owner == meta_int(dir, "uid") { return Ok(()) }
+    Err(link + " is a symlink of uid " + str(owner) + " in a sticky, world-writable directory, which fs.protected_symlinks forbids to follow")
+}
+
+// Put the components of `p` on `todo`, the first one last, where pop
+// takes it.
+fn push_parts(todo: List[string], p: string) {
+    let parts = p.split("/").filter(|s| s != "" && s != ".")
+    let i = parts.len()
+    while i > 0 {
+        i = i - 1
+        todo.push(parts.get(i).unwrap_or(""))
+    }
+}
+
+// The path that `p` leads to, with every symlink replaced. What does not
+// exist yet is kept as it is.
+fn real_path(p: string) -> Result[string, string] {
+    let todo: List[string] = []
+    push_parts(todo, p)
+    let real = ""
     let hops = 0
-    while hops < 40 {
-        if let Ok(t) = fs::read_link(cur) {
-            cur = if t.starts_with("/") { t } else { path::join(path::parent(cur), t) }
-        } else {
-            return cur
+    while !todo.is_empty() {
+        let part = todo.pop().unwrap_or("")
+        if part == ".." {
+            real = path::parent(real)
+            if real == "/" { real = "" }
+            continue
         }
-        hops = hops + 1
+        let next = real + "/" + part
+        if let Ok(target) = fs::read_link(next) {
+            hops = hops + 1
+            if hops > 40 { return Err(p + " has too many levels of symlinks") }
+            if todo.is_empty() { allowed_link(next)? }
+            if target.starts_with("/") { real = "" }
+            push_parts(todo, target)
+        } else {
+            real = next
+        }
     }
-    cur
+    Ok(if real == "" { "/" } else { real })
 }
 
-// Before new content goes through a symlink at `p`: the target gets its
-// owner first, so a bad owner changes nothing, and is closed to other users
-// (mode 0600) when the playbook sets a mode. apply_attrs sets that mode
-// after the write.
-fn prepare_target(p: string, a: Attrs) -> Result[unit, string] {
-    // >> creates a missing target and leaves an existing one as it is.
-    if a.mode != "" { run("create " + p, "umask 077 && : >> " + q(p))? }
-    if fs::is_file(p) && (a.owner != "" || a.group != "") {
-        run("chown " + p, "chown -- " + q(chown_spec(a.owner, a.group)) + " " + q(p))?
+// An owner or group for fs::write_with. getent knows the accounts of every
+// name service of the host. fs::write_with itself takes a numeric id, and
+// looks a name up when there is no getent.
+fn principal(what: string, db: string, name: string) -> Result[Value, string] {
+    if name.parse_int().is_some() { return Ok(Value::String(name)) }
+    if let Ok(out) = shell::bash("getent " + db + " " + q(name), Value::Null) {
+        if out.success {
+            if let Some(id) = out.stdout.trim().split(":").get(2).unwrap_or("").parse_int() { return Ok(Value::Int(id)) }
+        }
+        if out.code == 2 { return Err("unknown " + what + " '" + name + "'") }
     }
-    if a.mode != "" { run("chmod " + p, "chmod -- 0600 " + q(p))? }
-    Ok(())
+    Ok(Value::String(name))
 }
 
-// Put a finished temp file in place at `p` with its owner, group and mode.
-// A plain path is replaced by an atomic rename, after the temp file has
-// all its attributes. A symlink at `p` is written through, like every other
-// write in this package, so the link itself survives and its target keeps
-// the attributes the playbook does not manage.
-fn install_tmp(tmp: string, p: string, a: Attrs) -> Result[unit, string] {
-    if fs::read_link(p).is_ok() {
-        prepare_target(p, a)?
-        // fs::copy gives the target the temp file's mode.
-        let target = link_target(p)
-        if carries_attrs(target) { fs::chmod(tmp, Value::Int(unix_mode(target)))? }
-        fs::copy(tmp, p)?
-        return apply_attrs(p, a)
-    }
-    set_tmp_attrs(tmp, p, a)?
-    fs::move(tmp, p)
+// Whether `error`, from replacing the target of a symlink at `p`, means that
+// the target can only be written in place: a file that is a mount point (EBUSY,
+// EROFS), or one in a directory where a user other than root may not create
+// files (EPERM, EACCES). EXDEV: the download is not beside its target, see
+// private_dir_for.
+fn in_place(p: string, error: string) -> bool {
+    if fs::read_link(p).is_err() || !fs::is_file(p) { return false }
+    let codes = if own_uid() == 0 { [16, 18, 30] } else { [1, 13, 16, 18, 30] }
+    codes.any(|n| error.contains("(os error " + str(n) + ")"))
 }
 
-// Make `text` the content of `p`, with the owner, group and mode in `a`.
-// What `a` leaves empty stays as it is on an existing file (the target, when
-// `p` is a symlink). When this fails, a plain path is left as it was.
+// The directory for a download to `real`, the path that `p` leads to: beside
+// `real`, so that a rename puts the file in place. Where none can be made and
+// `p` is a symlink, it is beside `p`.
+fn private_dir_for(p: string, real: string) -> Result[string, string] {
+    let dir = tmp_sibling(real)
+    let made = private_dir(dir)
+    if made.is_ok() { return Ok(dir) }
+    if fs::read_link(p).is_err() { made? }
+    dir = tmp_sibling(p)
+    private_dir(dir)?
+    Ok(dir)
+}
+
+// Put a finished download in place at `real`, the path that `p` leads to. It
+// gets its owner, group and mode first and is then renamed, so an error
+// leaves the old file, or no file.
+fn install_tmp(tmp: string, p: string, real: string, a: Attrs) -> Result[unit, string] {
+    set_tmp_attrs(tmp, real, a)?
+    let moved = fs::move(tmp, real)
+    if let Err(e) = moved {
+        if in_place(p, e) {
+            apply_attrs(real, a)?
+            return fs::copy(tmp, real)
+        }
+    }
+    moved
+}
+
+// Make `text` the content of the file that `p` leads to, with the owner,
+// group and mode in `a`, in one step: they are set before the content is
+// written, and an error leaves the old file, or no file. What `a` leaves
+// empty stays as it is on an existing file. The symlinks on the way are
+// followed first, and one that appears after that is an error. Only a target
+// that nothing can be renamed over (see in_place) is written directly.
 fn write_file(p: string, text: string, a: Attrs) -> Result[unit, string] {
-    if fs::read_link(p).is_ok() {
-        prepare_target(p, a)?
-        fs::write(p, text)?
-        return apply_attrs(p, a)
-    }
-    let tmp = tmp_sibling(p)
+    let real = real_path(p)?
+    let opts: Map[string, Value] = #{ "follow_symlinks": Value::String("never") }
+    if a.owner != "" { opts.insert("owner", principal("owner", "passwd", a.owner)?) }
+    if a.group != "" { opts.insert("group", principal("group", "group", a.group)?) }
+    if a.mode != "" { opts.insert("mode", Value::Int(parse_mode(a.mode)?)) }
+    // what an interrupted run left
+    let tmp = tmp_sibling(real)
     clear_tmp(tmp)?
-    // With no mode to set or keep, the file gets the default mode anyway.
-    let private = a.mode != "" || carries_attrs(p)
-    let written = if private { write_private(tmp, text) } else { write_no_follow(tmp, text) }
-    let done = if written.is_ok() { install_tmp(tmp, p, a) } else { written }
+    let done = fs::write_with(real, text, Value::Map(opts))
+    if let Err(e) = done {
+        if in_place(p, e) {
+            apply_attrs(real, a)?
+            return fs::write_with(real, text, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))
+        }
+        if replace_unopened(tmp, real, text, opts).is_ok() { return Ok(()) }
+    }
+    done
+}
+
+// fs::write_with opens the old file for writing before it replaces it. That
+// is refused for a read-only file when config-weave does not run as root, and
+// for a file of another user in a sticky directory such as /tmp. A new file
+// beside it and a rename need neither.
+fn replace_unopened(tmp: string, p: string, text: string, opts: Map[string, Value]) -> Result[unit, string] {
+    if fs::read_link(p).is_ok() { return Err(p + " is a symlink") }
+    if carries_attrs(p) {
+        let md = fs::metadata(p)?
+        let chowned = opts.contains_key("owner") || opts.contains_key("group")
+        if !opts.contains_key("owner") { opts.insert("owner", md.get("uid").unwrap_or(Value::Null)) }
+        if !opts.contains_key("group") { opts.insert("group", md.get("gid").unwrap_or(Value::Null)) }
+        if !opts.contains_key("mode") {
+            // An old setuid or setgid bit does not go to a new owner or group.
+            let m = unix_mode(p)
+            opts.insert("mode", Value::Int(if chowned { m % 1024 } else { m }))
+        }
+    }
+    fs::write_with(tmp, text, Value::Map(opts))?
+    let done = fs::move(tmp, p)
     if done.is_err() { clear_tmp(tmp).unwrap_or(()) }
     done
 }

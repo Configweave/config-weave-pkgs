@@ -47,10 +47,9 @@ fn verify_private() -> Result[unit, string] {
     expect_file(d + "file.txt", "secret\n", "600 1234 0")?
     expect_file(d + "template.conf", "secret=cw\n", "640 0 4321")?
     expect_file(d + "download.txt", "payload\n", "600 1234 0")?
-    // The seeded chown logs the mode of each file it is given. These two
-    // had no other name and no wider mode at that time.
-    expect("chown log", sh("grep -E 'file.txt|template.conf' /srv/chown.log | sort -u")?,
-        "600 /srv/cw-private/.file.txt.cw-tmp\n600 /srv/cw-private/.template.conf.cw-tmp")?
+    // The seeded chown logs each file it is given. Content gets its owner in
+    // the write itself, so only the downloads are there.
+    expect("chown log", sh("grep -v download /srv/chown.log | sort -u")?, "")?
     // The server runs as nobody and logs what it can read halfway through.
     expect("server log", sh("sort -u /srv/server.log")?, "served")?
 
@@ -59,12 +58,16 @@ fn verify_private() -> Result[unit, string] {
     }
     expect_file(d + "bad-existing", "old\n", "604 65534 65534")?
 
-    for f in ["link-new", "link-keep", "link-download"] {
+    for f in ["link-new", "link-keep", "link-download", "link-bad", "link-bad-download"] {
         expect(f, fs::read_link(d + f)?, "/srv/cw-targets/" + f)?
+    }
+    for f in ["link-bad", "link-bad-download"] {
+        if fs::lexists("/srv/cw-targets/" + f) { return Err("a failed step left /srv/cw-targets/" + f) }
     }
     expect_file("/srv/cw-targets/link-new", "secret\n", "600 1234 0")?
     expect_file("/srv/cw-targets/link-keep", "new\n", "600 65534 65534")?
     expect_file("/srv/cw-targets/link-download", "payload\n", "640 65534 65534")?
+    no_temp("/srv/cw-targets/")?
     no_temp(d)
 }
 
