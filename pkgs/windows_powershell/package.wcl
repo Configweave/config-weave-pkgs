@@ -62,15 +62,15 @@ package "windows_powershell" {
       symbol "present" { description = "Install PowerShell" }
       symbol "absent"  { description = "Uninstall PowerShell" }
     }
-    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly; any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). A range picks only releases of `channel`: on :preview only pre-releases (-preview.N and -rc.N), so the range must name one, for example >=7.6.0-preview.2; on :stable and :lts only releases that are not pre-releases, except that :zip and :tarball also take a pre-release that the range names. A range without a release of the channel is an error that names both. With :msi and :winget that is the newest release in the range that offers an MSI: when a newer one in the range has none, the log of the install names that release and :zip, and a range in which no release has an MSI is an error. An installed build in the range is kept, without a lookup. \"latest\" tracks the channel's current release (an older build is drift, a newer one is never downgraded; needs the network). With :msi and :winget on channel :stable, \"latest\" is the newest stable release that offers an MSI: when a newer release has none, the step is still converged and the log names that release and :zip. An exact version without an MSI is an error with :msi and :winget; empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
+    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly, and must be a release of `channel`: with :msi, :winget and :repo a pre-release (-preview.N or -rc.N) on :stable or :lts, or a stable release on :preview, is an error that names the right channel, also with `url`. :zip and :tarball install any exact version into their own root on every channel, and :absent ignores the version. Any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). A range picks only releases of `channel`: on :preview only pre-releases (-preview.N and -rc.N), so the range must name one, for example >=7.6.0-preview.2; on :stable and :lts only releases that are not pre-releases, except that :zip and :tarball also take a pre-release that the range names. A range without a release of the channel is an error that names both. With :msi and :winget that is the newest release in the range that offers an MSI: when a newer one in the range has none, the log of the install names that release and :zip, and a range in which no release has an MSI is an error. An installed build in the range is kept, without a lookup. \"latest\" tracks the channel's current release (an older build is drift, a newer one is never downgraded; needs the network). With :msi and :winget on channel :stable, \"latest\" is the newest stable release that offers an MSI: when a newer release has none, the step is still converged and the log names that release and :zip. An exact version without an MSI is an error with :msi and :winget; empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
     param "channel" {
-      description = "Release channel: which product is installed, which releases a version range can pick, and which release version = \"latest\" resolves to"
+      description = "Release channel: which product is installed, which exact versions and which releases of a version range it accepts, and which release version = \"latest\" resolves to"
       type = "symbol"
       default = :stable
 
-      symbol "stable"  { description = "The current stable release. A version range picks no pre-release, except with :zip and :tarball when it names one. With version = \"latest\", :msi and :winget take the newest stable release that offers an MSI" }
-      symbol "lts"      { description = "The current long-term-servicing release. On Linux :repo installs the powershell-lts package, reached as pwsh-lts; on Windows an LTS release is the same MSI, zip and winget package as any other, so set `version` to the LTS release or to \"latest\", which is an error with :msi and :winget when that LTS release has no MSI" }
-      symbol "preview"  { description = "The current preview release, which installs alongside stable as pwsh-preview. A version range picks only pre-releases, never a stable release, so it must name one (^7 holds none). A preview without an MSI (7.7) is an error with :msi; use :zip" }
+      symbol "stable"  { description = "The current stable release. An exact pre-release is an error, except with :zip and :tarball. A version range picks no pre-release, except with :zip and :tarball when it names one. With version = \"latest\", :msi and :winget take the newest stable release that offers an MSI" }
+      symbol "lts"      { description = "The current long-term-servicing release. On Linux :repo installs the powershell-lts package, reached as pwsh-lts; on Windows an LTS release is the same MSI, zip and winget package as any other, so set `version` to the LTS release or to \"latest\", which is an error with :msi and :winget when that LTS release has no MSI. An exact pre-release is an error, except with :zip and :tarball" }
+      symbol "preview"  { description = "The current preview release, which installs alongside stable as pwsh-preview. An exact stable release is an error, except with :zip and :tarball. A version range picks only pre-releases, never a stable release, so it must name one (^7 holds none). A preview without an MSI (7.7) is an error with :msi; use :zip" }
     }
     param "method" {
       description = "How the build is installed"
@@ -2795,6 +2795,18 @@ package "windows_powershell" {
         install_root = "/opt/microsoft/powershell/7"
       }
     }
+
+    step "other_channel_absent" {
+      description = "Removal ignores version: a stable version with channel :preview is no error, and the stable package stays"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        ensure = :absent
+        method = :repo
+        channel = :preview
+        version = "7.4.6"
+      }
+    }
   }
 
   // version = "latest" on a root that holds an older build. Setup seeds an
@@ -2940,6 +2952,29 @@ package "windows_powershell" {
         install_root = "/opt/pwsh-stable"
       }
     }
+
+    step "exact_stable_on_preview" {
+      description = "An archive root holds the release that an exact version names, so :preview keeps a stable release there"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :tarball
+        channel = :preview
+        version = "7.6.0"
+        install_root = "/opt/pwsh-none"
+      }
+    }
+
+    step "exact_preview_on_stable" {
+      description = "An archive root holds the release that an exact version names, so :stable keeps a pre-release there"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :tarball
+        version = "7.6.0-rc.1"
+        install_root = "/opt/pwsh-stable"
+      }
+    }
   }
 
   test "pwsh_range_channel_repo" {
@@ -2977,6 +3012,38 @@ package "windows_powershell" {
         method = :repo
         channel = :preview
         version = "7.6.1 - 7.6.7"
+      }
+    }
+
+    step "exact_stable_on_preview" {
+      description = "An exact stable release is an error on channel :preview"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :repo
+        channel = :preview
+        version = "7.6.7"
+      }
+    }
+
+    step "exact_preview_on_stable" {
+      description = "An exact pre-release is an error on channel :stable"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :repo
+        version = "7.6.0-rc.1"
+      }
+    }
+
+    step "exact_preview_on_lts" {
+      description = "An exact pre-release is an error on channel :lts"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :repo
+        channel = :lts
+        version = "7.6.0-rc.1"
       }
     }
   }
@@ -3818,6 +3885,16 @@ CMD
         version = ">=7.6.0-preview.5 <=7.6.0-rc.1"
       }
     }
+
+    step "winget_exact_prerelease" {
+      description = "An exact pre-release is an error on channel :stable"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :winget
+        version = "7.6.0-rc.1"
+      }
+    }
   }
 
   // A version range picks only releases of its channel. Every range names
@@ -3908,6 +3985,50 @@ CMD
         channel = :preview
         version = ">=7.6.0-preview.5 <=7.6.7"
         install_root = "C:\\cw-pwsh-preview"
+      }
+    }
+
+    step "exact_stable_on_preview" {
+      description = "An exact stable release is an error on channel :preview, and the stable install is unchanged"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        channel = :preview
+        version = "7.6.7"
+      }
+    }
+
+    step "exact_preview_on_stable" {
+      description = "An exact pre-release is an error on channel :stable, and the preview install is unchanged"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        version = "7.6.0-rc.1"
+      }
+    }
+
+    step "exact_with_url" {
+      description = "An explicit url does not change which product an exact version is"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        channel = :preview
+        version = "7.6.7"
+        url = "http://127.0.0.1:9/PowerShell.msi"
+      }
+    }
+
+    step "exact_zip" {
+      description = "An archive root holds the release that an exact version names, so :zip extracts a stable release on channel :preview"
+      resource = "pwsh_installed"
+      properties {
+        method = :zip
+        channel = :preview
+        version = "7.6.7"
+        install_root = "C:\\cw-pwsh-exact"
       }
     }
   }

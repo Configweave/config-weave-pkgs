@@ -872,7 +872,12 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   exact release installs directly, and any other range installs the newest
   release inside it, listed from the release tags of PowerShell's git
   repository (`~7.4` is the newest 7.4 patch); the archive methods then need
-  an explicit `install_root`. A range picks only releases of `channel`. On
+  an explicit `install_root`. With `:msi`, `:winget` and `:repo` an exact
+  version must be a release of `channel`: a pre-release on `:stable` or
+  `:lts`, or a stable release on `:preview`, is an error that names the right
+  channel, also with `url`. `:zip` and `:tarball` install any exact version
+  into their own root on every channel, and `ensure = :absent` ignores the
+  version. A range picks only releases of `channel`. On
   `:preview` these are the pre-releases (`-preview.N` and `-rc.N`), so the
   range must name one: `>=7.6.0-preview.2` can, `^7` cannot. On `:stable` and
   `:lts` they are the other releases, but `:zip` and `:tarball` also take a
