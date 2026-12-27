@@ -865,11 +865,17 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   exact release installs directly, and any other range installs the newest
   release inside it, listed from the release tags of PowerShell's git
   repository (`~7.4` is the newest 7.4 patch); the archive methods then need
-  an explicit `install_root`. With `:msi` and `:winget` a range installs the
-  newest release inside it that offers an MSI, looked up on github.com. When a
-  newer release in the range has no MSI, the log of the install names that
-  release and `:zip`. A range in which no release has an MSI is an error that
-  names `:zip`. An installed build in the range is kept, without a lookup.
+  an explicit `install_root`. A range picks only releases of `channel`. On
+  `:preview` these are the pre-releases (`-preview.N` and `-rc.N`), so the
+  range must name one: `>=7.6.0-preview.2` can, `^7` cannot. On `:stable` and
+  `:lts` they are the other releases, but `:zip` and `:tarball` also take a
+  pre-release that the range names. A range without a release of the channel
+  is an error that names the range and the channel. With `:msi` and `:winget`
+  a range installs the newest release inside it that offers an MSI, looked up
+  on github.com. When a newer release in the range has no MSI, the log of the
+  install names that release and `:zip`. A range in which no release has an
+  MSI is an error that names `:zip`. An installed build in the range is kept,
+  without a lookup.
   `version = "latest"` tracks the channel's current
   release, read from PowerShell's `tools/metadata.json` on
   raw.githubusercontent.com (or `latest_url`) by check and apply alike: an older build is drift, and a
