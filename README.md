@@ -1846,8 +1846,8 @@ resource that creates something takes `ensure = :absent`.
   the next run installs it again. `POLYBASE` on SQL Server 2022 can only be
   installed by an administrator account: setup fails for SYSTEM, so adding it
   to an existing engine is refused then before setup starts. A new instance
-  with it is refused too when the machine is in no domain and the file version
-  of `setup.exe` is 16.0. The engine restarts after `POLYBASE` is added to it.
+  with it is refused too when the machine is in no domain and the product
+  version of `setup.exe` is 16.0. The engine restarts after `POLYBASE` is added to it.
   When that run ends in an error because setup did not record another feature,
   the next run restarts it. A machine can have it on one instance only. An
   existing engine without `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`

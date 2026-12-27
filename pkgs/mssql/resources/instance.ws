@@ -253,13 +253,14 @@ fn polybase_error(inst: string) -> string {
 }
 
 // The same for an engine that does not exist yet, where the version is only
-// known from setup.exe: SQL Server 2022 is 16.0. The machine must also be in
-// no domain. When any of this cannot be read, setup runs.
+// known from setup.exe: SQL Server 2022 has the product version 16.0 (its file
+// version is 2022.160). The machine must also be in no domain. When any of
+// this cannot be read, setup runs.
 fn win_refuse_new_polybase(params: Value, features: List[string], setup: string) -> Result[unit, string] {
     let inst = instance_name(params)?
     if !features.contains("POLYBASE") || win_has(inst, "SQL")? { return Ok(()) }
     let out = shell::powershell("$ErrorActionPreference = 'Stop'; $v = (Get-Item -LiteralPath " + common::ps_q(setup) + ").VersionInfo; " +
-        "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq 'S-1-5-18' -and $v.FileMajorPart -eq 16 -and $v.FileMinorPart -eq 0 -and " +
+        "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq 'S-1-5-18' -and $v.ProductVersion -like '16.0.*' -and " +
         "(Get-CimInstance Win32_ComputerSystem).PartOfDomain -eq $false", Value::Null)?
     if !out.success {
         log::info("cannot tell whether setup can install POLYBASE for this account: " + out.stderr.trim())

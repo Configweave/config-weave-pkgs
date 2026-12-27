@@ -106,7 +106,7 @@ fn as_props(value: string) -> Map[string, Value] {
 // every property as wanted, and HADR as the registry has it. The stand-in
 // setup records FULLTEXT and POLYBASE under their names and DQ under another
 // one, and writes a line to setup.log each time it runs. setup.exe has the
-// file version of SQL Server 2022, setup15.exe that of 2019.
+// versions of the one of SQL Server 2022, setup15.exe those of 2019.
 fn stand_in_tools(m: Machine) -> Result[string, string] {
     psh(m, "building the stand-in sqlcmd and setup",
         "New-Item -ItemType Directory -Force 'C:\\Program Files\\sqlcmd' | Out-Null\n" +
@@ -122,8 +122,8 @@ fn stand_in_tools(m: Machine) -> Result[string, string] {
         "  'using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@\"' + $key + 'ConfigurationState\")) {{ ' +\n" +
         "  'if (f.Contains(\"FULLTEXT\")) k.SetValue(\"SQL_FullText_Adv\", 1); if (f.Contains(\"DQ\")) k.SetValue(\"CW_Other_Name\", 1); ' +\n" +
         "  'if (f.Contains(\"POLYBASE\")) k.SetValue(\"SQL_Polybase_Core_Inst\", 1); }} return 0; }} }}'\n" +
-        "Add-Type -TypeDefinition ('[assembly: System.Reflection.AssemblyFileVersion(\"16.0.1000.6\")] ' + $setup) -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup.exe\n" +
-        "Add-Type -TypeDefinition ('[assembly: System.Reflection.AssemblyFileVersion(\"15.0.2000.5\")] ' + $setup.Replace('class P', 'class P15')) -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup15.exe\n" +
+        "Add-Type -TypeDefinition ('[assembly: System.Reflection.AssemblyFileVersion(\"2022.160.1000.6\")] [assembly: System.Reflection.AssemblyInformationalVersion(\"16.0.1000.6\")] ' + $setup) -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup.exe\n" +
+        "Add-Type -TypeDefinition ('[assembly: System.Reflection.AssemblyFileVersion(\"2019.150.2000.5\")] [assembly: System.Reflection.AssemblyInformationalVersion(\"15.0.2000.5\")] ' + $setup.Replace('class P', 'class P15')) -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup15.exe\n" +
         "$root = 'HKLM:\\' + $key\n" +
         "New-Item -Path ($root + 'MSSQLServer\\HADR') -Force | Out-Null; New-Item -Path ($root + 'ConfigurationState') -Force | Out-Null\n" +
         "Set-ItemProperty ($root + 'MSSQLServer') LoginMode 1; Set-ItemProperty ($root + 'MSSQLServer\\SuperSocketNetLib\\Tcp') Enabled 1\n" +
