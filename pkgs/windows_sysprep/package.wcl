@@ -197,6 +197,31 @@ package "windows_sysprep" {
     }
   }
 
+  test "unattend_server2022" {
+    description = "On Server 2022 unattend_file writes a parseable, locked-down answer file at the sysprep path"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "powershell -NoProfile -Command Set-Content -LiteralPath C:\\Windows\\System32\\Sysprep\\unattend.xml -Value drift -Encoding Unicode & mkdir C:\\cw-sysprep >nul 2>&1 & echo old> C:\\cw-sysprep\\old.xml"
+    verify = "tests/unattend_windows_verify.ws"
+
+    step "sysprep_path" {
+      description = "Write the answer file where sysprep discovers it, replacing a UTF-16 file"
+      resource = "unattend_file"
+      properties {
+        admin_password = "Adm1n!pw"
+        autologon = true
+        first_logon_commands = ["cmd /c echo first"]
+        timezone = "UTC"
+      }
+    }
+
+    step "remove" {
+      description = "An existing answer file is deleted"
+      resource = "unattend_file"
+      properties { path = "C:\\cw-sysprep\\old.xml" ensure = :absent }
+    }
+  }
+
   // Running sysprep itself is deliberately out of scope: generalizing and
   // resealing an image is what vmlab's template build scripts already do,
   // and it belongs there rather than as a convergence step — it is a

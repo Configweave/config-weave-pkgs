@@ -311,4 +311,36 @@ package "windows_environment" {
       properties { path = "C:\\CwA" scope = :user user = "cwnohive" }
     }
   }
+
+  test "environment_server2022" {
+    description = "On Server 2022 machine and user variables and a PATH entry converge"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "setx CW22_STALE old /M & setx CW22_GONE bye /M"
+    verify = "tests/environment_2022_verify.ws"
+
+    step "stale" {
+      description = "Correct a seeded machine variable"
+      resource = "variable"
+      properties { name = "CW22_STALE" value = "%SystemRoot%\\cw" }
+    }
+
+    step "gone" {
+      description = "Delete a seeded machine variable"
+      resource = "variable"
+      properties { name = "CW22_GONE" ensure = :absent }
+    }
+
+    step "user" {
+      description = "Create a variable for another account"
+      resource = "variable"
+      properties { name = "CW22_USER" value = "network" scope = :user user = "NT AUTHORITY\\NETWORK SERVICE" }
+    }
+
+    step "path" {
+      description = "Add a machine PATH entry"
+      resource = "path_entry"
+      properties { path = "C:\\Cw 2022\\bin" }
+    }
+  }
 }

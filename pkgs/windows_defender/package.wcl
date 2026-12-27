@@ -227,4 +227,31 @@ package "windows_defender" {
       properties { enabled = true }
     }
   }
+
+  // Setup excludes C:\weave for the reason given at defender_realtime_off.
+  test "defender_server2022" {
+    description = "On Server 2022 an exclusion, a preference and real-time protection converge"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "powershell -NoProfile -Command Add-MpPreference -ExclusionPath C:\\weave; Set-MpPreference -DisableRealtimeMonitoring $true"
+    verify = "tests/defender_2022_verify.ws"
+
+    step "exclusion" {
+      description = "Exclude C:\\weave-defender-2022 from scans"
+      resource = "exclusion"
+      properties { kind = :path value = "C:\\weave-defender-2022" }
+    }
+
+    step "scan_day" {
+      description = "Scheduled scans on Saturday, given by name"
+      resource = "preference"
+      properties { name = "ScanScheduleDay" value = "Saturday" }
+    }
+
+    step "realtime_on" {
+      description = "Turn on real-time protection, which setup turned off"
+      resource = "realtime_protection"
+      properties { enabled = true }
+    }
+  }
 }

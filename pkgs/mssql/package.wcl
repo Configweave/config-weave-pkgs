@@ -1625,6 +1625,20 @@ SETUP
     }
   }
 
+  test "win_tools_added_server2022" {
+    description = "On Server 2022 install sqlcmd on an existing engine that lacks it, before anything else is changed"
+    template = "x86_64/windows-server-2022"
+    verify = "tests/win_tools_added_verify.ws"
+    setup = "reg add \"HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL\" /v CWTOOLS /d MSSQL16.CWTOOLS /f"
+
+    step "tools" {
+      description = "Reach the comparison through a sqlcmd that this step installs"
+      resource = "instance"
+      expect = "error"
+      properties { instance = "CWTOOLS" }
+    }
+  }
+
   test "linux_instance_absent" {
     description = "Remove an installed mssql-server package"
     template = "x86_64/ubuntu-24.04"

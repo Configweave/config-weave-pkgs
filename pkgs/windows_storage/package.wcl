@@ -64,4 +64,10 @@ package "windows_storage" {
     lab = "tests/disk-lab"
     script = "tests/shared_disk.ws"
   }
+
+  scenario "data_disk_server2022" {
+    description = "On Server 2022 volume formats a blank disk as NTFS, fixes a label in place, clears the disk with ensure = :absent, and formats it as ReFS"
+    lab = "tests/disk-lab-2022"
+    script = "tests/data_disk_server2022.ws"
+  }
 }

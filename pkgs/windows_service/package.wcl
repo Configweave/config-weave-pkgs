@@ -218,4 +218,48 @@ package "windows_service" {
       properties { name = "weave-ghost-svc" ensure = :absent }
     }
   }
+
+  // Setup compiles the same stand-in service as the test above, creates
+  // weave22-gone, which runs, and the local user weavesvc22.
+  test "service_server2022" {
+    description = "On Server 2022 a service is created, runs as a local user, and is removed"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $d='C:\\weave svc 2022'; $e=$d+'\\weave-svc.exe'; $null = New-Item -ItemType Directory -Force -Path $d; Add-Type -TypeDefinition 'using System.ServiceProcess; public class S : ServiceBase { public S() { ServiceName = typeof(S).Name; } public static void Main() { ServiceBase.Run(new S()); } }' -OutputAssembly $e -OutputType ConsoleApplication -ReferencedAssemblies System.ServiceProcess; $null = New-Service -Name weave22-gone -BinaryPathName ([char]34+$e+[char]34) -StartupType Manual; Start-Service -Name weave22-gone; $null = net user weavesvc22 Wv-Pa55w0rd1 /add"
+    verify = "tests/service_2022_verify.ws"
+
+    step "create_service" {
+      description = "Create and start a service with a built-in account and a delayed start"
+      resource = "service"
+      properties {
+        name = "weave22-new"
+        path = "C:\\weave svc 2022\\weave-svc.exe"
+        arguments = "--cw new"
+        description = "created by config-weave"
+        user = "NT AUTHORITY\\LocalService"
+        startup = :automatic_delayed
+        state = :running
+      }
+    }
+
+    step "custom_account" {
+      description = "Run a new service as a local user, which needs SeServiceLogonRight granted to start"
+      resource = "service"
+      properties {
+        name = "weave22-acct"
+        path = "C:\\weave svc 2022\\weave-svc.exe"
+        user = ".\\weavesvc22"
+        password = "Wv-Pa55w0rd1"
+        password_revision = "1"
+        startup = :manual
+        state = :running
+      }
+    }
+
+    step "remove_running" {
+      description = "Stop and delete a running service"
+      resource = "service"
+      properties { name = "weave22-gone" ensure = :absent }
+    }
+  }
 }

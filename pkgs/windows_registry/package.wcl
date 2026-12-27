@@ -286,4 +286,42 @@ package "windows_registry" {
       properties { key = "HKLM\\SOFTWARE\\Microsoft" ensure = :absent }
     }
   }
+
+  test "registry_server2022" {
+    description = "On Server 2022 values and keys converge, and exact mode leaves only the listed rule"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "reg add HKLM\\SOFTWARE\\ConfigWeaveTest2022 /v expand /t REG_SZ /d plain /f & reg add HKLM\\SOFTWARE\\ConfigWeaveTest2022 /v gone /t REG_SZ /d bye /f & reg add HKLM\\SOFTWARE\\ConfigWeaveTest2022\\Doomed\\Child /v x /t REG_DWORD /d 1 /f & powershell -NoProfile -Command $k=[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\\ConfigWeaveTest2022\\Exact'); $a=$k.GetAccessControl(); $a.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule('BUILTIN\\Guests','FullControl','ContainerInherit','None','Allow'))); $k.SetAccessControl($a)"
+    verify = "tests/registry_2022_verify.ws"
+
+    step "kind_change" {
+      description = "Rewrite a seeded REG_SZ as REG_EXPAND_SZ"
+      resource = "value"
+      properties { key = "HKLM\\SOFTWARE\\ConfigWeaveTest2022" name = "expand" data = "%SystemRoot%\\cw" kind = :expand_sz }
+    }
+
+    step "big" {
+      description = "Write a qword above the signed 64-bit range"
+      resource = "value"
+      properties { key = "HKLM\\SOFTWARE\\ConfigWeaveTest2022" name = "big" data = "18446744073709551615" kind = :qword }
+    }
+
+    step "value_absent" {
+      description = "Delete a seeded value"
+      resource = "value"
+      properties { key = "HKLM\\SOFTWARE\\ConfigWeaveTest2022" name = "gone" ensure = :absent }
+    }
+
+    step "exact_key" {
+      description = "Leave only the listed explicit rule on a key seeded with a Guests rule"
+      resource = "key"
+      properties { key = "HKLM\\SOFTWARE\\ConfigWeaveTest2022\\Exact" permissions = ["BUILTIN\\Users:ReadKey"] permissions_mode = :exact }
+    }
+
+    step "key_absent" {
+      description = "Delete a seeded key and its subtree"
+      resource = "key"
+      properties { key = "HKLM\\SOFTWARE\\ConfigWeaveTest2022\\Doomed" ensure = :absent }
+    }
+  }
 }

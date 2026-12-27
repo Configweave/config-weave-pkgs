@@ -448,4 +448,34 @@ package "windows_installers" {
       }
     }
   }
+
+  test "installers_server2022" {
+    description = "On Server 2022 an MSI from a URL and an EXE installer converge"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "reg add HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\cw-exe-2022 /v DisplayVersion /d 1.0 /f"
+    verify = "tests/installers_2022_verify.ws"
+
+    step "seven_zip_msi" {
+      description = "Download and install 7-Zip from its MSI, checked against its SHA-256"
+      resource = "msi_package"
+      properties {
+        path = "https://www.7-zip.org/a/7z2409-x64.msi"
+        sha256 = "ec6af1ea0367d16dde6639a89a080a524cebc4d4bedfe00ed0cac4b865a918d8"
+        product_id = "{23170F69-40C1-2702-2409-000001000000}"
+        version = "24.09.00.0"
+      }
+    }
+
+    step "exe_version_upgrade" {
+      description = "DisplayVersion 1.0 is installed; version 2.0 runs the installer"
+      resource = "exe_installer"
+      properties {
+        path = "C:\\Windows\\System32\\reg.exe"
+        args = "add HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\cw-exe-2022 /v DisplayVersion /d 2.0 /f"
+        install_reg = "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\cw-exe-2022"
+        version = "2.0"
+      }
+    }
+  }
 }

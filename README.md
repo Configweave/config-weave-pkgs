@@ -1260,11 +1260,16 @@ Windows Update itself, and the Group Policy values that steer it. 4 resources:
   downloads and installs to network logon sessions (SSH, WinRM). It accepts
   EULAs, skips updates that would ask for user input, loops up to five passes
   as later updates become applicable, and logs each update's result code and
-  HRESULT. It returns `reboot_required` when an install needs a restart, so a
-  playbook loops apply, reboot, apply until nothing is pending. The default
+  HRESULT. While another installation runs, such as an automatic update,
+  Windows refuses the install: `apply` tries again every 30 seconds, for up to
+  30 minutes, and then fails. It returns `reboot_required` when an install
+  needs a restart, and when Windows refuses an install because it wants a
+  restart first, so a playbook loops apply, reboot, apply until nothing is
+  pending. The default
   `query` is `IsInstalled=0 and IsHidden=0 and Type='Software'` (no drivers);
   `source` picks `:default` (WSUS when policy names one),
-  `:windows_update` or `:microsoft_update`. There is no timeout. The task's
+  `:windows_update` or `:microsoft_update`. An install that runs has no
+  timeout. The task's
   script and log are in `C:\Program Files\config-weave\windows-updates`,
   which only SYSTEM and Administrators can open. The time of the last drained
   run is in the registry, under `HKLM\SOFTWARE\config-weave\update-stamps`.
@@ -1697,7 +1702,9 @@ port to a protocol without ports needs `local_port = "any"` (or
 `remote_port` a port with `protocol = :any`, `:icmpv4` or `:icmpv6` is an
 error now, and nothing is changed. Such a step used to ignore the port, so the
 rule was wider than the step read. Write `any` as the port or leave it empty,
-or use `:tcp` or `:udp`. A step with `ensure = :absent` still deletes the rule.
+or use `:tcp` or `:udp`. When the rule on the machine has a port limit, only
+`any` works: an empty port is an error then. A step with `ensure = :absent`
+still deletes the rule.
 
 ### `windows_defender`
 
@@ -1750,7 +1757,8 @@ version line; use `setup.exe modifySettings`). `product_key` and
 back from an instance.
 
 Tests: four grouped VM tests install Build Tools 2022 with its MSBuild
-workload, add a component, trim it again with `exact`, and uninstall.
+workload, add a component, trim it again with `exact`, and uninstall. One
+more installs it on Windows Server 2022.
 
 ### `vsix`
 
@@ -1796,7 +1804,7 @@ in the shape of the SSAS/SSRS project extensions) plus one Marketplace
 extension, and the portable VS Code zip with a local package for another
 user and one pinned Marketplace extension. Visual Studio 2022 only takes
 VSIX v3 packages (with `manifest.json` and `catalog.json`), so the test
-packages carry both.
+packages carry both. The VS Code installs also run on Windows Server 2022.
 
 ### `mssql`
 
@@ -1967,9 +1975,10 @@ Tests: eight container tests (`config_converges`, `reconcile`, `permissions`,
 `server_certificate_go_sqlcmd`) run against the official 2022 image, and two
 (`linux_restart_fails`, `linux_restart_retried`) with a stand-in `mssql-conf`
 and `systemctl`. Three Ubuntu 24.04 VM tests cover the Linux install, a missing
-`sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows,
-and the `analysis_services_setting` Windows VM test edits two seeded
-`msmdsrv.ini` files and compares them byte for byte. The `win_install` vmlab
+`sqlcmd` and removal. `win_tools_added` covers a missing `sqlcmd` on Windows
+(`win_tools_added_server2022` on Windows Server 2022), and the
+`analysis_services_setting` Windows VM test edits two seeded `msmdsrv.ini`
+files and compares them byte for byte. The `win_install` vmlab
 scenario covers the Windows install, instance reconcile, TCP restart and
 availability group; `win_bi` covers Analysis Services, Reporting Services and
 Master Data Services on SQL Server 2019 (about 28 minutes, 1.5 GB of media);
@@ -1996,11 +2005,16 @@ seconds; one declaring `template` provisions a full **VM**, which is what
 anything needing a real init system, its own kernel, a reboot or a Windows
 guest uses. An unfiltered `just test` runs both kinds plus the scenarios, so
 it needs vmlab with the `x86_64/alpine-3.23`, `x86_64/debian-13`,
-`x86_64/fedora-44`, `x86_64/ubuntu-24.04` and `x86_64/windows-server-2025`
-templates. Filter to a package or `package:test` while iterating — the
-container tests need no template at all. That is why `just test` sits outside
+`x86_64/fedora-44`, `x86_64/ubuntu-24.04`, `x86_64/windows-server-2025` and
+`x86_64/windows-server-2022` templates. Filter to a package or `package:test`
+while iterating — the container tests need no template at all. That is why `just test` sits outside
 `ci::check`: it is KVM-bound and slow, so convergence stays a deliberate human
 action and the merge bar does not claim to prove it.
+
+The Windows tests run on Windows Server 2025. `mssql`, `visual_studio`, `vsix`
+and each `windows_*` package also have at least one small test on Windows
+Server 2022, with `2022` in its name. No test runs on a Windows client or on an
+older server.
 
 A Windows test also needs a Windows build of config-weave to copy into the
 guest. config-weave finds the installed release exe at

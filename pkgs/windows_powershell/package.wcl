@@ -4184,6 +4184,40 @@ CMD
       }
     }
   }
+  test "powershell_server2022" {
+    description = "On Server 2022, which has no winget, PowerShell 7 installs from its MSI, and remoting and an execution policy for each edition converge. Needs the network: the PowerShell releases on GitHub"
+    template = "x86_64/windows-server-2022"
+    group = "win2022ps7"
+    memory = "4GiB"
+    verify = "tests/powershell_2022_verify.ws"
+
+    step "install_pwsh" {
+      description = "method = :auto installs PowerShell 7"
+      resource = "pwsh_installed"
+      properties { version = "7.5.4" add_path = true }
+    }
+
+    step "remoting" {
+      description = "Register the PowerShell 7 WinRM endpoints"
+      resource = "psremoting"
+      requires = ["install_pwsh"]
+      properties { edition = :pwsh skip_network_profile_check = true }
+    }
+
+    step "pwsh_policy" {
+      description = "Set the machine execution policy of PowerShell 7"
+      resource = "execution_policy"
+      requires = ["install_pwsh"]
+      properties { policy = :all_signed scope = :local_machine edition = :pwsh }
+    }
+
+    step "windows_powershell_policy" {
+      description = "Set the user execution policy of Windows PowerShell"
+      resource = "execution_policy"
+      properties { policy = :remote_signed scope = :current_user edition = :windows_powershell }
+    }
+  }
+
   test "console_session_configuration_removal" {
     description = "Disable the console policy without a name, retaining the stored name"
     template = "x86_64/windows-server-2025"
