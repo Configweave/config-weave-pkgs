@@ -104,8 +104,9 @@ fn as_props(value: string) -> Map[string, Value] {
 
 // Both ask the engine through sqlcmd. The stand-in reports the group and
 // every property as wanted, and HADR as the registry has it. The stand-in
-// setup records FULLTEXT under its name and DQ under another one, and
-// writes a line to setup.log each time it runs.
+// setup records FULLTEXT and POLYBASE under their names and DQ under another
+// one, and writes a line to setup.log each time it runs. setup.exe has the
+// versions of the one of SQL Server 2022, setup15.exe those of 2019.
 fn stand_in_tools(m: Machine) -> Result[string, string] {
     psh(m, "building the stand-in sqlcmd and setup",
         "New-Item -ItemType Directory -Force 'C:\\Program Files\\sqlcmd' | Out-Null\n" +
@@ -119,8 +120,10 @@ fn stand_in_tools(m: Machine) -> Result[string, string] {
         "$setup = 'public class P {{ public static int Main(string[] a) {{ string f = System.IO.File.ReadAllText(a[0].Substring(a[0].IndexOf((char)61) + 1)); ' +\n" +
         "  'System.IO.File.AppendAllText(@\"C:\\cw-rst\\setup.log\", \"ran\\r\\n\"); ' +\n" +
         "  'using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@\"' + $key + 'ConfigurationState\")) {{ ' +\n" +
-        "  'if (f.Contains(\"FULLTEXT\")) k.SetValue(\"SQL_FullText_Adv\", 1); if (f.Contains(\"DQ\")) k.SetValue(\"CW_Other_Name\", 1); }} return 0; }} }}'\n" +
-        "Add-Type -TypeDefinition $setup -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup.exe\n" +
+        "  'if (f.Contains(\"FULLTEXT\")) k.SetValue(\"SQL_FullText_Adv\", 1); if (f.Contains(\"DQ\")) k.SetValue(\"CW_Other_Name\", 1); ' +\n" +
+        "  'if (f.Contains(\"POLYBASE\")) k.SetValue(\"SQL_Polybase_Core_Inst\", 1); }} return 0; }} }}'\n" +
+        "Add-Type -TypeDefinition ('[assembly: System.Reflection.AssemblyFileVersion(\"2022.160.1000.6\")] [assembly: System.Reflection.AssemblyInformationalVersion(\"16.0.1000.6\")] ' + $setup) -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup.exe\n" +
+        "Add-Type -TypeDefinition ('[assembly: System.Reflection.AssemblyFileVersion(\"2019.150.2000.5\")] [assembly: System.Reflection.AssemblyInformationalVersion(\"15.0.2000.5\")] ' + $setup.Replace('class P', 'class P15')) -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup15.exe\n" +
         "$root = 'HKLM:\\' + $key\n" +
         "New-Item -Path ($root + 'MSSQLServer\\HADR') -Force | Out-Null; New-Item -Path ($root + 'ConfigurationState') -Force | Out-Null\n" +
         "Set-ItemProperty ($root + 'MSSQLServer') LoginMode 1; Set-ItemProperty ($root + 'MSSQLServer\\SuperSocketNetLib\\Tcp') Enabled 1\n" +
@@ -257,6 +260,66 @@ fn polybase_refused(m: Machine) -> Result[bool, string] {
     expect("setup ran for POLYBASE as SYSTEM", setup_runs(m)? == runs)
 }
 
+// Applies mssql.instance as a local administrator and returns
+// "status|message". check_resource stages the playbook, and a scheduled task
+// of that account, with its full token, runs the copy.
+fn apply_as_admin(m: Machine, props: Value) -> Result[string, string] {
+    m.check_resource("mssql.instance", props)?
+    psh(m, "running config-weave as a local administrator",
+        "$p = @(Get-ChildItem 'C:\\weave\\s\\*\\playbook\\playbook.wcl' | Sort-Object {{ $_.Directory.Parent.CreationTimeUtc }})[-1].DirectoryName\n" +
+        "Remove-Item 'C:\\weave\\local.*' -ErrorAction SilentlyContinue\n" +
+        "$a = New-ScheduledTaskAction -Execute cmd.exe -Argument ('/c whoami >C:\\weave\\local.who & C:\\weave\\config-weave.exe apply ' + $p + ' test --json --continue-on-error >C:\\weave\\local.json 2>C:\\weave\\local.err')\n" +
+        "$null = Register-ScheduledTask -Force -TaskName cw-local -Action $a -User ($env:COMPUTERNAME + '\\cwadm') -Password 'Local-Adm-7731!' -RunLevel Highest\n" +
+        "Start-ScheduledTask -TaskName cw-local\n" +
+        // 267009: still running, 267011: not started yet.
+        "$i = 0; while ((Get-ScheduledTaskInfo -TaskName cw-local).LastTaskResult -in 267009, 267011) {{ if (++$i -gt 900) {{ throw 'the run as a local administrator did not end' }}; Start-Sleep 2 }}\n" +
+        "$who = (Get-Content C:\\weave\\local.who -Raw).Trim()\n" +
+        "if ($who -ine ($env:COMPUTERNAME + '\\cwadm')) {{ throw ('ran as ' + $who) }}\n" +
+        "$j = Get-Content C:\\weave\\local.json -Raw; if (-not $j) {{ throw ('no report: ' + (Get-Content C:\\weave\\local.err -Raw)) }}\n" +
+        "$s = @(($j | ConvertFrom-Json).steps)[0]; $s.status + '|' + $s.message")
+}
+
+// One setup run adds POLYBASE and does not record DQ. The step is an error, and
+// once DQ is out of the features the next run restarts the engine, which does
+// not see PolyBase before.
+fn polybase_restart_kept(m: Machine) -> Result[bool, string] {
+    let svc = "MSSQL$CWRST"
+    psh(m, "taking DQ out of the record", "Remove-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.CWRST\\ConfigurationState' SQL_DQ_Full; Start-Service '" + svc + "'")?
+    // The record is another one than at the last try, so setup runs for DQ.
+    state_value(m, "CW_Polybase", "1")?
+    let old = pid(m, svc)?
+    let runs = setup_runs(m)?
+    let r = apply_as_admin(m, instance_props(#{ "features": s("SQLENGINE,FULLTEXT,DQ,POLYBASE") }))?
+    expect("POLYBASE with a feature that setup did not record: " + r, r.starts_with("error|") && r.contains("did not record DQ"))?
+    expect("setup did not run for POLYBASE", setup_runs(m)? != runs)?
+    expect("the engine restarted in the run that failed", pid(m, svc)? == old)?
+    let want = instance_props(#{ "features": s("SQLENGINE,FULLTEXT,POLYBASE") })
+    status_is("POLYBASE without the feature that setup did not record", m.apply_resource("mssql.instance", want)?, "configured")?
+    let now = pid(m, svc)?
+    expect("the engine did not restart after POLYBASE was added", now != old && now != "0")?
+    status_is("POLYBASE without the feature that setup did not record, second run", m.apply_resource("mssql.instance", want)?, "already_configured")?
+    expect("the engine restarted again for nothing", pid(m, svc)? == now)
+}
+
+// A new instance: SYSTEM is refused before setup starts, but only for the
+// setup of SQL Server 2022. The stand-in setup makes no instance, so a step
+// for which it does start fails after it.
+fn polybase_new_instance(m: Machine) -> Result[bool, string] {
+    let want = |setup: string| -> Value {
+        Value::Map(#{ "instance": s("CWNEW"), "setup_path": s("C:\\cw-rst\\" + setup), "features": s("SQLENGINE,POLYBASE") })
+    }
+    let runs = setup_runs(m)?
+    let r = m.apply_resource("mssql.instance", want("setup.exe"))?
+    status_is("new instance with POLYBASE as SYSTEM", r, "error")?
+    expect("setup ran for a new instance with POLYBASE as SYSTEM: " + r.message, setup_runs(m)? == runs)?
+    expect("new instance with POLYBASE as SYSTEM: the error does not say what to do: " + r.message, r.message.contains("cannot add POLYBASE to instance CWNEW when it runs as SYSTEM"))?
+    m.apply_resource("mssql.instance", want("setup15.exe"))?
+    let older = setup_runs(m)?
+    expect("setup of SQL Server 2019 did not run for a new instance with POLYBASE", older != runs)?
+    apply_as_admin(m, want("setup.exe"))?
+    expect("setup did not run for a new instance with POLYBASE as an administrator", setup_runs(m)? != older)
+}
+
 fn run(lab: Lab) -> Result[bool, string] {
     let m = lab.machine("rst01")?
 
@@ -296,6 +359,13 @@ fn run(lab: Lab) -> Result[bool, string] {
     if let Err(e) = feature_incomplete(m) { bad.push(e) }
     lab.log("mssql.instance: POLYBASE on an existing engine is refused for SYSTEM")
     if let Err(e) = polybase_refused(m) { bad.push(e) }
+    psh(m, "creating a local administrator",
+        "New-LocalUser cwadm -Password (ConvertTo-SecureString 'Local-Adm-7731!' -AsPlainText -Force) | Out-Null\n" +
+        "Add-LocalGroupMember -SID S-1-5-32-544 -Member cwadm")?
+    lab.log("mssql.instance: the restart after POLYBASE is kept when setup did not record another feature")
+    if let Err(e) = polybase_restart_kept(m) { bad.push(e) }
+    lab.log("mssql.instance: a new instance with POLYBASE is refused for SYSTEM")
+    if let Err(e) = polybase_new_instance(m) { bad.push(e) }
     if !bad.is_empty() { return Err(bad.join("; ")) }
     Ok(true)
 }

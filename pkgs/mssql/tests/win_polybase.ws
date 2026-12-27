@@ -172,10 +172,17 @@ fn feature_incomplete(m: Machine) -> Result[bool, string] {
     converge_as_admin(m, "POLYBASE after the way out", want)
 }
 
-// On a new instance the engine is left not completely installed too.
+// On a new instance setup run by hand leaves the engine not completely
+// installed too, so SYSTEM is refused before setup starts.
 fn engine_incomplete(m: Machine) -> Result[bool, string] {
     let want = instance(#{ "instance": s("CWPB"), "features": s("SQLENGINE,POLYBASE") })
-    status_is("new instance as SYSTEM", m.apply_resource("mssql.instance", want)?, "error")?
+    let runs = setup_runs(m)?
+    let r = m.apply_resource("mssql.instance", want)?
+    status_is("new instance as SYSTEM", r, "error")?
+    expect("setup runs for a new instance as SYSTEM", setup_runs(m)?, runs)?
+    if !r.message.contains("POLYBASE") || !r.message.contains("SYSTEM") { return Err("new instance as SYSTEM: the error does not say what to do: " + r.message) }
+    let code = setup(m, "/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /UPDATEENABLED=False /INSTANCENAME=CWPB /FEATURES=SQLENGINE,POLYBASE /SQLSYSADMINACCOUNTS=BUILTIN\\Administrators")?
+    if code == "0" { return Err("setup installs a new instance with POLYBASE as SYSTEM, so the refusal is not needed") }
     expect("the record of the engine after the failed setup", recorded(m, "CWPB", "SQL_Engine_Core_Inst")?, "2")?
     way_out(m, "engine not completely installed", want, ["SQLENGINE", "SQL_Engine_Core_Inst = 2", "SQL_Polybase_Core_Inst = 2"],
         "/Q /ACTION=Uninstall /INSTANCENAME=CWPB /FEATURES=SQLENGINE,POLYBASE")?
