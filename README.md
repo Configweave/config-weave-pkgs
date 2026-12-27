@@ -1849,8 +1849,8 @@ resource that creates something takes `ensure = :absent`.
   with it is refused too when the machine is in no domain and the file version
   of `setup.exe` is 16.0. The engine restarts after `POLYBASE` is added to it.
   When that run ends in an error because setup did not record another feature,
-  the next run restarts it. A machine can have it on one instance only. An existing engine without
-  `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
+  the next run restarts it. A machine can have it on one instance only. An
+  existing engine without `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
   and `as_data_dir`/`as_log_dir`/`as_temp_dir`/`as_backup_dir`; an AS-only
   install gets no engine options. Linux derives the repository from
   `/etc/os-release` and sets the collation at `mssql-conf setup`. On an
@@ -2004,7 +2004,8 @@ its refusal for SYSTEM, and a feature or an engine that is not completely
 installed. Two scenarios need no SQL Server media:
 `win_restart_retry` covers failed restarts, an Agent left stopped, a feature
 that setup did not record or not as completely installed, and `POLYBASE`, with
-stand-ins for the services, `sqlcmd` and setup, and `win_download_checks` what `instance` runs from a URL.
+stand-ins for the services, `sqlcmd` and setup, and `win_download_checks` what
+`instance` runs from a URL.
 
 ## Development
 
