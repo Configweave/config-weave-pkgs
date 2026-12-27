@@ -302,7 +302,7 @@ fn version_chars(label: string, value: string) -> Result[unit, string] {
 // lists in it should already be sorted.
 //
 // `file` is the stamp file, or "" for a record in the registry named `name`
-// (lib/stamp.ws), the default on Windows.
+// (lib/stamp.jrh), the default on Windows.
 struct Stamp {
     file: string,
     name: string,

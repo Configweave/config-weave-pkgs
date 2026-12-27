@@ -166,7 +166,7 @@ fn is_marketplace_name(src: string) -> bool {
     src.contains(".")
 }
 
-// Downloads are kept under lib/workdir.ws's directory, one directory per
+// Downloads are kept under lib/workdir.jrh's directory, one directory per
 // source.
 fn cache_dir() -> Result[string, string] { workdir::dir("vsix") }
 

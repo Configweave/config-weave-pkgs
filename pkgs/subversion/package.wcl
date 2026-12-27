@@ -3,7 +3,7 @@
 // The package needs svn and svnversion on the target (Debian: the
 // `subversion` package); it never installs them. Like git.checkout, the
 // resource runs through bash on Linux and its safety rules follow
-// git.checkout's, without sharing code with it (lib/wc.ws).
+// git.checkout's, without sharing code with it (lib/wc.jrh).
 package "subversion" {
   description = "Manage Subversion working copies"
 
@@ -38,7 +38,7 @@ package "subversion" {
   // Tests
   //
   // The first two run in one debian:12 instance (group "svn-checkout") and share
-  // tests/checkout_verify.ws, which checks each test's tree when it is
+  // tests/checkout_verify.jrh, which checks each test's tree when it is
   // present. Each setup installs subversion once (guarded) and builds its
   // own local repository under /srv/cw-svn/<test>, reached only through
   // file:// URLs:

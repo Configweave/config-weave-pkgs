@@ -9,7 +9,7 @@ use common
 use ssrs
 
 // What Report Server Configuration Manager does, through the report server's
-// WMI provider (lib/ssrs.ws): the service identity, the catalogue database
+// WMI provider (lib/ssrs.jrh): the service identity, the catalogue database
 // and the service account's rights on it, the database connection, the web
 // service and web portal virtual directories and URL reservations, the
 // enabled features, and initialisation.

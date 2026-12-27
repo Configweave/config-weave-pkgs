@@ -3226,7 +3226,7 @@ package "windows_iis" {
     // limits.scriptTimeout and session.timeout are the package's only dotted
     // attribute paths and nothing exercises them: whether
     // Set-WebConfigurationProperty -Name 'limits.scriptTimeout' round-trips
-    // is a question about asp.ws, and it does not belong in the step budget
+    // is a question about asp.jrh, and it does not belong in the step budget
     // of a test about pipeline coverage. No .asp file is served either —
     // authoring valid VBScript through a setup line that may contain neither
     // a double quote nor a pipe is not worth the fragility, so the section's

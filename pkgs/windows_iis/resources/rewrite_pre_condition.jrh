@@ -8,7 +8,7 @@ use rewrite
 // An outbound rewrite pre-condition: the gate that keeps an outbound rule off
 // responses it has no business rewriting.
 //
-// Patched in place like the rules (see lib/rewrite.ws); the pre-condition
+// Patched in place like the rules (see lib/rewrite.jrh); the pre-condition
 // element is itself the collection of its conditions.
 // ---------------------------------------------------------------------------
 

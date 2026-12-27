@@ -5,7 +5,7 @@ use common
 use mds
 
 // A Master Data Services database, created as MDS Configuration Manager
-// creates it (lib/mds.ws). SQL Server 2019 and older only.
+// creates it (lib/mds.jrh). SQL Server 2019 and older only.
 
 struct Want {
     name: string,

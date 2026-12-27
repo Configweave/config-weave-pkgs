@@ -2,6 +2,11 @@
 
 Standard package library for Config Weave: Linux, Windows and SQL Server.
 
+These packages need config-weave v0.13.0-alpha or newer. Their scripts are
+written in Jarrah (called wscript before) and end in `.jrh`, which an older
+config-weave cannot read. Upgrade config-weave on every machine before you
+update the packages.
+
 This repository is meant to live next to `config-weave` and be vendored into
 playbooks by copying or symlinking selected package directories. Run this
 example from a playbook directory beside `config-weave-pkgs`.
@@ -15,20 +20,19 @@ ln -s ../../config-weave-pkgs/pkgs/linux_facts ./pkgs/linux_facts
 Config Weave v1 loads packages from a playbook's local `pkgs/` directory only,
 so this repository intentionally does not require Config Weave loader changes.
 
-Every package follows the same layout — wscript sources use the `.ws`
-extension, matching config-weave and vmlab:
+Every package follows the same layout — Jarrah scripts have the `.jrh`
+extension:
 
 ```
 pkgs/<name>/
   package.wcl               # resource, gatherer and test declarations
-  resources/<r>.ws          # exports check() and apply()
-  gatherers/<g>.ws          # exports gather()
-  tests/<t>.ws              # optional verify() / scenario drivers
+  resources/<r>.jrh         # exports check() and apply()
+  gatherers/<g>.jrh         # exports gather()
+  tests/<t>.jrh             # optional verify() / scenario drivers
 ```
 
-`weave.wscripti` and `wscript.toml` in the repo root give the wscript LSP the
-exact host API; regenerate them with `just wscripti` after a config-weave
-upgrade.
+`weave.jrhi` and `jarrah.toml` in the repo root give the Jarrah LSP the exact
+host API; regenerate them with `just jrhi` after a config-weave upgrade.
 
 ## Packages
 
@@ -1097,9 +1101,9 @@ Shells out to PowerShell's `WebAdministration` module, so the target needs
 the IIS management scripting tools: `feature` with `:scripting_tools`
 (`include_management_tools = true` on `:web_server` brings only IIS
 Manager). The shared script
-code lives in the package's `lib/`: `common.ws` (helpers and the PowerShell
-prelude), `section.ws` and `collection.ws` (the read-compare-write behind
-most resources) and `rewrite.ws`.
+code lives in the package's `lib/`: `common.jrh` (helpers and the PowerShell
+prelude), `section.jrh` and `collection.jrh` (the read-compare-write behind
+most resources) and `rewrite.jrh`.
 
 ### `windows_registry`
 
@@ -1886,7 +1890,7 @@ resource that creates something takes `ensure = :absent`.
   Master Data Services database and its IIS web application, created the way
   MDS Configuration Manager creates them. MDS has no command line, so both
   call the internal classes of `Microsoft.MasterDataServices.Configuration.dll`
-  through reflection, kept in `lib/mds.ws`. A newer MDS is refused with an
+  through reflection, kept in `lib/mds.jrh`. A newer MDS is refused with an
   error rather than guessed at. The web application needs the IIS role
   services Microsoft lists for MDS (it names any that are missing) and a
   Windows user as the pool identity.

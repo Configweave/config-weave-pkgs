@@ -619,7 +619,7 @@ SETUP
   // The setup puts a chown in place that logs the file it is given, and a
   // server that runs as nobody, stops halfway through each
   // download and logs which temp files it can read.
-  // tests/private_verify.ws checks both logs.
+  // tests/private_verify.jrh checks both logs.
   test "private_writes_converge" {
     description = "file and template set owner, group and mode before the content is in place, and a step that fails on its owner leaves no new file"
     image = "python:3.12-slim"
@@ -823,7 +823,7 @@ SETUP
   // so a check or apply that shelled out to it would fail.
   // Seeds owners that no passwd entry names (numeric ids only). The symlink's
   // owner differs from its target's, and the dangling link has its own owner.
-  // tests/path_stat_verify.ws checks uid and gid of each path, and that a
+  // tests/path_stat_verify.jrh checks uid and gid of each path, and that a
   // missing path reports neither key. No resource steps.
   test "path_stat_ownership" {
     description = "path_stat reports the numeric uid and gid of the path itself, a link's own owner and not its target's, and no ids for a missing path"
@@ -896,7 +896,7 @@ SETUP
 
   // Seeds: duplicates with a prefix look-alike (ab), a file with no final
   // newline and an unmanaged owner and mode, a symlink to a 0600 file, and
-  // files that already hold the wanted state. tests/line_verify.ws checks
+  // files that already hold the wanted state. tests/line_verify.jrh checks
   // the bytes, the attributes and that the symlink survives.
   test "line_edits_converge" {
     description = "line_in_file appends, collapses duplicates, removes every match, creates files and keeps attributes and symlinks"
@@ -979,7 +979,7 @@ SETUP
 
   // Every step edits the one file, and no step has requires. jobs lets
   // config-weave start them at once: the default is one worker for each CPU,
-  // and the test container has one. tests/shared_file_verify.ws checks that
+  // and the test container has one. tests/shared_file_verify.jrh checks that
   // each edit is in the file.
   test "one_file_many_edits" {
     description = "Steps of all three editing resources on one file, without requires, all take effect"
@@ -1118,7 +1118,7 @@ SETUP
   // a block between text with a tab and a look-alike marker with a
   // trailing space, a block with another label, an already-correct block
   // with no final newline, and a symlink to a 0600 file.
-  // tests/block_verify.ws checks the bytes, the attributes and that the
+  // tests/block_verify.jrh checks the bytes, the attributes and that the
   // symlink survives.
   test "blocks_converge" {
     description = "block_in_file appends, replaces only its own block, removes blocks with their markers, creates files and keeps surrounding text, attributes and symlinks"
@@ -1212,7 +1212,7 @@ SETUP
   }
 
   // Every step is an error and writes nothing, so steps that share a file
-  // need no requires. tests/block_verify.ws checks that each seeded file
+  // need no requires. tests/block_verify.jrh checks that each seeded file
   // still holds its seed bytes.
   test "block_invalid_input" {
     description = "block_in_file rejects bad blocks, labels and paths, malformed markers, directories and non-UTF-8 files, and leaves them untouched"
@@ -1328,7 +1328,7 @@ SETUP
   }
 
   // One substitution per file, each initial state seeded in setup.
-  // tests/substitution_verify.ws checks the bytes, the attributes and that
+  // tests/substitution_verify.jrh checks the bytes, the attributes and that
   // the symlink survives.
   test "substitution_converges" {
     description = "file_substitution replaces every match with captures, deletes, spans lines, keeps unmatched bytes, the final-newline state, attributes and symlinks, and leaves no-match and already-substituted files alone"
@@ -1395,7 +1395,7 @@ SETUP
   }
 
   // Every step is an error and writes nothing, so steps that share a file
-  // need no requires. tests/substitution_verify.ws checks that each seeded
+  // need no requires. tests/substitution_verify.jrh checks that each seeded
   // file still holds its seed bytes and that the symlink is still one.
   test "substitution_invalid_input" {
     description = "file_substitution rejects substitutions that do not converge, invalid and empty patterns, bad and missing paths, directories and non-UTF-8 files, and leaves them untouched"

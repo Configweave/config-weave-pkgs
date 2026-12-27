@@ -4,7 +4,7 @@
 // AND, ||, ^, ~, x / *, and a - b. Empty or * accepts any version.
 //
 // The same file is kept in windows_installers, windows_packages,
-// windows_powershell, mssql and vsix (lib/vrange.ws); change them together.
+// windows_powershell, mssql and vsix (lib/vrange.jrh); change them together.
 use value
 use version
 

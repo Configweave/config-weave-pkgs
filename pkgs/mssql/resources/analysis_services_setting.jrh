@@ -7,7 +7,7 @@ use xmlfile
 
 // One msmdsrv.ini setting of an Analysis Services instance, named as SSMS
 // Server Properties shows it (ThreadPool\Process\MaxThreads). The file is
-// edited in place with its formatting kept (lib/xmlfile.ws), and the service
+// edited in place with its formatting kept (lib/xmlfile.jrh), and the service
 // restarts only when the value changed or an earlier restart failed.
 
 struct Want {

@@ -9,7 +9,7 @@ use common
 // When that read fails, fsmo_known is false and fsmo_error says why, rather
 // than the roles reading as an empty list. ConvertTo-Json in Windows
 // PowerShell 5.1 can collapse a nested single-element array to a scalar, so
-// fsmo_roles is re-normalised on the wscript side.
+// fsmo_roles is re-normalised on the Jarrah side.
 fn membership_ps() -> string {
     common::dsrole_ps() +
     "$c = Get-CimInstance Win32_ComputerSystem; $ds = Get-CwDsRole; " +

@@ -10,7 +10,7 @@ use section
 // failure and cpu children are their own resources, so a playbook that only
 // wants a nightly recycle does not have to restate the pool's identity.
 //
-// The attribute half is the section machinery in lib/section.ws, run over the
+// The attribute half is the section machinery in lib/section.jrh, run over the
 // pool's own element; the password is a secret attribute, passed through the
 // environment and masked in the log.
 // ---------------------------------------------------------------------------

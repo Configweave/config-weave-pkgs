@@ -49,7 +49,7 @@ jobs:
         run: just ci::check
 
   # ── Version ───────────────────────────────────────────────────────────────
-  # Same scheme as config-weave's CI (with the promotion fix of wscript
+  # Same scheme as config-weave's CI (with the promotion fix of Jarrah
   # 3dea26c): bump from the highest v* tag reachable from HEAD, scanning
   # conventional-commit subjects since that tag (0.x semantics: a breaking
   # change bumps the minor, not the major). Tags sort with

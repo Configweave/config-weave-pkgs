@@ -7,7 +7,7 @@ use access
 use acl
 
 // Reads and writes the descriptor through the host acl module; see
-// lib/access.ws for how the rules are compared and merged.
+// lib/access.jrh for how the rules are compared and merged.
 
 fn mode_exact(params: Value) -> Result[bool, string] {
     let m = common::param_str(params, "acl_mode", "additive")

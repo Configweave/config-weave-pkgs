@@ -47,7 +47,7 @@ fn scope_flag(params: Value) -> Result[string, string] {
 // System scope never reads it.
 //
 // git follows any symlink on the way to the file, so off Windows, where
-// files have no uid to compare, the links are checked first (lib/links.ws)
+// files have no uid to compare, the links are checked first (lib/links.jrh)
 // and git gets the path with the links replaced.
 fn git_opts(params: Value) -> Result[Value, string] {
     if is_system(params) { return Ok(Value::Null) }

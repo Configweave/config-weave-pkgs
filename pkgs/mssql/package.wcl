@@ -143,7 +143,7 @@ package "mssql" {
   //
   // MDS Configuration Manager has no command line, so both resources call the
   // classes it uses in Microsoft.MasterDataServices.Configuration.dll through
-  // reflection (lib/mds.ws). Those members are internal, so only SQL Server
+  // reflection (lib/mds.jrh). Those members are internal, so only SQL Server
   // 2019 (MDS folder 150) and older are accepted; a newer MDS is refused with
   // an error rather than guessed at. Both connect to SQL Server with
   // integrated authentication as the account config-weave runs as, which must

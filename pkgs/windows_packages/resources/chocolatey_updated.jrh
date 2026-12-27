@@ -2,7 +2,7 @@ use value
 use common
 use stamp
 
-// The stamp in the registry (lib/stamp.ws) records the last upgrade this resource performed.
+// The stamp in the registry (lib/stamp.jrh) records the last upgrade this resource performed.
 fn stamp_name() -> string { "chocolatey-updated" }
 
 fn check(params: Value) -> Result[CheckResult, string] {

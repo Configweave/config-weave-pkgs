@@ -1,7 +1,7 @@
 use value
 use shell
 
-// The getent gatherer's lookup, kept apart from common.ws. The verify
+// The getent gatherer's lookup, kept apart from common.jrh. The verify
 // script of getent_errors calls lookup() directly, because a gatherer that
 // returns Err fails a test before any verify could look at the message.
 

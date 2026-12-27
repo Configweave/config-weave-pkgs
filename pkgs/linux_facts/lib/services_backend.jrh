@@ -4,7 +4,7 @@ use shell
 
 // Service lists for hosts without a reachable systemd: OpenRC, runit and
 // SysV. Each backend reads state the way the linux_openrc, linux_runit and
-// linux_sysvinit service resources do. Imported by gatherers/services.ws
+// linux_sysvinit service resources do. Imported by gatherers/services.jrh
 // with `use services_backend`.
 //
 // Every entry has the systemd shape { name, active, sub, enabled }:

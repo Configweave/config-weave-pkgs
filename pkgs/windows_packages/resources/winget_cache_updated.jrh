@@ -2,7 +2,7 @@ use value
 use common
 use stamp
 
-// The stamp in the registry (lib/stamp.ws) records the last refresh this resource performed.
+// The stamp in the registry (lib/stamp.jrh) records the last refresh this resource performed.
 // It is per manager: a host may run more than one, and a refresh of winget's
 // sources says nothing about anyone else's index.
 fn stamp_name() -> string { "winget-cache-updated" }

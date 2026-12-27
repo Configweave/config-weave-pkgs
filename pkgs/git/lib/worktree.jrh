@@ -3,7 +3,7 @@ use fs
 use path
 use shell
 
-// Helpers for git.checkout. Separate from common.ws on purpose: that file
+// Helpers for git.checkout. Separate from common.jrh on purpose: that file
 // is the git-config command builder, and none of its scope/home semantics
 // apply to a working tree.
 //

@@ -4,7 +4,7 @@ use path
 use shell
 
 // Working-copy helpers for subversion.checkout, modelled on the safety
-// rules of git.checkout (pkgs/git/lib/worktree.ws) but sharing no code
+// rules of git.checkout (pkgs/git/lib/worktree.jrh) but sharing no code
 // with it.
 //
 // Every svn call goes through bash with the inputs in environment

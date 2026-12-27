@@ -9,7 +9,7 @@ use rewrite
 // the request.
 //
 // Like the inbound rule, an existing rule is patched where it stands (see
-// lib/rewrite.ws), so it keeps its place in the evaluation order.
+// lib/rewrite.jrh), so it keeps its place in the evaluation order.
 //
 // An outbound rule without a pre_condition is evaluated against every
 // response the site produces, including images and downloads, so the

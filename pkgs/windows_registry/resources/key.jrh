@@ -70,7 +70,7 @@ fn validate_perms(perms: List[string]) -> Result[unit, string] {
 }
 
 // The drift between the key's owner and explicit rules and the wanted
-// ones, and the rules to write when there is any (see lib/access.ws).
+// ones, and the rules to write when there is any (see lib/access.jrh).
 fn evaluate(hkey: string, aopts: Value, owner: string, perms: List[string], exact: bool) -> Result[List[string], string] {
     let want_owner = if owner != "" { access::sid_of(owner)? } else { "" }
     let wants = access::wanted("registry", perms, [], flags())?

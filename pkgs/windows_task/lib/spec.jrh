@@ -1,5 +1,5 @@
 // Turns the params of a `task` step into the wanted state that the
-// PowerShell in scheduler.ws applies and compares: the property names and
+// PowerShell in scheduler.jrh applies and compares: the property names and
 // numbers are those of Task Scheduler's scripting objects.
 use value
 use regex

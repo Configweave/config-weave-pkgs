@@ -1,7 +1,7 @@
 // Owner and explicit-rule handling on top of the host acl module. The
 // comparison is done here rather than with acl::diff, because "additive"
 // means "at least these rights", which diff's exact set comparison cannot
-// express; acl::set then writes the result. Masks are bit sets and wscript
+// express; acl::set then writes the result. Masks are bit sets and Jarrah
 // has no bitwise operators, so they are combined bit by bit.
 //
 // windows_files and windows_registry each carry an identical copy of this

@@ -191,7 +191,7 @@ fn validate_version(value: string) -> Result[unit, string] {
 fn max_age_secs(params: Value) -> int { param_int(params, "max_age", 24 * 3600 * 1000000000) / 1000000000 }
 
 // A stamp file in a per-user tree (Scoop's). Machine-wide stamps are in the
-// registry, through lib/stamp.ws.
+// registry, through lib/stamp.jrh.
 fn stamp_fresh(stamp: string, params: Value) -> Result[bool, string] {
     if !fs::is_file(stamp) { return Ok(false) }
     let modified = 0
@@ -210,7 +210,7 @@ fn touch_stamp(stamp: string, label: string) -> Result[unit, string] {
 // ---------------------------------------------------------------------
 // Versions
 //
-// A package's `version` is a range, matched through lib/vrange.ws. These
+// A package's `version` is a range, matched through lib/vrange.jrh. These
 // are the floor comparisons winget_installed's minimum version uses.
 // ---------------------------------------------------------------------
 

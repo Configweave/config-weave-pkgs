@@ -9,7 +9,7 @@ use rewrite
 //
 // A rule is the rule element plus its match, conditions, serverVariables and
 // action children. An existing rule is patched where it stands (see
-// lib/rewrite.ws), so it keeps its place in the rule set — rules are
+// lib/rewrite.jrh), so it keeps its place in the rule set — rules are
 // evaluated in order — and a new rule is added at the end.
 //
 // Conditions are "input|pattern" strings with an optional last field of

@@ -35,8 +35,8 @@
 // global ones. git.config_entry reaches the rest.
 //
 // git.checkout is the one resource that is not about config: it manages a
-// working tree with the git CLI through bash (lib/worktree.ws), and shares
-// nothing with the git-config command builder in lib/common.ws.
+// working tree with the git CLI through bash (lib/worktree.jrh), and shares
+// nothing with the git-config command builder in lib/common.jrh.
 package "git" {
   description = "Manage global and system git configuration, and git checkouts"
 
@@ -866,7 +866,7 @@ package "git" {
   // ---------------------------------------------------------------------
 
   // Every section resource, every one of its params. The point is not the
-  // individual values but the sweep: tests/sections_verify.ws audits every
+  // individual values but the sweep: tests/sections_verify.jrh audits every
   // key written against `git help -c`, which catches a misspelling in any
   // resource's keys() list — a bug that otherwise validates, compiles and
   // converges while writing a key git never reads.

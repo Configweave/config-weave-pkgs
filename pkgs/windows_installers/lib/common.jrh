@@ -80,7 +80,7 @@ fn is_url(src: string) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
-// Downloads are kept, one directory per URL, under lib/workdir.ws's
+// Downloads are kept, one directory per URL, under lib/workdir.jrh's
 // directory: an MSI's source location is recorded at install and needed again for repair,
 // modify and minor upgrades, so it must not sit in a temp directory that
 // is cleaned out, and two URLs must never share one file name.

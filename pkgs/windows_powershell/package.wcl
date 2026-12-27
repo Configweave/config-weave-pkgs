@@ -617,7 +617,7 @@ package "windows_powershell" {
   // A current-user profile sits in a user's tree and config-weave writes it
   // as SYSTEM or root, so a symlink at the profile, or a symlink or
   // directory junction on any directory between the home and it, is an
-  // error in check and apply for both `ensure` values (lib/user_tree.ws).
+  // error in check and apply for both `ensure` values (lib/user_tree.jrh).
   // The all-users profiles and an explicit `path` are not checked.
   //
   // All are `global`: several of them write the same profile file.

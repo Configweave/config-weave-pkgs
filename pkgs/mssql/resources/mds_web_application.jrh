@@ -8,7 +8,7 @@ use mds
 
 // The Master Data Services web application: an IIS site serving the MDS
 // install's WebApplication folder, with its own application pool, pointed at
-// an MDS database, as MDS Configuration Manager creates it (lib/mds.ws).
+// an MDS database, as MDS Configuration Manager creates it (lib/mds.jrh).
 // SQL Server 2019 and older only.
 
 struct Want {

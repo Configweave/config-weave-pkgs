@@ -1,7 +1,7 @@
 use value
 use sections
 
-// The keys of git's `init` section; the rest lives in lib/sections.ws.
+// The keys of git's `init` section; the rest lives in lib/sections.jrh.
 
 fn section() -> string { "init" }
 
