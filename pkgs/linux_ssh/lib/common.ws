@@ -179,31 +179,40 @@ fn parse_key(line: string) -> Option[List[string]] {
     Some([opts, kind, blob, b.get(1).unwrap_or("")])
 }
 
-// Give `to` the owner, group and mode of `from`.
-fn copy_owner_mode(from: string, to: string) -> Result[unit, string] {
-    let md = fs::metadata(from)?
-    let uid = md.get("uid").unwrap_or(Value::Null)
-    let gid = md.get("gid").unwrap_or(Value::Null)
-    fs::chown(to, uid, gid)?
-    fs::chmod(to, md.get("mode").unwrap_or(Value::Int(0)))
+// "uid:gid" as the owner and group options of fs::write_with.
+fn set_ids(opts: Map[string, Value], ids: string) -> Result[unit, string] {
+    let f = ids.split(":")
+    let uid = f.get(0).unwrap_or("").parse_int()
+    let gid = f.get(1).unwrap_or("").parse_int()
+    if uid.is_none() || gid.is_none() { return Err("invalid owner '" + ids + "'") }
+    opts.insert("owner", Value::Int(uid.unwrap_or(0)))
+    opts.insert("group", Value::Int(gid.unwrap_or(0)))
+    Ok(())
 }
 
-// Replace a file through a temp file beside it and a rename, keeping the
-// old file's owner and mode, so a crash never leaves it half-written. The
-// temp file is written without following a symlink, so a link planted at
-// its name in a user's tree is refused rather than written through. A
-// symlink at `p` itself is refused too (user_file), rather than renamed
-// over: the read before this would not have followed it either.
-fn write_atomic(p: string, text: string) -> Result[unit, string] {
-    let existed = user_file(p)?
-    let tmp = path::join(path::parent(p), "." + path::filename(p) + ".cw-tmp")
-    fs::write_with(tmp, text, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))?
-    if existed {
-        if let Err(e) = copy_owner_mode(p, tmp) {
-            fs::delete(tmp).unwrap_or(())
-            return Err(e)
-        }
+// Make `text` the content of `p`, a path that links::resolve returned, in one
+// step: a crash or an error leaves the old file, or no file. `ids` ("uid:gid")
+// and `mode` are set before the content is written; what is "" stays as it is
+// on an existing file. A symlink in any part of the path is an error.
+fn write_atomic(p: string, text: string, ids: string, mode: string) -> Result[unit, string] {
+    let opts: Map[string, Value] = #{ "follow_symlinks": Value::String("never") }
+    if ids != "" { set_ids(opts, ids)? }
+    if mode != "" { opts.insert("mode", Value::String(mode)) }
+    let done = fs::write_with(p, text, Value::Map(opts))
+    if done.is_ok() { return done }
+    // The host opens the old file for writing before it replaces it. That is
+    // refused for a read-only file when config-weave does not run as root, and
+    // for a file of another user in a sticky directory such as /tmp. A new
+    // file beside it and a rename need neither.
+    if !user_file(p)? { return done }
+    let md = fs::metadata(p)?
+    for k in ["uid", "gid", "mode"] {
+        let opt = if k == "uid" { "owner" } else if k == "gid" { "group" } else { "mode" }
+        if !opts.contains_key(opt) { opts.insert(opt, md.get(k).unwrap_or(Value::Null)) }
     }
+    let tmp = path::join(path::parent(p), "." + path::filename(p) + ".cw-tmp")
+    if fs::lexists(tmp) { fs::delete(tmp)? }
+    if fs::write_with(tmp, text, Value::Map(opts)).is_err() { return done }
     if let Err(e) = fs::move(tmp, p) {
         fs::delete(tmp).unwrap_or(())
         return Err(e)

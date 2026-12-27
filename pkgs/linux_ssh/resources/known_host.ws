@@ -176,14 +176,14 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let next = rewrite(text, params)?
     if present && !fs::is_dir(path::parent(p)) { fs::mkdir(path::parent(p))? }
     links::still_real(path::parent(p))?
-    if next != text || !existed { common::write_atomic(p, next)? }
-    if present && dir != "" {
-        // the agent runs as root: hand what it created back to the home's
-        // owner, as ssh itself would have created it
-        let owner = home_owner(dir)?
+    // the agent runs as root: in a home, .ssh and the file belong to the
+    // home's owner, as if ssh itself had created them
+    let owner = if present && dir != "" { home_owner(dir)? } else { "" }
+    let owned = owner == "" || common::stat_line(p)?.ends_with(" " + owner)
+    if next != text || !existed || !owned { common::write_atomic(p, next, owner, "")? }
+    if owner != "" {
         fs::chmod(dir, Value::String("0700"))?
         common::chown_ids(dir, owner)?
-        common::chown_ids(p, owner)?
     }
     Ok(ApplyResult::Success)
 }
