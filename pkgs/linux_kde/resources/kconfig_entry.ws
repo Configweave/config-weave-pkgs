@@ -266,17 +266,13 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         dir = path::parent(dir)
     }
     let text = common::read_user_file(e.path)?
-    if let Some(next) = changed(text, e) {
+    let next = changed(text, e)
+    let handover = !existed || (e.present && uid_of(common::link_owner(e.path)?) != uid_of(home_owner))
+    if next.is_some() || handover {
         links::still_real(path::parent(e.path))?
         fs::mkdir(path::parent(e.path))?
         links::still_real(path::parent(e.path))?
-        // the agent runs as root in a user's tree: a symlink planted at the
-        // path is refused, never written through (user_file already refused
-        // one; this catches a link planted since)
-        fs::write_with(e.path, next, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))?
-    }
-    if e.present || !existed {
-        if !existed || uid_of(common::link_owner(e.path)?) != uid_of(home_owner) { fresh.push(e.path) }
+        common::write_user_file(e.path, next.unwrap_or(text), if handover { home_owner } else { "" })?
     }
     for p in fresh { common::chown_ids(p, home_owner)? }
     Ok(ApplyResult::Success)
