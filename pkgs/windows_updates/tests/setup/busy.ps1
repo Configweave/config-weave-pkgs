@@ -8,9 +8,6 @@ $au = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
 if (-not (Test-Path $au)) { [void](New-Item -Force $au) }
 Set-ItemProperty -LiteralPath $au -Name NoAutoUpdate -Value 1 -Type DWord
 
-# Old definitions, so that an update is pending
-Start-Process 'C:\Program Files\Windows Defender\MpCmdRun.exe' -ArgumentList '-RemoveDefinitions', '-All' -Wait -WindowStyle Hidden
-
 # It downloads the updates now, and installs them when the task of updated
 # writes the first line of its log.
 [IO.File]::WriteAllText("$dir\other.ps1", @'
@@ -32,8 +29,12 @@ try {
     $installer.Updates = $updates
     [IO.File]::WriteAllText('C:\cw-updates\ready.txt', 'ready')
     for ($i = 0; $i -lt 12000 -and -not (Test-Path 'C:\Program Files\config-weave\windows-updates\install.log'); $i++) { Start-Sleep -Milliseconds 50 }
-    [void]$installer.Install()
+    $from = [DateTime]::UtcNow
+    $result = $installer.Install()
+    $what = for ($i = 0; $i -lt $updates.Count; $i++) { $updates.Item($i).Title + ' HResult ' + $result.GetUpdateResult($i).HResult.ToString('X8') }
+    [IO.File]::WriteAllText('C:\cw-updates\other.txt', $from.ToString('T') + ' to ' + [DateTime]::UtcNow.ToString('T') + ': ' + ($what -join ', '))
 } catch {
+    [IO.File]::WriteAllText('C:\cw-updates\other.txt', $_.Exception.Message)
     [IO.File]::WriteAllText('C:\cw-updates\ready.txt', $_.Exception.Message)
 }
 '@)
