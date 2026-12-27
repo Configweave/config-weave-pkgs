@@ -399,7 +399,8 @@ Local users, groups and per-user sudo rules. 3 resources:
   only applies at creation; an existing account on the wrong side of
   `UID_MIN` is an error unless `uid` is set. `:absent` takes `remove_home`
   (`userdel -r`), and ends with an error when the account is deleted but
-  `userdel` left the home directory in place.
+  `userdel` left the home directory in place. Check that directory before you
+  remove it by hand, and keep a shared system directory such as `/usr/sbin`.
   - `groups` lists local groups by name or gid, and they must exist.
     `groups_mode = :additive` (the default) adds the user to them, and
     `:exact` also removes the user from every other supplementary group.
@@ -420,9 +421,11 @@ Local users, groups and per-user sudo rules. 3 resources:
   `john.doe` finds its rule there by the name in it, and moves it to the new
   file or removes it. A `:present` step for `john_doe` moves that rule to
   `john^doe` before it writes its own, and an `:absent` step for `john_doe`
-  leaves it alone. A file edited by hand, where the rule of `john.doe` stands
-  next to a rule of `john_doe` or after any other rule, is an error for the
-  user whose step would lose a rule: split it by hand.
+  leaves it alone. The old file is moved or removed only when it holds that
+  one rule and nothing else but comments and empty lines. When it holds more,
+  such as a `Defaults` line or a rule of another user, both check and apply
+  end with an error that names the file, and nothing is changed: move the
+  other lines to a file of their own by hand.
   The rule is checked with `visudo -cf` under a name sudo ignores and only
   then renamed into place, so an invalid rule never goes live. `user` may be
   `%group`.
@@ -435,7 +438,9 @@ same name is not treated as local. Names are letters, digits, `_`, `.` and
 `user` and `group` run the tools of shadow-utils. Alpine has no `useradd`,
 `usermod` or `groupadd`: a step that has to change something there fails with
 exit 127 until the apk package `shadow` is installed, for example by a
-`linux_apk.package` step that the `user` step `requires`.
+`linux_apk.package` step that the `user` step `requires`. Only a step that
+changes nothing but the `password_hash` of an existing user works without it,
+because Alpine has `chpasswd -e`.
 
 ### `linux_ssh`
 
