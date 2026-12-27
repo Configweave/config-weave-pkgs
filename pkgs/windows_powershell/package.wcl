@@ -2884,6 +2884,103 @@ package "windows_powershell" {
     }
   }
 
+  // The channel limits what a range can pick. Every range names fixed
+  // releases: 7.6.0-rc.1 is a preview release (the powershell-preview
+  // package), 7.6.7 a stable one. Setup seeds roots with a pwsh that answers
+  // with its version, and the marker.
+  test "pwsh_range_channel_tarball" {
+    description = "On channel :preview a version range picks only preview releases for :tarball, keeps an installed preview, and is an error that changes nothing when it holds none. On channel :stable a range that names a pre-release still accepts it in its own root"
+    image = "debian:12"
+    group = "pwshrangechannel"
+    setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates libicu72 >/dev/null && seed() { mkdir -p /opt/pwsh-$1 && printf '#!/bin/sh\\necho %s\\n' $2 > /opt/pwsh-$1/pwsh && chmod +x /opt/pwsh-$1/pwsh && touch /opt/pwsh-$1/.config-weave-archive; } && seed replaced 7.6.7 && seed kept 7.6.0-preview.4 && seed none 7.6.0 && seed stable 7.6.0-rc.1"
+    verify = "tests/range_channel_tarball_verify.ws"
+
+    step "preview_range" {
+      description = "The range also holds 7.6.7, a stable release: the seeded 7.6.7 is replaced by 7.6.0-rc.1"
+      resource = "pwsh_installed"
+      properties {
+        method = :tarball
+        channel = :preview
+        version = ">=7.6.0-preview.5 <=7.6.7"
+        install_root = "/opt/pwsh-replaced"
+      }
+    }
+
+    step "preview_in_range_kept" {
+      description = "An installed preview in the range is kept, although the range holds newer releases"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :tarball
+        channel = :preview
+        version = ">=7.6.0-preview.2 <=7.6.7"
+        install_root = "/opt/pwsh-kept"
+      }
+    }
+
+    step "preview_none" {
+      description = "A range that holds only stable releases is an error on channel :preview"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :tarball
+        channel = :preview
+        version = "7.6.1 - 7.6.7"
+        install_root = "/opt/pwsh-none"
+      }
+    }
+
+    step "stable_names_prerelease" {
+      description = "An archive root holds what the range names, so :stable keeps a pre-release there"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :tarball
+        version = ">=7.6.0-preview.5 <7.6.0"
+        install_root = "/opt/pwsh-stable"
+      }
+    }
+  }
+
+  test "pwsh_range_channel_repo" {
+    description = "With :repo a version range picks only releases of the channel's own package, in both directions, and the stable and preview packages stay side by side"
+    image = "debian:12"
+    group = "pwshrangechannelrepo"
+    memory = "2GiB"
+    setup = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg apt-transport-https >/dev/null"
+    verify = "tests/range_channel_repo_verify.ws"
+
+    step "stable_range" {
+      description = "The newest release in the range is a pre-release, which the powershell package never holds: 7.4.6 is installed"
+      resource = "pwsh_installed"
+      properties {
+        method = :repo
+        version = "7.4.6 || 7.6.0-rc.1"
+      }
+    }
+
+    step "preview_range" {
+      description = "The newest release in the range is stable, which the powershell-preview package never holds: 7.6.0-rc.1 is installed"
+      resource = "pwsh_installed"
+      properties {
+        method = :repo
+        channel = :preview
+        version = ">=7.6.0-preview.2 <=7.6.7"
+      }
+    }
+
+    step "preview_none" {
+      description = "A range that holds only stable releases is an error on channel :preview"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :repo
+        channel = :preview
+        version = "7.6.1 - 7.6.7"
+      }
+    }
+  }
+
   // Setup registers packages.microsoft.com and installs an older
   // powershell-lts, so only a resolved, pinned latest converges.
   test "pwsh_tracks_latest_lts_from_repo" {
@@ -3709,6 +3806,108 @@ CMD
       properties {
         method = :winget
         version = "7.4.8 - 7.4.9"
+      }
+    }
+
+    step "winget_range_prerelease" {
+      description = "A range that holds only pre-releases is an error on channel :stable"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :winget
+        version = ">=7.6.0-preview.5 <=7.6.0-rc.1"
+      }
+    }
+  }
+
+  // A version range picks only releases of its channel. Every range names
+  // fixed releases: 7.6.0-rc.1 is a preview release with an MSI,
+  // 7.7.0-preview.5 one without, and 7.4.7 and 7.6.7 are stable releases with
+  // one. Setup installs the MSIs of 7.4.6 and 7.6.0-preview.4 side by side.
+  // `stable_picks_stable` can never install, because its checksum is wrong:
+  // that lets the verify script read which release the range resolves to.
+  test "pwsh7_range_channel" {
+    description = "With :msi a version range picks only releases of its channel: a :preview range never installs a stable release and a :stable range never a preview, an installed preview in the range is kept, and a range without a release of the channel, or without one that has an MSI, is an error that leaves both installs unchanged. Needs the network: the PowerShell releases and tags on GitHub"
+    template = "x86_64/windows-server-2025"
+    group = "win2025ps7rangechannel"
+    memory = "4GiB"
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; foreach ($i in @(@('7', '7.4.6'), @('7-preview', '7.6.0-preview.4'))) { $exe = 'C:\Program Files\PowerShell\' + $i[0] + '\pwsh.exe'; if (-not (Test-Path $exe)) { Invoke-WebRequest ('https://github.com/PowerShell/PowerShell/releases/download/v' + $i[1] + '/PowerShell-' + $i[1] + '-win-x64.msi') -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }; if (-not (Test-Path $exe)) { [Console]::Error.WriteLine($exe + ' was not installed'); exit 1 } }" || exit /b 1
+CMD
+    verify = "tests/pwsh7_range_channel_verify.ws"
+
+    step "preview_in_range_kept" {
+      description = "The installed preview is in the range, so it is converged although the range holds newer releases"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :msi
+        channel = :preview
+        version = ">=7.6.0-preview.2 <=7.6.7"
+      }
+    }
+
+    step "preview_none" {
+      description = "A range that holds only stable releases is an error on channel :preview"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        channel = :preview
+        version = "7.6.1 - 7.6.7"
+      }
+    }
+
+    step "preview_without_msi" {
+      description = "The only preview in the range has no MSI: an error, not the stable 7.6.7"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        channel = :preview
+        version = "7.6.7 || 7.7.0-preview.5"
+      }
+    }
+
+    step "stable_none" {
+      description = "A range that holds only pre-releases is an error on channel :stable"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        version = ">=7.6.0-preview.5 <=7.6.0-rc.1"
+      }
+    }
+
+    step "stable_picks_stable" {
+      description = "On channel :stable the range resolves to 7.4.7, whose download the wrong checksum refuses"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        version = "7.4.7 || 7.6.0-rc.1"
+        sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+
+    step "preview_range" {
+      description = "The range also holds the stable 7.6.7: 7.6.0-preview.4 is upgraded to 7.6.0-rc.1, and later runs report no change"
+      resource = "pwsh_installed"
+      properties {
+        method = :msi
+        channel = :preview
+        version = ">=7.6.0-preview.5 <=7.6.7"
+      }
+    }
+
+    step "preview_zip" {
+      description = ":zip on channel :preview picks a preview release as well"
+      resource = "pwsh_installed"
+      properties {
+        method = :zip
+        channel = :preview
+        version = ">=7.6.0-preview.5 <=7.6.7"
+        install_root = "C:\\cw-pwsh-preview"
       }
     }
   }

@@ -1,5 +1,5 @@
-// What the pwsh7_latest_without_msi and pwsh7_range_without_msi tests verify
-// in common.
+// What the pwsh7_latest_without_msi, pwsh7_range_without_msi and
+// pwsh7_range_channel tests verify in common.
 use value
 use fs
 use json
