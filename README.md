@@ -1792,7 +1792,14 @@ resource that creates something takes `ensure = :absent`.
   sub-feature that is added to `features` later (`REPLICATION`, `FULLTEXT`,
   `DQ`, `POLYBASE`, `ADVANCEDANALYTICS`). A sub-feature that
   setup did not record although it succeeded is an error, and setup does not
-  run for it again while its record stays the same. An existing engine without
+  run for it again while its record stays the same. A requested sub-feature, or
+  the engine, that setup recorded as not completely installed (a value other
+  than 1) is an error too, and setup does not start for it: the error names
+  the recorded value and gives the `setup.exe` command that uninstalls it, and
+  the next run installs it again. `POLYBASE` on SQL Server 2022 can only be
+  installed by an administrator account: setup fails for SYSTEM, so adding it
+  to an existing engine is refused then before setup starts. A machine can
+  have it on one instance only. An existing engine without
   `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
   and `as_data_dir`/`as_log_dir`/`as_temp_dir`/`as_backup_dir`; an AS-only
   install gets no engine options. Linux derives the repository from
@@ -1891,6 +1898,13 @@ wins.
   the old behaviour, for example for a remote engine with a self-signed
   certificate. An explicit `false` is now also enforced by go-sqlcmd and the
   ODBC `sqlcmd` before version 18, which did not validate without `-N`.
+
+**Behaviour change:** an `instance` step whose database engine, or a
+sub-feature in `features`, was left not completely installed by an earlier
+setup run is an error now. It used to give at most a warning, and the step
+could be green. Run the uninstall command
+that the error gives, and then the step again. For the engine this removes the
+instance, so back up its databases first.
 
 **Not changed in place.** These differences are reported as errors, never
 ignored:
