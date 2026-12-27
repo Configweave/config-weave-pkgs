@@ -422,10 +422,12 @@ Local users, groups and per-user sudo rules. 3 resources:
   file or removes it. A `:present` step for `john_doe` moves that rule to
   `john^doe` before it writes its own, and an `:absent` step for `john_doe`
   leaves it alone. The old file is moved or removed only when it holds that
-  one rule and nothing else but comments and empty lines. When it holds more,
-  such as a `Defaults` line or a rule of another user, both check and apply
-  end with an error that names the file, and nothing is changed: move the
-  other lines to a file of their own by hand.
+  one rule, for that user alone, and nothing else but comments and empty
+  lines. When it holds more, such as a `Defaults` line, a rule of another user
+  or a rule for several users, both check and apply end with an error that
+  names the file, and nothing is changed: move everything else to another file
+  by hand. A comment that is not UTF-8 hides no rule. A file that cannot be
+  read, or that holds a NUL byte, is an error of the same kind.
   The rule is checked with `visudo -cf` under a name sudo ignores and only
   then renamed into place, so an invalid rule never goes live. `user` may be
   `%group`.
