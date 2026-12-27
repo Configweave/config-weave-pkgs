@@ -1,96 +1,58 @@
-# AGENTS.md
+# Contributing to config-weave-pkgs
 
-Instructions for agents that work on this repo in Terrarium (project
-`config-weave`). Read `CLAUDE.md` and `README.md` for the package layout and
-conventions. Where `CLAUDE.md` and this file disagree about the workflow (the
-aciddog schedule, `.tree/` worktrees), this file wins.
+Start a branch from `next` and open a pull request into `next`. See
+[CLAUDE.md](CLAUDE.md) for package layout and resource conventions.
 
-## Validation recipe
+Use Conventional Commit subjects scoped by package, for example
+`feat(windows_iis): add a site binding`. Mark breaking changes with
+`!` before the colon, as in `fix(linux_files)!: require absolute paths`.
+The release workflow derives the version from commit subjects.
 
-One command validates a change:
+## Validate every change
 
-```
-just ci::check
-```
+Use the Config Weave release pinned by `config_weave_version` in
+`justfile`. With Cargo installed, run `just install-tool` and put Cargo's
+binary directory on `PATH`. To work with a local build instead, set
+`CONFIG_WEAVE` to its executable path.
 
-It runs `config-weave validate .`: a WCL parse, schema check and wscript
-compile of every package and the harness playbook (`.just/ci/mod.just`). It
-needs the `config-weave` binary on `PATH`, at the release pinned in
-`justfile` (`config_weave_version`). On the target the pinned binary lives in
-`/work/config-weave/lead/.tools` (it survives a target rebuild). The full
-command, the same one the merge queue runs, installs it when it is missing
-(`cargo install` skips a tag that is already installed):
+From the repository root, run `just ci::check`. The recipe in
+`.just/ci/mod.just` runs `config-weave validate .` to parse WCL, check
+schemas and compile wscript for every package and the harness playbook.
+The top-level `just check` and `just validate` currently run the same
+validation. It needs no network, VM or elevated privileges.
 
-```
-export CARGO_INSTALL_ROOT=/work/config-weave/lead/.tools PATH="/work/config-weave/lead/.tools/bin:$PATH"; just install-tool && just ci::check
-```
+## Test resource changes
 
-To test both repos together, point `CONFIG_WEAVE` at a local build:
-`CONFIG_WEAVE=../config-weave/target/debug/config-weave just ci::check`.
+Validation alone cannot prove convergence. When adding or changing a
+resource, run its tests before merge. Use one `package:test` filter per
+run on a machine with the tools. For example, from the repository root:
 
-- Target: `config-weave-helios-build`. The sandbox has no compilers.
-  The target does not see your workspace. Check out your pushed branch on the
-  target, then run the command above in it:
-  `terrarium repo checkout config-weave-pkgs --target config-weave-helios-build --branch <card-branch> --path /tmp/src/<card-id>`
-  `terrarium exec config-weave-helios-build -- sh -c 'cd /tmp/src/<card-id> && <the command above>'`
-  The first install of the pinned binary takes about 9 minutes: use
-  `terrarium run` then. After a new push, run `repo checkout` again and check the HEAD line it
-  prints. After a rebase or force push it says "the branch has diverged" and
-  keeps the old commit: use a new `--path` then.
-- Pushing: the ssh-agent holds two deploy keys. Pin this checkout to its own
-  key, or GitHub denies the push: `ssh-add -L | grep 'github-deploy-config-weave-pkgs$' > ~/.ssh/cw-pkgs.pub`,
-  then `git config core.sshCommand "ssh -o IdentitiesOnly=yes -i $HOME/.ssh/cw-pkgs.pub"`.
-- There is no affected-test selector: validation always covers every package,
-  and it takes seconds.
-- In `.github/workflows/release.yml`, manual runs and pushes to `release/**`
-  run only `just ci::check`. Pushes to `main` also run the version job.
-  After the check passes on a push to `main`, CI tags HEAD and publishes
-  a GitHub release when HEAD carries
-  `pre-release: true` (vX.Y.Z-alpha) or `release: true` (vX.Y.Z).
-
-## Convergence (required before merge)
-
-`ci::check` does not prove that a package converges. A card that adds or
-changes a resource also runs its own test declarations on the vmlab target
-`config-weave-helios-vmlab` (operator decision, 2026-11-07). It has vmlab,
-KVM and the static config-weave v0.11.0-alpha on `PATH` (`~/.local/bin`).
-One filter per run, `package:test`:
-
-```
-terrarium repo checkout config-weave-pkgs --target config-weave-helios-vmlab --branch <card-branch> --path /home/configweave/src/<card-id>
-terrarium run config-weave-helios-vmlab --name <card-id>-converge -- sh -c 'export PATH=$HOME/.local/bin:$PATH; cd $HOME/src/<card-id> && config-weave test . <package>:<test>'
+```sh
+config-weave test . linux_files:template_renders
 ```
 
-Put each test's summary line and any failure lines in the move comment.
-Never run `just test` unfiltered. Notes on the testlab:
-- Every step is checked before the first apply, so a step that `requires`
-  an earlier step on the same file sees the file before that step ran. The
-  protocol's second apply already proves idempotence: do not add "run it
-  again" steps.
-- Package installs inside the micro-VMs are slow (minutes for one apt
-  package): keep setups small.
-- `config-weave test` writes no JUnit, TAP or CTRF file. Do not write one by
-  hand for `terrarium test push`: the test output lines in the move comment
-  are the evidence, and the lead re-runs the tests at review.
-- Full-VM tests (`template =`) run on config-weave-helios-vmlab too: the
-  templates are in vmlab's store (`vmlab template list`: ubuntu-24.04,
-  fedora-44, alpine-3.23, windows-server-2025, windows-server-2022) and
-  vmlab-hv is configured. A VM test takes minutes (Windows longer); run one
-  filter per run with `terrarium run`. If a test reports a missing template
-  or a vmlab error, tell the lead: the store and the target belong to it.
+Every test requires vmlab and KVM. Tests declaring `image` boot an OCI
+image in a micro-VM and need no template. Tests declaring `template` and
+multi-VM scenarios also need the templates they name. See
+[Development](README.md#development) for Windows guest requirements.
+Avoid unfiltered runs, which include every test and scenario. The
+`mssql:win_bi` scenario alone can take about an hour.
 
-## Flow (the `delivery-process` skill)
+Keep setup small because package installs can take minutes.
+`config-weave check` and the test runner check all steps against the initial
+state. During `config-weave apply`, each step is checked after the steps
+it `requires` have run. The test protocol applies twice to verify
+idempotence, so do not add a duplicate step. Include each test's summary
+and any failures in the pull request.
 
-1. Claim the card from `ready` (`terrarium card claim <id> --eta <d>`).
-2. Branch from `next`: `git checkout -b <card-id-lowercase> origin/next`.
-   A bug card of a release branches from `release/<X.Y.Z>`.
-3. Commit with conventional subjects scoped by package
-   (`feat(windows_iis): ...`). Push the branch. Never push to `main`, `next`
-   or a `release/*` branch.
-4. Run `just ci::check` on the target against the pushed commit.
-5. Green: move the card to `review` with the branch, the commit, the command,
-   the exit code and the result. Red: fix it. A red you cannot fix goes to
-   `blocked` with the output tail.
-6. The lead reviews and moves the card to `merge_queue`. The merge job merges
-   the whole column onto `next`, runs `just ci::check` on the result, and moves
-   green cards to `accepted`.
+## GitHub checks and releases
+
+Manually run the [Release workflow](.github/workflows/release.yml) on
+`next` and merge `next` into `main` after GitHub checks pass. The workflow
+runs validation on manual dispatch and pushes to `release/**` and `main`.
+It does not run automatically on pull requests or pushes to `next`.
+
+Only pushes to `main` also run the version job. Once checks pass, the
+workflow tags HEAD and publishes a GitHub release if the HEAD commit
+has a `pre-release: true` (vX.Y.Z-alpha) or `release: true` (vX.Y.Z)
+trailer.

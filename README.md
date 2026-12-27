@@ -3,12 +3,13 @@
 Standard package library for Config Weave: Linux, Windows and SQL Server.
 
 This repository is meant to live next to `config-weave` and be vendored into
-playbooks by copying or symlinking selected package directories:
+playbooks by copying or symlinking selected package directories. Run this
+example from a playbook directory beside `config-weave-pkgs`.
 
 ```sh
 mkdir -p ./pkgs
-ln -s /home/wil/dev/config-weave-pkgs/pkgs/linux_files ./pkgs/linux_files
-ln -s /home/wil/dev/config-weave-pkgs/pkgs/linux_facts ./pkgs/linux_facts
+ln -s ../../config-weave-pkgs/pkgs/linux_files ./pkgs/linux_files
+ln -s ../../config-weave-pkgs/pkgs/linux_facts ./pkgs/linux_facts
 ```
 
 Config Weave v1 loads packages from a playbook's local `pkgs/` directory only,
@@ -521,11 +522,14 @@ Alpine, and keys and certificates made on the host. 4 resources:
   reported as not configured by check, because an earlier step can renew it,
   and is an error in apply. A new certificate ends no later than its CA: it gets
   fewer days than `valid_days` when the CA ends before that, and it is an
-  error when it would then expire within `renew_before`.
+  error when it would then expire within `renew_before`. Give the CA a longer
+  `renew_before` than the certificates it signs. Rounding the remaining
+  lifetime down to whole days can make a certificate due before its CA.
 
 `csr` and `certificate` replace only an empty file or one of their own kind,
-in PEM or DER. Any other file at `path`, and one that also holds a private key,
-is an error and stays as it is.
+in PEM or DER. A PEM private key marker or extra bytes in a DER file cause
+an error. Keep keys in separate files. OpenSSL can read a PEM certificate
+or request with an appended DER key, so replacing the file can erase that key.
 
 The last three run `openssl` (1.1.1 or later), which must be installed. They
 take no passphrase, so every key they read must be unencrypted. A CA signs
@@ -759,8 +763,9 @@ config. Params: `dest` (absolute path), `repo` (required when present),
 history), `force` and `ensure`.
 
 - Converged means `dest` is the top of a git work tree, its `remote.origin.url`
-  equals `repo` exactly, and its HEAD is the commit that `ref` resolves to on
-  the remote now. Check asks the remote with `git ls-remote` and writes
+  equals `repo` exactly, and HEAD matches `ref`. With `force = true`, tracked
+  files must also be clean. Check uses a full commit ID directly. For branch
+  and tag names it asks the remote with `git ls-remote` and writes
   nothing, so a branch that moved on the remote is drift. An unreachable
   remote, or a ref the remote does not have, is an error, not drift. A git that
   is not installed is not configured in check and an error in apply.
@@ -1041,12 +1046,17 @@ Behaviour worth knowing before writing a playbook:
   absent. So does an element of a site whose physical directory does not
   exist, unless `applicationHost.config` holds it for that site: IIS cannot
   remove it there until the directory is back, so that is an error.
+  This fallback reads only the local `applicationHost.config`, even when IIS
+  uses shared configuration.
 - **TLS settings of a `binding` are left alone unless named.** `ssl_flags`
   says only how the certificate is found. `disable_http2`,
   `disable_ocsp_stapling`, `disable_quic`, `disable_tls13`,
   `disable_legacy_tls` and `negotiate_client_certificate` each own one
-  setting, and are compared both in the configuration and in HTTP.sys, which
-  enforces them.
+  setting. The resource checks IIS configuration and, when available, the
+  HTTP.sys flags. IIS can store these settings without a certificate binding, but
+  they take effect only when HTTP.sys has one for the endpoint. HTTPS bindings
+  without SNI on the same IP address and port share one HTTP.sys entry.
+  Give their steps the same certificate and TLS settings.
 - **Secrets stay off the command line.** Passwords (app pool,
   anonymous authentication, virtual directory, PFX import, central
   certificate store) reach PowerShell through the environment and are
@@ -1062,8 +1072,10 @@ Behaviour worth knowing before writing a playbook:
   old one. `certificate` does not count an expired certificate when it is
   identified by `subject`: it imports the PFX beside it, and fails when that
   has expired too. `renew_before` (default `0s`) imports a newer PFX before
-  the expiry. It refuses to remove by subject when more than one certificate
-  matches, expired ones included, and checks a `sha256` when given.
+  expiry. During that window an unreadable PFX makes `check` fail even if
+  the stored certificate is still valid. The resource refuses to remove by
+  subject when more than one certificate matches, expired ones included,
+  and checks a `sha256` when given.
 - **URL Rewrite conditions** are `"input|pattern"` strings with an optional
   last field of flags: `"{REQUEST_FILENAME}||isFile,negate"`. The pattern
   runs to the flags field, so a regex alternation keeps its `|`.
@@ -1108,9 +1120,8 @@ and a `view`. `:native` is the 64-bit registry the agent sees, with no
 SYSTEM service is SYSTEM's own hive. To reach a particular user, write to
 `HKU\<sid>`.
 
-Values and keys go through the host `registry` module. Only a key's owner
-and permissions go through .NET's `RegistryKey` in Windows PowerShell,
-because the host has no ACL API.
+Values and keys go through the host `registry` module. The host `acl` module
+reads and sets a key's owner and permissions.
 
 ### `windows_environment`
 
@@ -1652,7 +1663,7 @@ Domain controllers and domain membership:
   themselves. A local administrator cannot read the directory, so with
   `ou_path` it needs `credential_user` on every run, not only to join.
 - `workgroup_member`: puts the machine in a workgroup, leaving its domain if
-  it has one.
+  it has one. The resource rejects underscores in workgroup names.
 - `membership` gatherer: domain or workgroup, role, NetBIOS name, and the
   FSMO roles a DC holds (read over LDAP from the DC itself; `fsmo_known` is
   false when they could not be read).
@@ -1928,8 +1939,9 @@ wins.
 
 - `login`: `check_policy` now defaults to true (it was false), as in SQL
   Server itself. A SQL login that omits it gets the password policy, also when
-  the login exists already, and a password that the policy refuses is an
-  error. `check_policy = false` gives the old behaviour.
+  the login exists already. The policy can reject a new or changed password.
+  Enabling it leaves an unchanged password in place even if it is weak.
+  `check_policy = false` gives the old behaviour.
 - `trust_server_certificate`: the certificate of another server is now
   validated (it was always trusted). `trust_server_certificate = true` gives
   the old behaviour, for example for a remote engine with a self-signed
@@ -1991,19 +2003,22 @@ and setup, and `win_download_checks` what `instance` runs from a URL.
 ## Development
 
 ```sh
-just ci::check          # the merge bar: everything a change must pass
-just validate           # the one part it is made of, run on its own
+just ci::check          # validate all packages and the harness playbook
+just validate           # run validation directly
 just test               # everything: container tests, VM tests and scenarios
 just test linux_files   # one package
 just test mssql:config_converges   # one test
 just docs
 ```
 
-Every test runs in a disposable vmlab instance. A test declaring `image`
-provisions a **container** — the OCI image booted in a micro-VM, ready in
-seconds; one declaring `template` provisions a full **VM**, which is what
-anything needing a real init system, its own kernel, a reboot or a Windows
-guest uses. An unfiltered `just test` runs both kinds plus the scenarios, so
+Run the [convergence tests](AGENTS.md#test-resource-changes) for each
+resource you add or change.
+
+Every test runs in a disposable vmlab instance and requires KVM. For a
+**container** test declaring `image`, vmlab boots the OCI image in a
+micro-VM. A test declaring `template` provisions a full **VM** for tests
+that need a real init system, their own kernel, a reboot or a Windows guest.
+An unfiltered `just test` runs both kinds plus the scenarios, so
 it needs vmlab with the `x86_64/alpine-3.23`, `x86_64/debian-13`,
 `x86_64/fedora-44`, `x86_64/ubuntu-24.04`, `x86_64/windows-server-2025` and
 `x86_64/windows-server-2022` templates. Filter to a package or `package:test`
@@ -2070,7 +2085,8 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
   apt treats a removed package whose conffiles remain (`rc`) as absent.
   On apt, `:present` also accepts a name that an installed package provides
   (`awk`, `mail-transport-agent`) when no package index offers a real package
-  of that name and `version` is empty. `:absent` looks only for a package of
+  of that name and `version` is empty. An empty index also satisfies that
+  condition, so run `cache_updated` first. `:absent` looks only for a package of
   that exact name, as `apt-get remove` does; `remove_providers = true` also
   removes every installed package that provides it.
 - `cache_updated` refreshes when its own stamp is older than `max_age`, or
@@ -2084,7 +2100,8 @@ The three rpm and deb managers share a shape: `package`, `cache_updated`,
   by alias with `url`, `name`, `enabled`, `autorefresh` and `gpgcheck`. A
   login goes into zypper's `username` and `password`, which are kept in
   `/etc/zypp/credentials.d/config-weave-<alias>` (mode 0600); a password in
-  `url` is refused.
+  `url` is refused. With `username` set, `url` must also omit any fragment
+  (`#...`), user name or `credentials=` query parameter.
 - apt `signing_key` writes an armored `.asc` for `signed-by`; `dearmor =
   true` (default false, needs gpg) also keeps a binary `.gpg` current.
   dnf and zypper `gpg_key` import a key into the rpm database and check it
