@@ -3,7 +3,7 @@ package "linux_apk" {
 
   resource "package" {
     description = "Ensure an apk package is in /etc/apk/world and installed, or is not installed. A package installed only as another package's dependency is not present: apk removes it with its parent, so present adds it to world"
-    script = "resources/package.ws"
+    script = "resources/package.jrh"
     concurrency = "exclusive"
     lock = "apk-db"
     param "name" { description = "An apk dependency spec, matched exactly against /etc/apk/world: a name (tree), a repository tag (tree@testing, for a repository line tagged @testing), or a pinned or constrained version (tree=2.1.1-r0, tree>2, tree~2.1). A pin in world stops apk upgrading past it. Must not start with '-'" type = "string" required = true }
@@ -20,7 +20,7 @@ package "linux_apk" {
 
   resource "cache_updated" {
     description = "Run apk update when the last refresh this resource made is older than max_age, or when /etc/apk/repositories, /etc/apk/repositories.d or /etc/apk/keys changed since. The refresh time is the mtime of /var/lib/config-weave/apk-cache-updated, not the age of apk's own index files. A repository that cannot be fetched fails the step"
-    script = "resources/cache_updated.ws"
+    script = "resources/cache_updated.jrh"
     concurrency = "exclusive"
     lock = "apk-db"
     param "max_age" {
@@ -32,7 +32,7 @@ package "linux_apk" {
 
   resource "repository" {
     description = "Ensure a repository line is present in or absent from /etc/apk/repositories. A change makes the next cache_updated refresh"
-    script = "resources/repository.ws"
+    script = "resources/repository.jrh"
     // read-modify-write on the shared repositories file
     concurrency = "exclusive"
     param "url" { description = "The whole repository line, matched against each line with surrounding whitespace trimmed: https://dl-cdn.alpinelinux.org/alpine/v3.20/community, or with a tag, @testing https://dl-cdn.alpinelinux.org/alpine/edge/testing. The tag is part of the line, so a tagged and an untagged line are different repositories. A commented-out (#) line is not a match: present adds an active line beside it. Must be one line and not start with '#'" type = "string" required = true }
@@ -48,7 +48,7 @@ package "linux_apk" {
 
   resource "signing_key" {
     description = "Ensure a repository signing key is at /etc/apk/keys/<name>.rsa.pub, from content or downloaded from url, or is absent. A change makes the next cache_updated refresh"
-    script = "resources/signing_key.ws"
+    script = "resources/signing_key.jrh"
     concurrency = "exclusive"
     param "name" { description = "Key file basename; .rsa.pub is appended. Letters, digits, '_', '-', '.', '@' and '+', not starting with '.' or '-' (alpine-devel@lists.alpinelinux.org-6165ee59)" type = "string" required = true }
     param "ensure" {
@@ -70,7 +70,7 @@ package "linux_apk" {
     description = "package installs a real package, pins a version and rejects option-like names"
     image = "alpine:3.20"
     setup = "apk add -q xz"
-    verify = "tests/apk_install_verify.ws"
+    verify = "tests/apk_install_verify.jrh"
 
     step "install" {
       description = "Install tree"
@@ -105,7 +105,7 @@ package "linux_apk" {
     description = "package removes for real, adopts dependency-only packages into world and guards dependents"
     image = "alpine:3.20"
     setup = "apk add -q tree curl jq"
-    verify = "tests/apk_remove_verify.ws"
+    verify = "tests/apk_remove_verify.jrh"
 
     step "remove" {
       description = "Remove an installed package"
@@ -131,7 +131,7 @@ package "linux_apk" {
     description = "remove_dependents removes the packages that need the target too"
     image = "alpine:3.20"
     setup = "apk add -q xz"
-    verify = "tests/apk_remove_dependents_verify.ws"
+    verify = "tests/apk_remove_dependents_verify.jrh"
 
     step "remove" {
       description = "Remove xz-libs and xz, which needs it"
@@ -144,7 +144,7 @@ package "linux_apk" {
     description = "cache_updated refreshes when no refresh has been recorded"
     image = "alpine:3.20"
     setup = "rm -f /var/lib/config-weave/apk-cache-updated"
-    verify = "tests/apk_cache_verify.ws"
+    verify = "tests/apk_cache_verify.jrh"
 
     step "refresh" {
       description = "Refresh the package index"
@@ -156,7 +156,7 @@ package "linux_apk" {
     description = "cache_updated refreshes when the repositories changed after a recent refresh"
     image = "alpine:3.20"
     setup = "mkdir -p /var/lib/config-weave && touch /var/lib/config-weave/apk-cache-updated && sleep 1 && touch /etc/apk/repositories"
-    verify = "tests/apk_cache_verify.ws"
+    verify = "tests/apk_cache_verify.jrh"
 
     step "refresh" {
       description = "A repositories file newer than the stamp forces a refresh inside max_age"
@@ -181,7 +181,7 @@ package "linux_apk" {
     image = "alpine:3.20"
     // No trailing newline, a commented-out line and a stale line.
     setup = "printf 'https://dl-cdn.alpinelinux.org/alpine/v3.20/main\\n#https://dl-cdn.alpinelinux.org/alpine/v3.20/community\\nhttps://stale.invalid/alpine/v3.20/testing' > /etc/apk/repositories"
-    verify = "tests/apk_verify.ws"
+    verify = "tests/apk_verify.jrh"
 
     step "repo" {
       // Whitespace around url must not add a second copy on every run.
@@ -216,7 +216,7 @@ package "linux_apk" {
     description = "signing_key writes keys from content and url, fixes drift and removes"
     image = "alpine:3.20"
     setup = "echo stale > /etc/apk/keys/cw-drift.rsa.pub && echo old > /etc/apk/keys/cw-old.rsa.pub && rm -f /etc/apk/keys/cw-content.rsa.pub /etc/apk/keys/cw-alpine-6165ee59.rsa.pub"
-    verify = "tests/apk_signing_key_verify.ws"
+    verify = "tests/apk_signing_key_verify.jrh"
 
     step "content" {
       description = "Write a key from content"

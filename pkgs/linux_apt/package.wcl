@@ -3,7 +3,7 @@ package "linux_apt" {
 
   resource "package" {
     description = "Ensure an apt package is installed, at an exact version if one is given, or absent. Installed means dpkg reports a package of this name installed, or, when no version is given and no package index offers a real package of this name, that an installed package provides it (awk, mail-transport-agent). With an empty index an installed provider therefore counts for :present without a version. Run linux_apt.cache_updated first so apt can see real packages. A removed package whose conffiles remain (the \"rc\" state) counts as absent. A package held with apt-mark is an error to change, version or removal alike; release the hold first with linux_apt.hold. apt-get waits up to five minutes for the dpkg lock, and package, cache_updated, hold and debconf_selection share the lock group \"dpkg\", so no two of their steps run at the same time"
-    script = "resources/package.ws"
+    script = "resources/package.jrh"
     concurrency = "exclusive"
     lock = "dpkg"
     param "name" { description = "Package name, optionally with :arch, or for :present a name that packages provide; must not start with '-'. The native architecture (bash:amd64) also matches an Architecture: all package. When several packages provide a name and none is installed, apt cannot choose and the step fails: name one of them" type = "string" required = true }
@@ -22,7 +22,7 @@ package "linux_apt" {
 
   resource "cache_updated" {
     description = "Run apt-get update when the last refresh this resource made is older than max_age, or when anything under /etc/apt/sources.list, sources.list.d, keyrings or trusted.gpg.d changed since then, so a repository or key added after the last refresh is indexed on the next run. A failed fetch is an error and leaves the refresh stamp unchanged, even when apt-get exits successfully. The refresh time is the mtime of /var/lib/config-weave/apt-cache-updated. A refresh run outside config-weave does not count"
-    script = "resources/cache_updated.ws"
+    script = "resources/cache_updated.jrh"
     concurrency = "exclusive"
     lock = "dpkg"
     param "max_age" {
@@ -34,7 +34,7 @@ package "linux_apt" {
 
   resource "repository" {
     description = "Ensure an apt source file under /etc/apt/sources.list.d holds exactly content, or is absent. format picks the file: one-line entries in <name>.list, or deb822 stanzas in <name>.sources (the default on Debian 12+ and Ubuntu 24.04). The other format's file for the same name is removed, so switching format never leaves apt reading both. Run cache_updated afterwards to index it"
-    script = "resources/repository.ws"
+    script = "resources/repository.jrh"
     concurrency = "exclusive"
     param "name" { description = "File basename without extension: letters, digits, '_', '-' and '.', not starting with '.' or '-' (apt ignores other names)" type = "string" required = true }
     param "ensure" {
@@ -58,7 +58,7 @@ package "linux_apt" {
 
   resource "signing_key" {
     description = "Ensure an apt signing key under /etc/apt/keyrings exists or is absent. The ASCII-armored key is written to <name>.asc, which apt reads directly through signed-by (apt 1.4+). With dearmor = true a binary <name>.gpg keyring is also kept in step with it, for older apt or tools that need one; that needs gpg installed"
-    script = "resources/signing_key.ws"
+    script = "resources/signing_key.jrh"
     concurrency = "exclusive"
     param "name" { description = "Keyring basename: letters, digits, '_', '-' and '.', not starting with '.' or '-'" type = "string" required = true }
     param "ensure" {
@@ -75,7 +75,7 @@ package "linux_apt" {
 
   resource "hold" {
     description = "Ensure an apt-mark hold on a package is present or absent. The native architecture in name makes no difference: bash:amd64 and bash are one hold on an amd64 host"
-    script = "resources/hold.ws"
+    script = "resources/hold.jrh"
     concurrency = "exclusive"
     lock = "dpkg"
     param "name" { description = "Package name, optionally with :arch" type = "string" required = true }
@@ -91,7 +91,7 @@ package "linux_apt" {
 
   resource "debconf_selection" {
     description = "Pre-seed a debconf answer, or remove it. Present compares both the answer and its type with what debconf holds. Every value reaches debconf through the environment, so a password answer never appears on a command line or in an error"
-    script = "resources/debconf_selection.ws"
+    script = "resources/debconf_selection.jrh"
     concurrency = "exclusive"
     lock = "dpkg"
     param "package" { description = "Owning package name" type = "string" required = true }
@@ -144,7 +144,7 @@ package "linux_apt" {
     image = "debian:12"
     group = "debian"
     setup = "apt-get update -qq"
-    verify = "tests/apt_install_verify.ws"
+    verify = "tests/apt_install_verify.jrh"
 
     step "install" {
       description = "Install hello"
@@ -191,7 +191,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --allow-downgrades cw-pin=
 apt-mark hold cw-held >/dev/null
 dpkg -r cw-rc >/dev/null
 SETUP
-    verify = "tests/apt_versions_verify.ws"
+    verify = "tests/apt_versions_verify.jrh"
 
     step "rc_state_pin" {
       description = "A removed package whose conffiles remain is not installed, even at the pinned version"
@@ -280,7 +280,7 @@ echo "deb [trusted=yes] file:$d ./" > /etc/apt/sources.list.d/cw-provides.list
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cw-alt cw-mta-a >/dev/null
 SETUP
-    verify = "tests/apt_provides_verify.ws"
+    verify = "tests/apt_provides_verify.jrh"
 
     step "awk" {
       description = "awk is only a provided name, and Debian's mawk provides it"
@@ -342,7 +342,7 @@ mk cw-locked-impl cw-locked ''
 dpkg -i "$d"/*.deb >/dev/null
 apt-mark hold cw-locked-impl >/dev/null
 SETUP
-    verify = "tests/apt_providers_removed_verify.ws"
+    verify = "tests/apt_providers_removed_verify.jrh"
 
     step "all_providers" {
       description = "The package of the name and both packages that provide it go in one removal"
@@ -379,7 +379,7 @@ SETUP
     description = "package and hold converge on names that carry the native architecture"
     image = "debian:12"
     setup = "apt-mark hold gzip sed >/dev/null"
-    verify = "tests/apt_architecture_verify.ws"
+    verify = "tests/apt_architecture_verify.jrh"
 
     step "hold" {
       description = "Hold bash:amd64, which apt-mark lists as bash"
@@ -435,7 +435,7 @@ SETUP
     image = "debian:12"
     group = "debian"
     setup = "mkdir -p /etc/apt/sources.list.d && echo 'deb http://stale.invalid/debian bookworm main' > /etc/apt/sources.list.d/cw-stale.list && echo 'Types: deb' > /etc/apt/sources.list.d/cw-stale.sources && echo 'deb http://drift.invalid/debian bookworm main' > /etc/apt/sources.list.d/config-weave-test.list && echo 'deb http://old.invalid/debian bookworm main' > /etc/apt/sources.list.d/cw-switch.list && rm -f /etc/apt/sources.list.d/cw-switch.sources"
-    verify = "tests/apt_repository_verify.ws"
+    verify = "tests/apt_repository_verify.jrh"
 
     step "repo" {
       description = "Rewrite a one-line source file whose content drifted"
@@ -509,7 +509,7 @@ ewM6ysPM6bWFBw==
 KEY
 echo stale-keyring > /etc/apt/keyrings/cw-dearmor.gpg
 SETUP
-    verify = "tests/apt_key_verify.ws"
+    verify = "tests/apt_key_verify.jrh"
 
     step "key" {
       description = "Install an armored key; dearmor defaults to false"
@@ -550,7 +550,7 @@ SETUP
     image = "debian:12"
     group = "debian"
     setup = "rm -f /var/lib/config-weave/apt-cache-updated"
-    verify = "tests/apt_cache_verify.ws"
+    verify = "tests/apt_cache_verify.jrh"
 
     step "refresh" {
       description = "Refresh the package index"
@@ -563,7 +563,7 @@ SETUP
     image = "debian:12"
     group = "debian"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && mkdir -p /var/lib/config-weave && touch -d '-1 hour' /var/lib/config-weave/apt-cache-updated && touch /etc/apt/sources.list.d/debian.sources"
-    verify = "tests/apt_cache_verify.ws"
+    verify = "tests/apt_cache_verify.jrh"
 
     step "refresh" {
       description = "A sources file newer than the stamp forces a refresh inside max_age"
@@ -581,7 +581,7 @@ rm -f /var/lib/config-weave/apt-cache-updated /etc/apt/sources.list.d/debian.sou
 echo 'deb http://localhost:1/debian bookworm main' > /etc/apt/sources.list
 echo 'Acquire::Retries "0";' > /etc/apt/apt.conf.d/99-no-retries
 SETUP
-    verify = "tests/apt_cache_failed_verify.ws"
+    verify = "tests/apt_cache_failed_verify.jrh"
 
     step "refresh" {
       description = "Reject a refresh when the source refuses the connection"
@@ -598,7 +598,7 @@ set -e
 rm -f /var/lib/config-weave/apt-cache-updated
 printf '%s\n' '#!/bin/sh' 'echo "W: Failed to fetch http://example.invalid/InRelease" >&2' 'exit 0' > /usr/bin/apt-get
 SETUP
-    verify = "tests/apt_cache_failed_verify.ws"
+    verify = "tests/apt_cache_failed_verify.jrh"
 
     step "refresh" {
       description = "Reject a failed fetch even on exit zero"
@@ -628,7 +628,7 @@ SETUP
     image = "debian:12"
     group = "debian"
     setup = "apt-mark hold gzip >/dev/null && printf 'cw-test cw-test/typed string true\\ncw-test cw-test/gone string x\\n' | debconf-set-selections"
-    verify = "tests/apt_state_verify.ws"
+    verify = "tests/apt_state_verify.jrh"
 
     step "remove" {
       description = "Remove the preinstalled tzdata package (offline)"
@@ -690,7 +690,7 @@ SETUP
     description = "package and hold steps with no requires between them do not fight over the dpkg lock"
     image = "debian:12"
     setup = "apt-mark hold sed grep tar hostname login gzip findutils diffutils adduser bsdutils debianutils mawk mount passwd e2fsprogs logsave >/dev/null"
-    verify = "tests/dpkg_lock_verify.ws"
+    verify = "tests/dpkg_lock_verify.jrh"
 
     step "remove" {
       description = "Remove the preinstalled tzdata package (offline)"

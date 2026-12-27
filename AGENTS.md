@@ -17,7 +17,8 @@ binary directory on `PATH`. To work with a local build instead, set
 
 From the repository root, run `just ci::check`. The recipe in
 `.just/ci/mod.just` runs `config-weave validate .` to parse WCL, check
-schemas and compile wscript for every package and the harness playbook.
+schemas and compile the Jarrah scripts for every package and the harness
+playbook.
 The top-level `just check` and `just validate` currently run the same
 validation. It needs no network, VM or elevated privileges.
 

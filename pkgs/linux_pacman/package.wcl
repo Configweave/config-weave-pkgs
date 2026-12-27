@@ -3,7 +3,7 @@ package "linux_pacman" {
 
   resource "package" {
     description = "Ensure a pacman package, something an installed package provides, or a package group is installed, or that it is not. Installs with pacman -S --needed and no -y: the sync databases must already be synced, which is what cache_updated (or a pacman -Sy of your own) is for. A name in IgnorePkg (linux_pacman.hold) is not upgraded"
-    script = "resources/package.ws"
+    script = "resources/package.jrh"
     concurrency = "exclusive"
     lock = "pacman-db"
     param "name" { description = "A package name (tree), a name an installed package provides (sh, satisfied by bash), or a group (base-devel). A group is present when every member the sync databases list is installed. Must not start with '-'" type = "string" required = true }
@@ -19,7 +19,7 @@ package "linux_pacman" {
 
   resource "cache_updated" {
     description = "Run pacman -Sy when the last sync this resource made is older than max_age, or when /etc/pacman.conf or /etc/pacman.d (outside the gnupg keyring) changed since. The sync time is the mtime of /var/lib/config-weave/pacman-cache-updated"
-    script = "resources/cache_updated.ws"
+    script = "resources/cache_updated.jrh"
     concurrency = "exclusive"
     lock = "pacman-db"
     param "max_age" {
@@ -34,7 +34,7 @@ package "linux_pacman" {
   // as the build user, with its own window.
   resource "aur_cache_updated" {
     description = "Run the AUR helper's -Sy, which syncs the pacman databases, as the build user when the last sync this resource made is older than max_age. AUR metadata itself is never cached: yay and paru query the AUR live. Needs the helper on the user's PATH and passwordless sudo for that user, since the helper calls sudo pacman"
-    script = "resources/aur_cache_updated.ws"
+    script = "resources/aur_cache_updated.jrh"
     concurrency = "exclusive"
     lock = "pacman-db"
     param "max_age" {
@@ -56,7 +56,7 @@ package "linux_pacman" {
 
   resource "aur_package" {
     description = "Ensure an AUR package is installed through yay or paru, or is absent. Checked with pacman, so a name an installed package provides counts. Removal is plain pacman -R as root and needs neither user nor helper"
-    script = "resources/aur_package.ws"
+    script = "resources/aur_package.jrh"
     concurrency = "exclusive"
     lock = "pacman-db"
     param "name" { description = "AUR package name; must not start with '-'" type = "string" required = true }
@@ -82,7 +82,7 @@ package "linux_pacman" {
 
   resource "repository" {
     description = "Ensure a [name] repository section in /etc/pacman.conf holds exactly the given SigLevel and Server lines, or is absent. A new section is appended, so it is searched after the repositories already there; an existing one is rewritten in place and keeps its position. A change makes the next cache_updated sync"
-    script = "resources/repository.ws"
+    script = "resources/repository.jrh"
     concurrency = "exclusive"
     lock = "pacman-conf"
     param "name" { description = "Repository name, the section header: letters, digits, '_', '-', '.', '+' and '@', not starting with '.' or '-', and not options" type = "string" required = true }
@@ -100,7 +100,7 @@ package "linux_pacman" {
 
   resource "key" {
     description = "Ensure a key is in pacman's keyring and locally signed (pacman-key --add or --recv-keys, then --lsign-key), so packages it signed are trusted, or that it is deleted (pacman-key --delete). Needs an initialised keyring (pacman-key --init): a missing one is reported as not configured, and is an error when the step is applied"
-    script = "resources/key.ws"
+    script = "resources/key.jrh"
     concurrency = "exclusive"
     lock = "pacman-db"
     param "fingerprint" { description = "The key's full fingerprint (40 hex digits; spaces are ignored). The key is matched by fingerprint only" type = "string" required = true }
@@ -118,7 +118,7 @@ package "linux_pacman" {
 
   resource "hold" {
     description = "Ensure a package name is in, or not in, the IgnorePkg entries of /etc/pacman.conf's [options] section, so pacman -Syu does not upgrade it. Commented-out lines and IgnorePkg in included files are not read"
-    script = "resources/hold.ws"
+    script = "resources/hold.jrh"
     concurrency = "exclusive"
     lock = "pacman-conf"
     param "name" { description = "Package name (or IgnorePkg glob), matched exactly against the entries; must not start with '-' or contain whitespace" type = "string" required = true }
@@ -139,7 +139,7 @@ package "linux_pacman" {
     description = "package installs and removes real packages"
     image = "archlinux:latest"
     setup = "pacman -Sy --noconfirm && pacman -S --noconfirm --needed tree"
-    verify = "tests/pacman_install_verify.ws"
+    verify = "tests/pacman_install_verify.jrh"
 
     step "install" {
       description = "Install which"
@@ -210,7 +210,7 @@ grep -q '^\[cw\]' /etc/pacman.conf || printf '\n[cw]\nSigLevel = Optional TrustA
 pacman -Sy --noconfirm >/dev/null
 pacman -S --noconfirm --needed cw-dep cw-rm cw-prov cw-g2a >/dev/null
 SETUP
-    verify = "tests/pacman_names_verify.ws"
+    verify = "tests/pacman_names_verify.jrh"
 
     step "install" {
       description = "Install a package from the local repository"
@@ -262,7 +262,7 @@ SETUP
     description = "cache_updated syncs when no sync has been recorded"
     image = "archlinux:latest"
     setup = "rm -f /var/lib/config-weave/pacman-cache-updated"
-    verify = "tests/pacman_cache_verify.ws"
+    verify = "tests/pacman_cache_verify.jrh"
 
     step "refresh" {
       description = "Sync the package databases"
@@ -274,7 +274,7 @@ SETUP
     description = "cache_updated syncs when pacman.conf changed after a recent sync"
     image = "archlinux:latest"
     setup = "mkdir -p /var/lib/config-weave && touch /var/lib/config-weave/pacman-cache-updated && sleep 1 && touch /etc/pacman.conf"
-    verify = "tests/pacman_cache_verify.ws"
+    verify = "tests/pacman_cache_verify.jrh"
 
     step "refresh" {
       description = "A pacman.conf newer than the stamp forces a sync inside max_age"
@@ -326,7 +326,7 @@ SigLevel = Never
 Server = https://old.invalid/$arch
 ' >> /etc/pacman.conf
 SETUP
-    verify = "tests/pacman_repository_verify.ws"
+    verify = "tests/pacman_repository_verify.jrh"
 
     step "add" {
       description = "Add a repository section"
@@ -366,7 +366,7 @@ SETUP
     description = "hold adds and removes IgnorePkg entries"
     image = "archlinux:latest"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && sed -i '0,/^\\[options\\]/s//[options]\\nIgnorePkg = cw-a cw-b/' /etc/pacman.conf"
-    verify = "tests/pacman_hold_verify.ws"
+    verify = "tests/pacman_hold_verify.jrh"
 
     step "hold" {
       // The default pacman.conf has a commented-out IgnorePkg line, which
@@ -404,7 +404,7 @@ DA==
 KEY
 pacman-key --add /tmp/cw-key2.asc
 SETUP
-    verify = "tests/pacman_key_verify.ws"
+    verify = "tests/pacman_key_verify.jrh"
 
     step "add" {
       description = "Import and locally sign a key from content"
@@ -484,7 +484,7 @@ chmod 755 /usr/local/bin/yay
 : > /tmp/cw-yay.log && chmod 666 /tmp/cw-yay.log
 rm -f /var/lib/config-weave/pacman-aur-cache-updated
 SETUP
-    verify = "tests/pacman_aur_verify.ws"
+    verify = "tests/pacman_aur_verify.jrh"
 
     step "install" {
       description = "Install through the helper found in /usr/local/bin"

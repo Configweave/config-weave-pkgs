@@ -3,7 +3,7 @@ package "windows_share" {
 
   resource "share" {
     description = "Ensure an SMB share exists with the given path, settings and access list, or is absent. An existing share is reconciled in place (Set-SmbShare, Grant-/Revoke-/Unblock-SmbShareAccess), so open sessions and settings this resource does not manage survive; only a changed path recreates it, after every account has been resolved and the directory created"
-    script = "resources/share.ws"
+    script = "resources/share.jrh"
     concurrency = "exclusive"
     param "name" { description = "Share name (at most 80 characters, none of \\ / [ ] : | < > + = ; , ? * \")" type = "string" required = true }
     param "ensure" {
@@ -51,7 +51,7 @@ package "windows_share" {
     description = "SMB shares converge, drift is reconciled in place, and removal works"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/share_verify.ws"
+    verify = "tests/share_verify.jrh"
     // Seeds the drift the steps converge away from: weave-drift with a
     // stale description, two extra grants and a Deny entry; weave-moved on
     // a path the step changes; weave-gone to remove; and weave-keep, which a
@@ -127,7 +127,7 @@ package "windows_share" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "mkdir C:\\weave-share-2022 & powershell -NoProfile -Command New-SmbShare -Name weave22-drift -Path C:\\weave-share-2022 -Description old -FullAccess Administrators -ChangeAccess Users; Block-SmbShareAccess -Name weave22-drift -AccountName Guests -Force; New-SmbShare -Name weave22-gone -Path C:\\weave-share-2022"
-    verify = "tests/share_2022_verify.ws"
+    verify = "tests/share_2022_verify.jrh"
 
     step "data_share" {
       description = "Share a new directory, given with a trailing backslash, with every setting managed"
@@ -171,7 +171,7 @@ package "windows_share" {
     description = "With the Server service disabled, a stored share is not reported as absent, and a share that is not stored is"
     template = "x86_64/windows-server-2025"
     setup = "mkdir C:\\weave-share-hidden & powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; New-SmbShare -Name weave-hidden -Path C:\\weave-share-hidden; Set-Service LanmanServer -StartupType Disabled; Stop-Service LanmanServer -Force"
-    verify = "tests/share_service_verify.ws"
+    verify = "tests/share_service_verify.jrh"
 
     step "hidden_share_absent" {
       description = "The share comes back with the service, so its removal must not report success"

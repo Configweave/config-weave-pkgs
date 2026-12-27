@@ -7,7 +7,7 @@ package "windows_network" {
   // each owning its own address.
   resource "static_ip" {
     description = "Ensure an interface holds a static (manual) IPv4 or IPv6 address, or does not. Removing the last manual IPv4 address returns the interface to DHCP"
-    script = "resources/static_ip.ws"
+    script = "resources/static_ip.jrh"
     concurrency = "exclusive"
     param "interface" { description = "InterfaceAlias of the adapter, e.g. Ethernet0; wildcards (*?[]) are refused" type = "string" required = true }
     param "ip" { description = "IPv4 or IPv6 address the interface should hold. A DHCP lease of the same address does not count: it is replaced by a manual one" type = "string" required = true }
@@ -29,7 +29,7 @@ package "windows_network" {
   // servers DHCP handed out.
   resource "dns_servers" {
     description = "Ensure an interface's static DNS servers are exactly the given IPv4 and IPv6 addresses; an empty list removes them, leaving DHCP-assigned servers"
-    script = "resources/dns_servers.ws"
+    script = "resources/dns_servers.jrh"
     concurrency = "exclusive"
     param "interface" { description = "InterfaceAlias of the adapter, e.g. Ethernet0; wildcards (*?[]) are refused" type = "string" required = true }
     param "servers" { description = "DNS server addresses (IPv4 and IPv6 may be mixed) in preference order; order is compared within each family. Empty is the removal of every static server" type = "list" required = true }
@@ -41,7 +41,7 @@ package "windows_network" {
   // can be told apart from one that says :any.
   resource "firewall_rule" {
     description = "Ensure a Windows Firewall rule exists and matches every param. The filters profile, program, service, interface, local_port, remote_port, local_address and remote_address limit a rule. When an existing rule has such a limit and the step does not name that filter, the step fails with an error that names the limit and its value, and changes nothing: write the value to keep the limit, or any to remove it. So a step that manages a built-in Windows rule must name the rule's program and service, and each other limit it has. An author who takes a limit out of a step must write any in its place. On a new rule a filter that is not named means any. A port with a protocol that has no ports (any protocol except :tcp and :udp) is an error that changes nothing. Deleting a rule needs no filters, and ignores the ports"
-    script = "resources/firewall_rule.ws"
+    script = "resources/firewall_rule.jrh"
     concurrency = "exclusive"
     param "name" { description = "Rule Name, the key of the rule (also its display name when a new rule has no display_name); wildcards (*?[]) are refused, since the cmdlets would expand them to other rules" type = "string" required = true }
     param "ensure" {
@@ -112,7 +112,7 @@ package "windows_network" {
   // which wins over them on a machine where a policy sets the same value.
   resource "firewall_profile" {
     description = "Ensure the state, default actions and logging of one or more Windows Firewall profiles. A setting the step leaves out is not managed; at least one must be set"
-    script = "resources/firewall_profile.ws"
+    script = "resources/firewall_profile.jrh"
     concurrency = "exclusive"
     param "profile" {
       description = "Firewall profile to configure"
@@ -216,7 +216,7 @@ package "windows_network" {
     description = "Firewall rules of each shape converge, and absent detection works"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/network_verify.ws"
+    verify = "tests/network_verify.jrh"
 
     step "allow_8443" {
       description = "Allow inbound TCP 8443"
@@ -263,7 +263,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-drift-port -DisplayName weave-drift-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 1434; New-NetFirewallRule -Name weave-drift-protocol -DisplayName weave-drift-protocol -Direction Inbound -Action Allow -Protocol UDP -LocalPort 5001; New-NetFirewallRule -Name weave-drift-profile -DisplayName weave-drift-profile -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5002 -Profile Public; New-NetFirewallRule -Name weave-drift-remote -DisplayName weave-drift-remote -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5003 -RemoteAddress 10.0.0.0/8; New-NetFirewallRule -Name weave-drift-remote-any -DisplayName weave-drift-remote-any -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5004 -RemoteAddress 10.0.0.0/8; New-NetFirewallRule -Name weave-drift-icmp -DisplayName weave-drift-icmp -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5005; New-NetFirewallRule -Name weave-drift-action -DisplayName weave-drift-action -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5006; New-NetFirewallRule -Name weave-drift-enabled -DisplayName weave-drift-enabled -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5007 -Enabled True; New-NetFirewallRule -Name weave-drift-cidr -DisplayName weave-drift-cidr -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5008 -RemoteAddress 10.1.2.3,10.1.2.0/24"
-    verify = "tests/firewall_drift_verify.ws"
+    verify = "tests/firewall_drift_verify.jrh"
 
     step "port_drift" {
       description = "Rule seeded on TCP 1434 moves back to 1433"
@@ -329,7 +329,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-narrow-program -DisplayName weave-narrow-program -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6101 -Program C:\\Windows\\notepad.exe; New-NetFirewallRule -Name weave-narrow-service -DisplayName weave-narrow-service -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6102 -Service Spooler; New-NetFirewallRule -Name weave-narrow-remote-port -DisplayName weave-narrow-remote-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6103 -RemotePort 1024-2048; New-NetFirewallRule -Name weave-narrow-local-address -DisplayName weave-narrow-local-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6104 -LocalAddress 192.0.2.10; New-NetFirewallRule -Name weave-narrow-interface -DisplayName weave-narrow-interface -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6105 -InterfaceAlias Ethernet; New-NetFirewallRule -Name weave-narrow-local-port -DisplayName weave-narrow-local-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6106; New-NetFirewallRule -Name weave-narrow-remote-address -DisplayName weave-narrow-remote-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6107 -RemoteAddress 10.0.0.0/8; New-NetFirewallRule -Name weave-narrow-profile -DisplayName weave-narrow-profile -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6108 -Profile Domain,Private"
-    verify = "tests/firewall_narrowed_verify.ws"
+    verify = "tests/firewall_narrowed_verify.jrh"
 
     step "program_widened" {
       description = "A rule narrowed by program goes back to matching any"
@@ -389,7 +389,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-limit-program -DisplayName weave-limit-program -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6401 -Program C:\\Windows\\notepad.exe; New-NetFirewallRule -Name weave-limit-service -DisplayName weave-limit-service -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6402 -Service Spooler; New-NetFirewallRule -Name weave-limit-interface -DisplayName weave-limit-interface -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6403 -InterfaceAlias Ethernet; New-NetFirewallRule -Name weave-limit-remote-port -DisplayName weave-limit-remote-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6404 -RemotePort 1024-2048; New-NetFirewallRule -Name weave-limit-local-address -DisplayName weave-limit-local-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6405 -LocalAddress 192.0.2.10; New-NetFirewallRule -Name weave-limit-remote-address -DisplayName weave-limit-remote-address -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6406 -RemoteAddress 10.0.0.0/8; New-NetFirewallRule -Name weave-limit-profile -DisplayName weave-limit-profile -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6407 -Profile Domain,Private; New-NetFirewallRule -Name weave-limit-local-port -DisplayName weave-limit-local-port -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6408; New-NetFirewallRule -Name weave-limit-several -DisplayName weave-limit-several -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6409 -Program C:\\Windows\\notepad.exe -Service Spooler; New-NetFirewallRule -Name weave-limit-kept -DisplayName weave-limit-kept -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6410 -Program C:\\Windows\\notepad.exe -Service Spooler -Profile Domain,Private; New-NetFirewallRule -Name weave-limit-protocol -DisplayName weave-limit-protocol -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6411; New-NetFirewallRule -Name weave-limit-none -DisplayName weave-limit-none -Direction Inbound -Action Allow -Protocol TCP; New-NetFirewallRule -Name weave-limit-icmp -DisplayName weave-limit-icmp -Direction Inbound -Action Allow -Protocol ICMPv4 -IcmpType 8; New-NetFirewallRule -Name weave-limit-gone -DisplayName weave-limit-gone -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6412 -Program C:\\Windows\\notepad.exe"
-    verify = "tests/firewall_limit_verify.ws"
+    verify = "tests/firewall_limit_verify.jrh"
 
     step "program_refused" {
       description = "A rule limited by program is not opened"
@@ -516,7 +516,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-noport-any-local -DisplayName weave-noport-any-local -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6501; New-NetFirewallRule -Name weave-noport-any-remote -DisplayName weave-noport-any-remote -Direction Inbound -Action Allow -Protocol TCP -RemotePort 6502; New-NetFirewallRule -Name weave-noport-icmp-local -DisplayName weave-noport-icmp-local -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6503; New-NetFirewallRule -Name weave-noport-icmp-remote -DisplayName weave-noport-icmp-remote -Direction Inbound -Action Allow -Protocol TCP -RemotePort 6504; New-NetFirewallRule -Name weave-noport-icmp-same -DisplayName weave-noport-icmp-same -Direction Inbound -Action Allow -Protocol ICMPv4; New-NetFirewallRule -Name weave-noport-moved -DisplayName weave-noport-moved -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6506 -RemotePort 6507; New-NetFirewallRule -Name weave-noport-gone -DisplayName weave-noport-gone -Direction Inbound -Action Allow -Protocol ICMPv4"
-    verify = "tests/firewall_no_ports_verify.ws"
+    verify = "tests/firewall_no_ports_verify.jrh"
 
     step "any_local_port_refused" {
       description = "A local port with protocol any does not open the rule"
@@ -581,7 +581,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-v6-seeded -DisplayName weave-v6-seeded -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6201 -RemoteAddress 2001:db8::/64,2001:db8:1::/48"
-    verify = "tests/firewall_ipv6_verify.ws"
+    verify = "tests/firewall_ipv6_verify.jrh"
 
     step "long_spelling" {
       description = "A subnet with its zero groups written out"
@@ -616,7 +616,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; New-NetFirewallRule -Name weave-scope-change -DisplayName old -Group old -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6302 -RemotePort 99 -LocalAddress 192.0.2.99 -Program C:\\Windows\\notepad.exe -Service W32Time; New-NetFirewallRule -Name weave-scope-group -DisplayName weave-scope-group -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6303; New-NetFirewallRule -Name weave-scope-kept -DisplayName kept -Group kept -Direction Inbound -Action Block -Protocol TCP -LocalPort 6304; New-NetFirewallRule -Name weave-scope-same -DisplayName same -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6305 -Program C:\\Windows\\System32\\spoolsv.exe -Service Spooler -InterfaceAlias Ethernet; New-NetFirewallRule -Name weave-scope-gone -DisplayName gone -Group Weave -Direction Inbound -Action Allow -Protocol TCP -LocalPort 6306 -Program C:\\Windows\\notepad.exe"
-    verify = "tests/firewall_scoped_verify.ws"
+    verify = "tests/firewall_scoped_verify.jrh"
 
     step "new_rule" {
       description = "A new rule with every scope param"
@@ -671,7 +671,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "netcut"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; Set-NetFirewallProfile -Name Domain,Private,Public -Enabled True -DefaultInboundAction NotConfigured -DefaultOutboundAction NotConfigured -LogFileName C:\\Windows\\weave.log -LogMaxSizeKilobytes 4096 -LogAllowed False -LogBlocked False"
-    verify = "tests/firewall_profile_verify.ws"
+    verify = "tests/firewall_profile_verify.jrh"
 
     step "domain_everything" {
       description = "Every setting of the Domain profile"
@@ -712,7 +712,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command New-NetFirewallRule -Name weave-rm-rule -DisplayName weave-rm-rule -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5999"
-    verify = "tests/firewall_removed_verify.ws"
+    verify = "tests/firewall_removed_verify.jrh"
 
     step "remove_rule" {
       description = "Delete weave-rm-rule"
@@ -732,7 +732,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "netcut"
     setup = "powershell -NoProfile -Command Remove-NetIPAddress -InterfaceAlias Ethernet -AddressFamily IPv4 -PrefixOrigin Manual -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetRoute -InterfaceAlias Ethernet -DestinationPrefix 0.0.0.0/0 -Confirm:$false -ErrorAction SilentlyContinue; Set-NetIPInterface -InterfaceAlias Ethernet -AddressFamily IPv4 -Dhcp Disabled; New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.0.2.99 -PrefixLength 24 -DefaultGateway 192.0.2.254"
-    verify = "tests/static_ip_present_verify.ws"
+    verify = "tests/static_ip_present_verify.jrh"
 
     step "v4_exclusive" {
       description = "192.0.2.20/24 via 192.0.2.1, and nothing else"
@@ -755,7 +755,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "netcut"
     setup = "powershell -NoProfile -Command Remove-NetIPAddress -InterfaceAlias Ethernet -AddressFamily IPv4 -PrefixOrigin Manual -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetRoute -InterfaceAlias Ethernet -DestinationPrefix 0.0.0.0/0 -Confirm:$false -ErrorAction SilentlyContinue; Set-NetIPInterface -InterfaceAlias Ethernet -AddressFamily IPv4 -Dhcp Disabled; New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.0.2.10 -PrefixLength 24; New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.0.2.11 -PrefixLength 24 -DefaultGateway 192.0.2.1"
-    verify = "tests/static_ip_keep_verify.ws"
+    verify = "tests/static_ip_keep_verify.jrh"
 
     step "drop_10" {
       description = "192.0.2.10 is removed"
@@ -779,7 +779,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "netcut"
     setup = "powershell -NoProfile -Command Remove-NetIPAddress -InterfaceAlias Ethernet -AddressFamily IPv4 -PrefixOrigin Manual -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetRoute -InterfaceAlias Ethernet -DestinationPrefix 0.0.0.0/0 -Confirm:$false -ErrorAction SilentlyContinue; Set-NetIPInterface -InterfaceAlias Ethernet -AddressFamily IPv4 -Dhcp Disabled; New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.0.2.56 -PrefixLength 24 -DefaultGateway 192.0.2.1"
-    verify = "tests/static_ip_verify.ws"
+    verify = "tests/static_ip_verify.jrh"
 
     step "drop_56" {
       description = "192.0.2.56 and its route are removed and DHCP comes back"
@@ -795,7 +795,7 @@ package "windows_network" {
     template = "x86_64/windows-server-2025"
     group = "netcut"
     setup = "powershell -NoProfile -Command Remove-NetIPAddress -InterfaceAlias Ethernet -AddressFamily IPv4 -PrefixOrigin Manual -Confirm:$false -ErrorAction SilentlyContinue; Remove-NetRoute -InterfaceAlias Ethernet -DestinationPrefix 0.0.0.0/0 -Confirm:$false -ErrorAction SilentlyContinue; Set-NetIPInterface -InterfaceAlias Ethernet -AddressFamily IPv4 -Dhcp Disabled"
-    verify = "tests/static_ip_verify.ws"
+    verify = "tests/static_ip_verify.jrh"
 
     step "absent_with_dhcp_off" {
       description = "The address is absent but DHCP is disabled, so the step converges by enabling DHCP"
@@ -812,6 +812,6 @@ package "windows_network" {
   scenario "second_adapter" {
     description = "static_ip and dns_servers converge on a second adapter, telling DHCP-assigned state from static, and :absent restores DHCP"
     lab = "tests/net-lab"
-    script = "tests/second_adapter.ws"
+    script = "tests/second_adapter.jrh"
   }
 }

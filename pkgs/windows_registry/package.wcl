@@ -22,7 +22,7 @@ package "windows_registry" {
 
   resource "value" {
     description = "Ensure a registry value exists with the given kind and data, or is absent. The kind is compared as well as the data, so a REG_SZ where :expand_sz is wanted is drift and is rewritten"
-    script = "resources/value.ws"
+    script = "resources/value.jrh"
     concurrency = "parallel"
     param "key" { description = "Hive-prefixed key path such as HKLM\\Software\\Vendor; created when missing" type = "string" required = true }
     param "name" { description = "Value name; \"\" or \"(Default)\" is the key's default (unnamed) value" type = "string" required = true }
@@ -61,7 +61,7 @@ package "windows_registry" {
 
   resource "key" {
     description = "Ensure a registry key exists, optionally with a given owner and explicit Allow rules, or is absent (subtree delete). Owner and rule identities are compared as SIDs and rights as bit masks over the key's explicit rules; inherited rules are never counted or changed"
-    script = "resources/key.ws"
+    script = "resources/key.jrh"
     concurrency = "exclusive"
     param "key" { description = "Hive-prefixed key path such as HKLM\\Software\\Vendor. With :absent it must be at least two segments below the hive (three under HKU) and not a system key such as HKLM\\SOFTWARE\\Microsoft or HKCU\\Software\\Classes" type = "string" required = true }
     param "ensure" {
@@ -97,7 +97,7 @@ package "windows_registry" {
     description = "Registry values and keys converge on a Windows VM"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/value_verify.ws"
+    verify = "tests/value_verify.jrh"
     // Seeds the drift the steps converge away from: a REG_SZ that should be
     // REG_EXPAND_SZ, a binary value to delete and one to overwrite, a REG_NONE
     // and a plain value to delete, a key subtree to delete in each view, and
@@ -292,7 +292,7 @@ package "windows_registry" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "reg add HKLM\\SOFTWARE\\ConfigWeaveTest2022 /v expand /t REG_SZ /d plain /f & reg add HKLM\\SOFTWARE\\ConfigWeaveTest2022 /v gone /t REG_SZ /d bye /f & reg add HKLM\\SOFTWARE\\ConfigWeaveTest2022\\Doomed\\Child /v x /t REG_DWORD /d 1 /f & powershell -NoProfile -Command $k=[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\\ConfigWeaveTest2022\\Exact'); $a=$k.GetAccessControl(); $a.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule('BUILTIN\\Guests','FullControl','ContainerInherit','None','Allow'))); $k.SetAccessControl($a)"
-    verify = "tests/registry_2022_verify.ws"
+    verify = "tests/registry_2022_verify.jrh"
 
     step "kind_change" {
       description = "Rewrite a seeded REG_SZ as REG_EXPAND_SZ"

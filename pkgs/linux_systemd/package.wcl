@@ -8,7 +8,7 @@ package "linux_systemd" {
   // one. This owns .service units; `unit` below covers every unit type.
   resource "service" {
     description = "Ensure a systemd service's unit file, boot enablement and running state. Needs systemd running as PID 1. When `unit` is set and `state` is :running, a service that is running from an older unit (the file is newer than its last start, or systemd has not reloaded it) is restarted after daemon-reload"
-    script = "resources/service.ws"
+    script = "resources/service.jrh"
     concurrency = "exclusive"
     param "name" { description = "Service name, with or without the .service suffix: no '/', whitespace or glob characters, and no leading '.' or '-'" type = "string" required = true }
     param "ensure" {
@@ -44,7 +44,7 @@ package "linux_systemd" {
   // is `content`, as in `unit_file`, because `unit` is the resource itself.
   resource "unit" {
     description = "Ensure a systemd unit of any type: its unit file, boot enablement, running state and mask. Needs systemd running as PID 1. Every part except `ensure` defaults to unmanaged. When `content` is set and `state` is :running, a unit that is running from an older file is restarted after daemon-reload: a restarted mount is unmounted and mounted again, a restarted socket stops the service it triggers for that time (when the socket then fails to start, that service stays stopped), and a target, slice or device is only reloaded"
-    script = "resources/unit.ws"
+    script = "resources/unit.jrh"
     concurrency = "exclusive"
     param "name" { description = "Unit name with its type suffix, for example backup.timer: .service, .socket, .timer, .path, .mount, .automount, .swap, .target, .slice or .device. No '/', whitespace or glob characters, and no leading '.' or '-'. A mount, automount or swap is named after its path, as `systemd-escape -p` prints it. An instance (backup@home.timer) is a unit of its own" type = "string" required = true }
     param "ensure" {
@@ -89,7 +89,7 @@ package "linux_systemd" {
   // for units whose state something else owns.
   resource "unit_file" {
     description = "Ensure a systemd unit file under /etc/systemd/system (any unit type), or a file in a drop-in directory such as foo.service.d/override.conf"
-    script = "resources/unit_file.ws"
+    script = "resources/unit_file.jrh"
     concurrency = "exclusive"
     param "name" { description = "Path under /etc/systemd/system: a unit filename including its suffix (example.timer), or dir/file for a drop-in (example.service.d/override.conf). Every segment is a plain name: no '..', '.', leading '-', whitespace or glob characters" type = "string" required = true }
     param "ensure" {
@@ -108,7 +108,7 @@ package "linux_systemd" {
     description = "Unit files converge in a container (no live systemd needed)"
     image = "debian:12"
     setup = "mkdir -p /etc/systemd/system/cw-old.service.d && printf 'old\\n' > /etc/systemd/system/cw-drift.timer && printf '[Unit]\\n' > /etc/systemd/system/cw-gone.timer && printf '[Service]\\n' > /etc/systemd/system/cw-old.service.d/x.conf"
-    verify = "tests/unit_file_verify.ws"
+    verify = "tests/unit_file_verify.jrh"
 
     step "unit" {
       description = "Write a timer unit"
@@ -192,7 +192,7 @@ ln -s $V/cw-vendor.timer $E/cw-alias.timer
 ln -s $V/cw-nowhere.timer $E/cw-dangling.timer
 ln -s $V/cw-same.timer $E/cw-same.timer
 SH
-    verify = "tests/unit_file_links_verify.ws"
+    verify = "tests/unit_file_links_verify.jrh"
 
     step "masked" {
       description = "Write a unit that is masked"
@@ -265,7 +265,7 @@ systemctl show -p MainPID --value cw-stale > /run/cw-stale.seeded
 # The cw-stale unit changes after its start, with the content the step wants.
 sleep 2 && touch $E/cw-stale.service
 SH
-    verify = "tests/service_verify.ws"
+    verify = "tests/service_verify.jrh"
 
     step "disable" {
       description = "Stop and disable systemd-timesyncd"
@@ -419,7 +419,7 @@ got=$(systemctl show -p ActiveState --value ${u%=*})
 done
 systemctl show -p MainPID --value cw-startgone > /run/cw-startgone.seeded
 SH
-    verify = "tests/service_states_verify.ws"
+    verify = "tests/service_states_verify.jrh"
 
     step "stop_loop" {
       description = "Stop a service that waits for its next restart"
@@ -501,7 +501,7 @@ systemctl enable --now cw-tpl@a.timer cw-stray.service
 systemctl start cw-inroom
 for u in cw-live.timer cw-live.socket cw-linked.timer cw-over.timer cw-named.timer; do systemctl is-active $u; done
 SH
-    verify = "tests/unit_file_remove_verify.ws"
+    verify = "tests/unit_file_remove_verify.jrh"
 
     step "timer" {
       description = "Delete the file of a running, enabled timer"
@@ -584,7 +584,7 @@ systemctl start cw-change.timer cw-change.socket 'mnt-cw\x2dchange.mount' cw-ins
 systemctl start cw-change.service
 for u in cw-change cw-insliced; do systemctl show -p MainPID --value $u > /run/$u.seeded; done
 SH
-    verify = "tests/unit_verify.ws"
+    verify = "tests/unit_verify.jrh"
 
     step "timer" {
       description = "Install, enable and start a timer"
@@ -725,7 +725,7 @@ systemctl enable --now cw-off.service cw-only.service cw-gone.timer cw-local.tim
 systemctl mask cw-back.timer cw-backrun.timer cw-bare.timer cw-gone.timer cw-keep.timer
 systemctl mask --runtime cw-runtime.timer cw-backrun.timer
 SH
-    verify = "tests/unit_masks_verify.ws"
+    verify = "tests/unit_masks_verify.jrh"
 
     step "mask" {
       description = "Stop, disable and mask a running service"

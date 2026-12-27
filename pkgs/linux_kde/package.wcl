@@ -3,7 +3,7 @@ package "linux_kde" {
 
   gatherer "kde_paths" {
     description = "Report KDE user configuration and data paths, and whether the Plasma 6 config tools are on PATH"
-    script = "gatherers/kde_paths.ws"
+    script = "gatherers/kde_paths.jrh"
     returns "home" { description = "Resolved home directory" type = "string" }
     returns "config_dir" { description = "KDE config directory (~/.config)" type = "string" }
     returns "local_share_dir" { description = "KDE data directory (~/.local/share)" type = "string" }
@@ -15,7 +15,7 @@ package "linux_kde" {
 
   gatherer "kde_version" {
     description = "Detect the installed Plasma version and KConfig command-line tools, searching PATH"
-    script = "gatherers/kde_version.ws"
+    script = "gatherers/kde_version.jrh"
     returns "plasma_major" { description = "Plasma major version from plasmashell --version (0 when plasmashell is not installed)" type = "int" }
     returns "kconfig_tools_major" { description = "Major version of the newest kreadconfig/kwriteconfig tools on PATH: 6, 5, or 0 when neither" type = "int" }
     returns "has_kreadconfig6" { description = "True when kreadconfig6 or kwriteconfig6 is on PATH" type = "bool" }
@@ -24,7 +24,7 @@ package "linux_kde" {
 
   resource "kconfig_entry" {
     description = "Ensure a KConfig key is present in or absent from a KDE configuration file under ~/.config. Keys match the way KConfig reads them: the line is split at the first '=' and whitespace around the key is ignored, and the value is compared after decoding KConfig escapes. Values are written escaped the way kwriteconfig6 writes them (\\n, \\t, \\r, \\\\, \\xNN for other control characters, \\s for a leading or trailing space), so a multi-line value stays one line. A duplicate of the key in the section is removed. A new file or directory is handed to the owner of `home`, and an existing file owned by anyone else is drift and is handed over too. A symlink at the file's own path, dangling or not, is an error in both check and apply: it is never read, written or handed over through. A symlink on a directory above the file that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, such as a ~/.config kept among the user's dotfiles, and is an error otherwise. Anything else at the path that is not a regular file is an error in apply. The file is replaced as a whole, so another hard link of it keeps the old content; only a file that is a mount point of its own is written in place. `home` must exist. A file that is not valid UTF-8 is reported as drift and apply errors rather than overwrite it. A running Plasma session can overwrite the edit: see the package description"
-    script = "resources/kconfig_entry.ws"
+    script = "resources/kconfig_entry.jrh"
     // read-modify-write on one config file — parallel steps on the same file
     // lose writes
     concurrency = "exclusive"
@@ -53,7 +53,7 @@ package "linux_kde" {
     // key in [General] and [General][Fonts] plus keys sharing a prefix;
     // norl has no trailing newline.
     setup = "mkdir -p /tmp/cw-kde-home/.config && cd /tmp/cw-kde-home/.config && printf '[General]\\nloginMode = restoreSession\\nstale=yes\\nstale = again\\nkeep=1\\n' > ksmserverrc && printf '[General]\\nfixed=General-level\\n\\n[General][Fonts]\\nfixedWidth=keep\\nfixed=Old,9\\n\\n[KDE]\\nSingleClick=true\\n' > kdeglobals && printf '[A]\\nk=v' > norl"
-    verify = "tests/kconfig_verify.ws"
+    verify = "tests/kconfig_verify.jrh"
 
     gather "version" {
       description = "KDE detection reports nothing without installed KDE tools"
@@ -198,7 +198,7 @@ package "linux_kde" {
     // linkrc is a symlink the user planted at a root-only file that already
     // holds the wanted entry; danglerc points at nothing.
     setup = "id cwkde >/dev/null 2>&1 || useradd -m cwkde; mkdir -p /home/cwkde/.config && chown cwkde: /home/cwkde/.config && printf '[X]\\nk=v\\n' > /home/cwkde/.config/rootrc && chown root:root /home/cwkde/.config/rootrc && printf '[S]\\nsecret=1\\n' > /root/cw-secretrc && chmod 600 /root/cw-secretrc && ln -sfn /root/cw-secretrc /home/cwkde/.config/linkrc && ln -sfn /root/cw-nowhere /home/cwkde/.config/danglerc && chown -h cwkde: /home/cwkde/.config/linkrc /home/cwkde/.config/danglerc && for u in cwkdp cwkdo cwkdr; do id $u >/dev/null 2>&1 || useradd -m $u; done && mkdir -p /root/cw-protected-cfg /home/cwkdo/dots/config /home/cwkdr/realcfg && ln -sfn /root/cw-protected-cfg /home/cwkdp/.config && ln -sfn dots/config /home/cwkdo/.config && ln -sfn /home/cwkdr/realcfg /home/cwkdr/.config && ln -sfn /root/cw-protected-cfg /home/cwkde/.config/linkdir && chown -h cwkdp: /home/cwkdp/.config && chown -h cwkde: /home/cwkde/.config/linkdir && chown -hR cwkdo: /home/cwkdo/dots /home/cwkdo/.config && chown cwkdr: /home/cwkdr/realcfg"
-    verify = "tests/kconfig_owner_verify.ws"
+    verify = "tests/kconfig_owner_verify.jrh"
 
     step "nested" {
       description = "A new file in new directories belongs to the home's owner"
@@ -286,7 +286,7 @@ mount --bind /srv/mounted-source mountedrc
 nohup sh -c 'exec 3<>/home/cwspec/.config/piperc; sleep 600' >/dev/null 2>&1 &
 sleep 1
 SETUP
-    verify = "tests/kconfig_special_verify.ws"
+    verify = "tests/kconfig_special_verify.jrh"
 
     step "pipe" {
       description = "A named pipe at the file is an error"

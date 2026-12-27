@@ -16,15 +16,15 @@ so this library is vendored into a playbook by copying or symlinking individual
 
 ## Layout
 
-Every package follows the same fixed layout — wscript sources use the `.ws`
-extension, matching config-weave and vmlab:
+Every package follows the same fixed layout — Jarrah scripts have the `.jrh`
+extension:
 
 ```
 pkgs/<name>/
   package.wcl               # resource, gatherer and test declarations
-  resources/<r>.ws          # exports check() and apply()
-  gatherers/<g>.ws          # exports gather()
-  tests/<t>.ws              # optional verify() / scenario drivers
+  resources/<r>.jrh         # exports check() and apply()
+  gatherers/<g>.jrh         # exports gather()
+  tests/<t>.jrh             # optional verify() / scenario drivers
 ```
 
 The `just` modules in `.just/` import helpers from `.just/shared.just`.
@@ -33,8 +33,8 @@ The `just` modules in `.just/` import helpers from `.just/shared.just`.
 `gather` blocks and one container-safe `baseline` play. It is not part of the
 public docs surface, which is why every docs command passes `--pkg-only`.
 
-`weave.wscripti` and `wscript.toml` give the wscript LSP the exact host API.
-Regenerate them with `just wscripti` after a config-weave upgrade — it rewrites
+`weave.jrhi` and `jarrah.toml` give the Jarrah LSP the exact host API.
+Regenerate them with `just jrhi` after a config-weave upgrade — it rewrites
 both tracked files, so never run it inside a check pipeline.
 
 Rendered docs (`docs/`) are generated from `package.wcl` metadata and are
@@ -53,9 +53,9 @@ gitignored, so a package's documentation *is* its doc cells in `package.wcl`.
 
 Declare the resource, its parameters and its script path in `package.wcl`.
 Implement `check()` and `apply()` in the resource script. Put shared
-wscript modules in `lib/<module>.ws` within the package and import them
-with `use <module>`. See `pkgs/linux_certs/lib/common.ws` and
-`pkgs/linux_certs/resources/private_key.ws` for an example.
+Jarrah modules in `lib/<module>.jrh` within the package and import them
+with `use <module>`. See `pkgs/linux_certs/lib/common.jrh` and
+`pkgs/linux_certs/resources/private_key.jrh` for an example.
 
 Include the package documentation and a test declaration covering the
 behavior. Use a verification script in `tests/` when the test needs

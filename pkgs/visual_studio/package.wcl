@@ -7,7 +7,7 @@ package "visual_studio" {
   // the installer that waits for the operation and returns its exit code.
   resource "instance" {
     description = "Install, modify or uninstall one Visual Studio instance"
-    script = "resources/instance.ws"
+    script = "resources/instance.jrh"
     concurrency = "exclusive"
     lock = "vs_installer"
     param "version" {
@@ -76,7 +76,7 @@ package "visual_studio" {
 
   gatherer "instances" {
     description = "List the installed Visual Studio instances of every product, from vswhere"
-    script = "gatherers/instances.ws"
+    script = "gatherers/instances.jrh"
     param "version" { description = "Only instances in this major version or vswhere range; empty = all" type = "string" default = "" }
     returns "count" { description = "Number of instances; 0 when the Visual Studio Installer is not installed" type = "int" }
     returns "instances" { description = "One map per instance: instance_id, name, product (product id), version, path, channel_id, channel_uri, complete, prerelease, workloads (installed workload ids) and selected (the workload and component ids selected for it)" type = "list" }
@@ -91,7 +91,7 @@ package "visual_studio" {
     template = "x86_64/windows-server-2025"
     group = "vs"
     memory = "8GiB"
-    verify = "tests/install_verify.ws"
+    verify = "tests/install_verify.jrh"
 
     gather "before" {
       description = "No Visual Studio instance yet"
@@ -141,7 +141,7 @@ package "visual_studio" {
     template = "x86_64/windows-server-2025"
     group = "vs"
     memory = "8GiB"
-    verify = "tests/modify_verify.ws"
+    verify = "tests/modify_verify.jrh"
 
     gather "after_install" {
       description = "The Build Tools instance from the install test"
@@ -179,7 +179,7 @@ package "visual_studio" {
     template = "x86_64/windows-server-2025"
     group = "vs"
     memory = "8GiB"
-    verify = "tests/exact_verify.ws"
+    verify = "tests/exact_verify.jrh"
 
     step "only_msbuild" {
       description = "Only the MSBuild workload, exactly: ClickOnce goes"
@@ -198,7 +198,7 @@ package "visual_studio" {
     template = "x86_64/windows-server-2025"
     group = "vs"
     memory = "8GiB"
-    verify = "tests/uninstall_verify.ws"
+    verify = "tests/uninstall_verify.jrh"
 
     step "remove" {
       description = "Uninstall Build Tools 2022"
@@ -215,7 +215,7 @@ package "visual_studio" {
     description = "On Server 2022 Build Tools 2022 installs from the Microsoft bootstrapper"
     template = "x86_64/windows-server-2022"
     memory = "8GiB"
-    verify = "tests/install_verify.ws"
+    verify = "tests/install_verify.jrh"
 
     step "build_tools" {
       description = "Build Tools 2022 with the MSBuild workload, channel_url matching the release channel"

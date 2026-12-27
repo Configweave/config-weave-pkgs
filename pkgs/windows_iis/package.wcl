@@ -68,7 +68,7 @@ package "windows_iis" {
   // them and a typo is a validation error rather than a silent no-op.
   resource "feature" {
     description = "Install or remove an IIS role service"
-    script = "resources/feature.ws"
+    script = "resources/feature.jrh"
     // DISM/Server Manager takes a machine-wide lock, and a role service
     // install rewrites applicationHost.config's module and handler lists.
     concurrency = "global"
@@ -152,7 +152,7 @@ package "windows_iis" {
   // restate the pool's identity.
   resource "app_pool" {
     description = "Ensure an application pool exists with the given runtime, identity and process model, or is absent"
-    script = "resources/app_pool.ws"
+    script = "resources/app_pool.jrh"
     concurrency = "global"
     param "name" { description = "Application pool name" type = "string" required = true }
     param "ensure" {
@@ -239,7 +239,7 @@ package "windows_iis" {
 
   resource "app_pool_recycling" {
     description = "Ensure an application pool's recycling policy"
-    script = "resources/app_pool_recycling.ws"
+    script = "resources/app_pool_recycling.jrh"
     concurrency = "global"
     param "pool" { description = "Application pool name" type = "string" required = true }
     param "disallow_overlapping_rotation" { description = "recycling.disallowOverlappingRotation: drain the old worker process before starting the new one instead of overlapping them" type = "bool" }
@@ -254,7 +254,7 @@ package "windows_iis" {
 
   resource "app_pool_failure" {
     description = "Ensure an application pool's rapid-fail protection and orphan/shutdown actions"
-    script = "resources/app_pool_failure.ws"
+    script = "resources/app_pool_failure.jrh"
     concurrency = "global"
     param "pool" { description = "Application pool name" type = "string" required = true }
     param "rapid_fail_protection" { description = "failure.rapidFailProtection: shut the pool down when it crashes too often" type = "bool" }
@@ -276,7 +276,7 @@ package "windows_iis" {
 
   resource "app_pool_cpu" {
     description = "Ensure an application pool's CPU limit, throttling action and processor affinity"
-    script = "resources/app_pool_cpu.ws"
+    script = "resources/app_pool_cpu.jrh"
     concurrency = "global"
     param "pool" { description = "Application pool name" type = "string" required = true }
     param "limit" { description = "cpu.limit: the CPU ceiling in thousandths of a percent, so 20000 is 20%; 0 disables" type = "int" }
@@ -297,7 +297,7 @@ package "windows_iis" {
 
   resource "app_pool_environment_variable" {
     description = "Ensure an environment variable is set for an application pool's worker processes, or absent"
-    script = "resources/app_pool_environment_variable.ws"
+    script = "resources/app_pool_environment_variable.jrh"
     concurrency = "global"
     param "pool" { description = "Application pool name" type = "string" required = true }
     param "name" { description = "Environment variable name" type = "string" required = true }
@@ -325,7 +325,7 @@ package "windows_iis" {
   // not exist starts, then 500s on every request.
   resource "site" {
     description = "Ensure a web site exists with the given root path and application pool, or is absent"
-    script = "resources/site.ws"
+    script = "resources/site.jrh"
     concurrency = "global"
     param "name" { description = "Site name" type = "string" required = true }
     param "ensure" {
@@ -358,7 +358,7 @@ package "windows_iis" {
   // binding for its endpoint, unless another https binding still uses it.
   resource "binding" {
     description = "Ensure a site binding exists on the given protocol, address, port and host header, or is absent. HTTPS bindings without SNI on the same IP address and port share one HTTP.sys certificate binding. Use the same certificate and TLS settings for all of them. TLS settings can be stored in IIS but have no effect until the endpoint has a certificate binding"
-    script = "resources/binding.ws"
+    script = "resources/binding.jrh"
     concurrency = "global"
     param "site" { description = "Site name" type = "string" required = true }
     param "ensure" {
@@ -414,7 +414,7 @@ package "windows_iis" {
 
   resource "application" {
     description = "Ensure an application exists at a path under a site, or is absent"
-    script = "resources/application.ws"
+    script = "resources/application.jrh"
     concurrency = "global"
     param "site" { description = "Site name" type = "string" required = true }
     param "path" { description = "Virtual path under the site, such as /api" type = "string" required = true }
@@ -436,7 +436,7 @@ package "windows_iis" {
 
   resource "virtual_directory" {
     description = "Ensure a virtual directory exists under an application, or is absent"
-    script = "resources/virtual_directory.ws"
+    script = "resources/virtual_directory.jrh"
     concurrency = "global"
     param "site" { description = "Site name" type = "string" required = true }
     param "application" { description = "Virtual path of the parent application; / is the site's root application" type = "string" default = "/" }
@@ -467,7 +467,7 @@ package "windows_iis" {
 
   resource "site_limits" {
     description = "Ensure a site's bandwidth, connection and timeout limits"
-    script = "resources/site_limits.ws"
+    script = "resources/site_limits.jrh"
     concurrency = "global"
     param "site" { description = "Site name" type = "string" required = true }
     param "max_bandwidth" { description = "limits.maxBandwidth: bytes per second the site may send; 4294967295 is unlimited" type = "int" }
@@ -478,7 +478,7 @@ package "windows_iis" {
 
   resource "site_logging" {
     description = "Ensure a site's request log format, location and rollover policy"
-    script = "resources/site_logging.ws"
+    script = "resources/site_logging.jrh"
     concurrency = "global"
     param "site" { description = "Site name" type = "string" required = true }
     param "enabled" { description = "logFile.enabled: log requests for this site" type = "bool" }
@@ -517,7 +517,7 @@ package "windows_iis" {
 
   resource "failed_request_tracing" {
     description = "Ensure a site's failed request tracing log settings"
-    script = "resources/failed_request_tracing.ws"
+    script = "resources/failed_request_tracing.jrh"
     concurrency = "global"
     param "site" { description = "Site name" type = "string" required = true }
     param "enabled" { description = "traceFailedRequestsLogging.enabled: write failed request trace logs for this site" type = "bool" }
@@ -532,7 +532,7 @@ package "windows_iis" {
   // — because a list of records is not expressible as a param type.
   resource "failed_request_tracing_rule" {
     description = "Ensure a failed request tracing rule for a content path, or that it is absent"
-    script = "resources/failed_request_tracing_rule.ws"
+    script = "resources/failed_request_tracing_rule.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty applies the rule at the server level" type = "string" default = "" }
     param "path" { description = "Application or virtual path the rule is scoped to" type = "string" default = "" }
@@ -578,7 +578,7 @@ package "windows_iis" {
 
   resource "anonymous_authentication" {
     description = "Ensure Anonymous authentication's enabled state and identity for a site or path"
-    script = "resources/anonymous_authentication.ws"
+    script = "resources/anonymous_authentication.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default all sites inherit" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -607,7 +607,7 @@ package "windows_iis" {
 
   resource "basic_authentication" {
     description = "Ensure Basic authentication's enabled state and realm for a site or path"
-    script = "resources/basic_authentication.ws"
+    script = "resources/basic_authentication.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -635,7 +635,7 @@ package "windows_iis" {
 
   resource "digest_authentication" {
     description = "Ensure Digest authentication's enabled state and realm for a site or path"
-    script = "resources/digest_authentication.ws"
+    script = "resources/digest_authentication.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -653,7 +653,7 @@ package "windows_iis" {
 
   resource "windows_authentication" {
     description = "Ensure Windows authentication's enabled state, providers and kernel-mode settings for a site or path"
-    script = "resources/windows_authentication.ws"
+    script = "resources/windows_authentication.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -675,7 +675,7 @@ package "windows_iis" {
 
   resource "client_certificate_mapping_authentication" {
     description = "Ensure Active Directory client certificate mapping authentication's enabled state for a site or path"
-    script = "resources/client_certificate_mapping_authentication.ws"
+    script = "resources/client_certificate_mapping_authentication.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -692,7 +692,7 @@ package "windows_iis" {
 
   resource "iis_client_certificate_mapping_authentication" {
     description = "Ensure IIS client certificate mapping authentication's enabled state and mapping modes for a site or path"
-    script = "resources/iis_client_certificate_mapping_authentication.ws"
+    script = "resources/iis_client_certificate_mapping_authentication.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -729,7 +729,7 @@ package "windows_iis" {
 
   resource "authorization_rule" {
     description = "Ensure a URL authorization rule for a site or path, or that it is absent"
-    script = "resources/authorization_rule.ws"
+    script = "resources/authorization_rule.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -767,7 +767,7 @@ package "windows_iis" {
   // as one comma-separated attribute, which the script assembles.
   resource "ssl_settings" {
     description = "Ensure the TLS requirements for a site or path: require HTTPS, client certificate policy and 128-bit ciphers"
-    script = "resources/ssl_settings.ws"
+    script = "resources/ssl_settings.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -793,7 +793,7 @@ package "windows_iis" {
 
   resource "ip_restriction_settings" {
     description = "Ensure the IP and domain restriction policy for a site or path"
-    script = "resources/ip_restriction_settings.ws"
+    script = "resources/ip_restriction_settings.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -821,7 +821,7 @@ package "windows_iis" {
 
   resource "ip_restriction" {
     description = "Ensure an IP address, subnet or domain is allowed or denied for a site or path, or that the entry is absent"
-    script = "resources/ip_restriction.ws"
+    script = "resources/ip_restriction.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -849,7 +849,7 @@ package "windows_iis" {
 
   resource "dynamic_ip_restriction" {
     description = "Ensure the dynamic IP restriction thresholds for a site or path"
-    script = "resources/dynamic_ip_restriction.ws"
+    script = "resources/dynamic_ip_restriction.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -881,7 +881,7 @@ package "windows_iis" {
 
   resource "request_filtering" {
     description = "Ensure the request filtering limits and allowances for a site or path"
-    script = "resources/request_filtering.ws"
+    script = "resources/request_filtering.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -907,7 +907,7 @@ package "windows_iis" {
   // because they are the same shape: a value that is allowed or refused.
   resource "request_filtering_rule" {
     description = "Ensure a request filtering entry — a file extension, verb, hidden segment, denied URL sequence or always-allowed URL — or that it is absent"
-    script = "resources/request_filtering_rule.ws"
+    script = "resources/request_filtering_rule.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -948,7 +948,7 @@ package "windows_iis" {
 
   resource "default_document" {
     description = "Ensure the default document list and whether default documents are served for a site or path"
-    script = "resources/default_document.ws"
+    script = "resources/default_document.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -966,7 +966,7 @@ package "windows_iis" {
 
   resource "directory_browse" {
     description = "Ensure directory browsing and the columns it shows for a site or path"
-    script = "resources/directory_browse.ws"
+    script = "resources/directory_browse.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -984,7 +984,7 @@ package "windows_iis" {
 
   resource "http_errors" {
     description = "Ensure the custom error policy for a site or path"
-    script = "resources/http_errors.ws"
+    script = "resources/http_errors.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1025,7 +1025,7 @@ package "windows_iis" {
 
   resource "http_error" {
     description = "Ensure a custom error page for one status code on a site or path, or that it is absent"
-    script = "resources/http_error.ws"
+    script = "resources/http_error.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1062,7 +1062,7 @@ package "windows_iis" {
 
   resource "http_redirect" {
     description = "Ensure the HTTP redirection settings for a site or path"
-    script = "resources/http_redirect.ws"
+    script = "resources/http_redirect.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1091,7 +1091,7 @@ package "windows_iis" {
 
   resource "http_protocol" {
     description = "Ensure the HTTP protocol settings for a site or path"
-    script = "resources/http_protocol.ws"
+    script = "resources/http_protocol.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1108,7 +1108,7 @@ package "windows_iis" {
 
   resource "response_header" {
     description = "Ensure a custom HTTP response header for a site or path, or that it is absent"
-    script = "resources/response_header.ws"
+    script = "resources/response_header.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1134,7 +1134,7 @@ package "windows_iis" {
 
   resource "mime_map" {
     description = "Ensure a file extension maps to a MIME type for a site or path, or that the mapping is absent"
-    script = "resources/mime_map.ws"
+    script = "resources/mime_map.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1160,7 +1160,7 @@ package "windows_iis" {
 
   resource "static_content_cache" {
     description = "Ensure the client cache headers sent for static content on a site or path"
-    script = "resources/static_content_cache.ws"
+    script = "resources/static_content_cache.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1192,7 +1192,7 @@ package "windows_iis" {
 
   resource "url_compression" {
     description = "Ensure whether static and dynamic responses are compressed for a site or path"
-    script = "resources/url_compression.ws"
+    script = "resources/url_compression.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1213,7 +1213,7 @@ package "windows_iis" {
   // compresses. The per-site switches are url_compression.
   resource "http_compression" {
     description = "Ensure the server-wide HTTP compression settings"
-    script = "resources/http_compression.ws"
+    script = "resources/http_compression.jrh"
     concurrency = "global"
     param "directory" { description = "directory: where compressed copies of static files are cached" type = "string" default = "" }
     param "min_file_size_for_comp" { description = "minFileSizeForComp: bytes a response must reach before it is worth compressing" type = "int" }
@@ -1231,7 +1231,7 @@ package "windows_iis" {
   // them on the section is a schema error. Server-wide.
   resource "compression_scheme" {
     description = "Ensure a compression scheme's DLL and its static and dynamic compression levels, or that the scheme is absent"
-    script = "resources/compression_scheme.ws"
+    script = "resources/compression_scheme.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1249,7 +1249,7 @@ package "windows_iis" {
 
   resource "compression_mime_type" {
     description = "Ensure a MIME type is compressed or excluded from compression, or that the entry is absent"
-    script = "resources/compression_mime_type.ws"
+    script = "resources/compression_mime_type.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1273,7 +1273,7 @@ package "windows_iis" {
 
   resource "output_cache" {
     description = "Ensure whether user-mode and kernel-mode output caching are on for a site or path"
-    script = "resources/output_cache.ws"
+    script = "resources/output_cache.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1291,7 +1291,7 @@ package "windows_iis" {
 
   resource "output_cache_profile" {
     description = "Ensure an output cache profile for a file extension on a site or path, or that it is absent"
-    script = "resources/output_cache_profile.ws"
+    script = "resources/output_cache_profile.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1357,7 +1357,7 @@ package "windows_iis" {
   // ordering with config_collection_element.
   resource "handler" {
     description = "Ensure a handler mapping for a site or path, or that it is absent"
-    script = "resources/handler.ws"
+    script = "resources/handler.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1409,7 +1409,7 @@ package "windows_iis" {
 
   resource "handler_access" {
     description = "Ensure the access policy handlers are checked against for a site or path"
-    script = "resources/handler_access.ws"
+    script = "resources/handler_access.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1426,7 +1426,7 @@ package "windows_iis" {
 
   resource "module" {
     description = "Ensure a managed or native module is enabled for a site or path, or that it is removed"
-    script = "resources/module.ws"
+    script = "resources/module.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1453,7 +1453,7 @@ package "windows_iis" {
 
   resource "global_module" {
     description = "Ensure a native module is registered with the server, or that it is unregistered"
-    script = "resources/global_module.ws"
+    script = "resources/global_module.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1470,7 +1470,7 @@ package "windows_iis" {
 
   resource "isapi_filter" {
     description = "Ensure an ISAPI filter is registered for a site or the server, or that it is absent"
-    script = "resources/isapi_filter.ws"
+    script = "resources/isapi_filter.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty registers the filter at the server level" type = "string" default = "" }
     param "ensure" {
@@ -1490,7 +1490,7 @@ package "windows_iis" {
 
   resource "isapi_cgi_restriction" {
     description = "Ensure an ISAPI or CGI executable is allowed to run, or that the restriction entry is absent"
-    script = "resources/isapi_cgi_restriction.ws"
+    script = "resources/isapi_cgi_restriction.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1511,7 +1511,7 @@ package "windows_iis" {
   // default, which is the safe posture — these relax it.
   resource "isapi_cgi_restriction_settings" {
     description = "Ensure whether unlisted ISAPI extensions and CGI executables may run"
-    script = "resources/isapi_cgi_restriction_settings.ws"
+    script = "resources/isapi_cgi_restriction_settings.jrh"
     concurrency = "global"
     param "allow_unlisted_isapis" { description = "notListedIsapisAllowed: let an ISAPI extension with no restriction entry run. Off is the hardened default" type = "bool" }
     param "allow_unlisted_cgis" { description = "notListedCgisAllowed: let a CGI executable with no restriction entry run. Off is the hardened default" type = "bool" }
@@ -1519,7 +1519,7 @@ package "windows_iis" {
 
   resource "fastcgi_application" {
     description = "Ensure a FastCGI application pool is registered, or that it is absent"
-    script = "resources/fastcgi_application.ws"
+    script = "resources/fastcgi_application.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1560,7 +1560,7 @@ package "windows_iis" {
 
   resource "fastcgi_environment_variable" {
     description = "Ensure an environment variable is set for a FastCGI application's processes, or absent"
-    script = "resources/fastcgi_environment_variable.ws"
+    script = "resources/fastcgi_environment_variable.jrh"
     concurrency = "global"
     param "full_path" { description = "fullPath of the FastCGI application the variable belongs to" type = "string" required = true }
     param "arguments" { description = "arguments of the FastCGI application; part of its identity" type = "string" default = "" }
@@ -1578,7 +1578,7 @@ package "windows_iis" {
 
   resource "cgi" {
     description = "Ensure the CGI settings for a site or path"
-    script = "resources/cgi.ws"
+    script = "resources/cgi.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1597,7 +1597,7 @@ package "windows_iis" {
 
   resource "application_initialization" {
     description = "Ensure the application initialization settings for a site or path"
-    script = "resources/application_initialization.ws"
+    script = "resources/application_initialization.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1616,7 +1616,7 @@ package "windows_iis" {
 
   resource "application_initialization_page" {
     description = "Ensure a page is requested to warm an application up, or that the entry is absent"
-    script = "resources/application_initialization_page.ws"
+    script = "resources/application_initialization_page.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1642,7 +1642,7 @@ package "windows_iis" {
 
   resource "websocket" {
     description = "Ensure whether the WebSocket protocol is enabled for a site or path"
-    script = "resources/websocket.ws"
+    script = "resources/websocket.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1659,7 +1659,7 @@ package "windows_iis" {
 
   resource "server_runtime" {
     description = "Ensure the request-handling limits for a site or path"
-    script = "resources/server_runtime.ws"
+    script = "resources/server_runtime.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1690,7 +1690,7 @@ package "windows_iis" {
 
   resource "asp" {
     description = "Ensure the classic ASP settings for a site or path"
-    script = "resources/asp.ws"
+    script = "resources/asp.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1725,7 +1725,7 @@ package "windows_iis" {
 
   resource "certificate" {
     description = "Ensure a PFX is imported into a LocalMachine certificate store, or that the certificate is absent"
-    script = "resources/certificate.ws"
+    script = "resources/certificate.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1761,7 +1761,7 @@ package "windows_iis" {
   // old thumbprint is moved to it, and only then is the old one deleted.
   resource "self_signed_certificate" {
     description = "Ensure a LocalMachine store holds an unexpired self-signed certificate for the given DNS names, or that it holds none"
-    script = "resources/self_signed_certificate.ws"
+    script = "resources/self_signed_certificate.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1793,7 +1793,7 @@ package "windows_iis" {
   // config-weave is not detected. See the script's header.
   resource "central_certificate_store" {
     description = "Ensure the IIS central certificate store's enabled state, share and credentials"
-    script = "resources/central_certificate_store.ws"
+    script = "resources/central_certificate_store.jrh"
     concurrency = "global"
     param "enabled" { description = "Enable or disable the central certificate provider; needs the :cert_provider role service. Omitted with cert_store_location set means enabled; false disables it, removes the recorded password hash and ignores the other params" type = "bool" }
     param "cert_store_location" { description = "Local path or UNC share holding the .pfx files; required to enable. IIS picks a certificate by matching the request's host name to the file name, so www.example.com needs www.example.com.pfx and a wildcard needs _.example.com.pfx" type = "string" default = "" }
@@ -1813,7 +1813,7 @@ package "windows_iis" {
 
   resource "rewrite_module" {
     description = "Ensure the IIS URL Rewrite module is installed, or that it is removed"
-    script = "resources/rewrite_module.ws"
+    script = "resources/rewrite_module.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -1846,7 +1846,7 @@ package "windows_iis" {
   // place in the evaluation order.
   resource "rewrite_rule" {
     description = "Ensure an inbound URL Rewrite rule for a site or path, or that it is absent"
-    script = "resources/rewrite_rule.ws"
+    script = "resources/rewrite_rule.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1920,7 +1920,7 @@ package "windows_iis" {
 
   resource "rewrite_outbound_rule" {
     description = "Ensure an outbound URL Rewrite rule that rewrites the response for a site or path, or that it is absent"
-    script = "resources/rewrite_outbound_rule.ws"
+    script = "resources/rewrite_outbound_rule.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -1979,7 +1979,7 @@ package "windows_iis" {
 
   resource "rewrite_pre_condition" {
     description = "Ensure an outbound rewrite pre-condition for a site or path, or that it is absent"
-    script = "resources/rewrite_pre_condition.ws"
+    script = "resources/rewrite_pre_condition.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -2020,7 +2020,7 @@ package "windows_iis" {
 
   resource "rewrite_map" {
     description = "Ensure a rewrite map for a site or path, or that it is absent"
-    script = "resources/rewrite_map.ws"
+    script = "resources/rewrite_map.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -2047,7 +2047,7 @@ package "windows_iis" {
 
   resource "rewrite_map_entry" {
     description = "Ensure a key maps to a value in a rewrite map, or that the entry is absent"
-    script = "resources/rewrite_map_entry.ws"
+    script = "resources/rewrite_map_entry.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -2074,7 +2074,7 @@ package "windows_iis" {
 
   resource "rewrite_allowed_server_variable" {
     description = "Ensure a server variable may be set by rewrite rules, or that it is not"
-    script = "resources/rewrite_allowed_server_variable.ws"
+    script = "resources/rewrite_allowed_server_variable.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty configures the server-level default" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -2099,7 +2099,7 @@ package "windows_iis" {
 
   resource "section_delegation" {
     description = "Ensure a configuration section's delegation, so a site's web.config may or may not override it"
-    script = "resources/section_delegation.ws"
+    script = "resources/section_delegation.jrh"
     concurrency = "global"
     param "section_path" { description = "Section to delegate, such as system.webServer/security/authentication/windowsAuthentication" type = "string" required = true }
     param "override_mode" {
@@ -2116,7 +2116,7 @@ package "windows_iis" {
 
   resource "config_property" {
     description = "Ensure any IIS configuration attribute has a value — the escape hatch for what this package does not model"
-    script = "resources/config_property.ws"
+    script = "resources/config_property.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty is the server level" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -2153,7 +2153,7 @@ package "windows_iis" {
 
   resource "config_collection_element" {
     description = "Ensure an element with the given keys and attributes is in an IIS configuration collection, or is absent"
-    script = "resources/config_collection_element.ws"
+    script = "resources/config_collection_element.jrh"
     concurrency = "global"
     param "site" { description = "Site name; empty is the server level" type = "string" default = "" }
     param "path" { description = "Application or virtual path under the site" type = "string" default = "" }
@@ -2185,7 +2185,7 @@ package "windows_iis" {
 
   gatherer "iis_info" {
     description = "Whether IIS is installed, its version, and how many sites and pools it has"
-    script = "gatherers/iis_info.ws"
+    script = "gatherers/iis_info.jrh"
     returns "installed" { description = "Whether the IIS role is installed and the WebAdministration module is usable" type = "bool" }
     returns "version" { description = "IIS version from HKLM\\SOFTWARE\\Microsoft\\InetStp, e.g. 10.0; empty when not installed" type = "string" }
     returns "rewrite_installed" { description = "Whether the URL Rewrite module is installed" type = "bool" }
@@ -2195,13 +2195,13 @@ package "windows_iis" {
 
   gatherer "sites" {
     description = "Every configured site with its state, root path, pool and bindings"
-    script = "gatherers/sites.ws"
+    script = "gatherers/sites.jrh"
     returns "sites" { description = "One { name, id, state, physical_path, app_pool, bindings } map per site, each binding a { protocol, binding_information, ssl_flags, certificate_hash } map. ssl_flags uses binding's symbol names as text (none, sni, central_cert_store, sni_central_cert_store); state is empty when it cannot be read. Empty without IIS" type = "list" }
   }
 
   gatherer "app_pools" {
     description = "Every application pool with its runtime, pipeline mode, identity and state"
-    script = "gatherers/app_pools.ws"
+    script = "gatherers/app_pools.jrh"
     returns "app_pools" { description = "One { name, state, managed_runtime_version, managed_pipeline_mode, identity_type, enable_32bit } map per pool; empty without IIS" type = "list" }
   }
 
@@ -2227,7 +2227,7 @@ package "windows_iis" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     memory = "4GiB"
-    verify = "tests/iis_install_verify.ws"
+    verify = "tests/iis_install_verify.jrh"
 
     step "web_server" {
       description = "Install the Web Server (IIS) role with its management tools"
@@ -2303,7 +2303,7 @@ package "windows_iis" {
     // cmd /C runs this: no inner double quotes and no pipes. `echo x>f`
     // rather than `echo x > f`, which would write a trailing space.
     setup = "mkdir C:\\weave-iis\\www\\new && mkdir C:\\weave-iis\\static && echo weave-iis-ok>C:\\weave-iis\\www\\index.html && echo weave-rewritten>C:\\weave-iis\\www\\new\\index.html && echo weave-static-ok>C:\\weave-iis\\static\\index.html"
-    verify = "tests/iis_site_verify.ws"
+    verify = "tests/iis_site_verify.jrh"
 
     // Web-Static-Content is one of the sub-features the Web-Server role
     // pulls in, so by the time this test runs iis_install has already
@@ -2594,7 +2594,7 @@ package "windows_iis" {
     group = "win2025"
     memory = "4GiB"
     setup = "mkdir C:\\weave-iis\\secure && echo weave-secure-ok>C:\\weave-iis\\secure\\index.html"
-    verify = "tests/iis_security_verify.ws"
+    verify = "tests/iis_security_verify.jrh"
 
     // Everything here is scoped to /secure so the site root stays open —
     // iis_rewrite_converges runs next in this VM and needs to fetch it.
@@ -2781,7 +2781,7 @@ package "windows_iis" {
     // second alone. cmd /C runs this, so < and > are escaped with ^ and the
     // attribute quotes are [char]34.
     setup = "powershell -NoProfile -Command $l = '^<html^>^<body^>^<a href=' + [char]34 + 'http://old.example.com/page' + [char]34 + '^>link^</a^>^</body^>^</html^>'; Set-Content -Path C:\\weave-iis\\www\\links.html -Value $l; Set-Content -Path C:\\weave-iis\\www\\links.txt -Value $l"
-    verify = "tests/iis_rewrite_verify.ws"
+    verify = "tests/iis_rewrite_verify.jrh"
 
     step "rewrite_module" {
       description = "Download and install the IIS URL Rewrite module"
@@ -2940,7 +2940,7 @@ package "windows_iis" {
     // cmd /C runs this: no inner double quotes and no pipes. `echo x>f`
     // rather than `echo x > f`, which would write a trailing space.
     setup = "mkdir C:\\weave-iis\\pipeline && echo weave-pipeline-ok>C:\\weave-iis\\pipeline\\index.html"
-    verify = "tests/iis_pipeline_verify.ws"
+    verify = "tests/iis_pipeline_verify.jrh"
 
     // The detection path, on state the stock image already has rather than on
     // anything a sibling step is about to create: a fresh
@@ -3226,7 +3226,7 @@ package "windows_iis" {
     // limits.scriptTimeout and session.timeout are the package's only dotted
     // attribute paths and nothing exercises them: whether
     // Set-WebConfigurationProperty -Name 'limits.scriptTimeout' round-trips
-    // is a question about asp.ws, and it does not belong in the step budget
+    // is a question about asp.jrh, and it does not belong in the step budget
     // of a test about pipeline coverage. No .asp file is served either —
     // authoring valid VBScript through a setup line that may contain neither
     // a double quote nor a pipe is not worth the fragility, so the section's
@@ -3365,7 +3365,7 @@ package "windows_iis" {
     // genuinely outstanding. It is written without parentheses (the
     // password goes through $p) because cmd gives ( ) meaning of its own.
     setup = "mkdir C:\\weave-iis\\content && mkdir C:\\weave-iis\\authx && mkdir C:\\weave-iis\\www\\moved && echo weave-content-ok>C:\\weave-iis\\content\\index.html && echo weave-custom-404>C:\\weave-iis\\content\\404.html && echo weave-authx-ok>C:\\weave-iis\\authx\\index.html && echo weave-moved-ok>C:\\weave-iis\\www\\moved\\index.html && powershell -NoProfile -Command $p = ConvertTo-SecureString -String weavepass -AsPlainText -Force; $c = New-SelfSignedCertificate -DnsName weave-pfx.local -CertStoreLocation Cert:\\CurrentUser\\My; Export-PfxCertificate -Cert $c -FilePath C:\\weave-iis\\weave.pfx -Password $p"
-    verify = "tests/iis_content_verify.ws"
+    verify = "tests/iis_content_verify.jrh"
 
     // The three gatherers. Only scalars this point in the group makes
     // certain are asserted: iis_install put the role on the machine and
@@ -3835,7 +3835,7 @@ package "windows_iis" {
     // of it ("weave", "ccs"), or net user rejects it under the default
     // complexity policy.
     setup = "mkdir C:\\weave-iis\\tls & mkdir C:\\weave-iis\\ccs & echo weave-tls-ok>C:\\weave-iis\\tls\\index.html & net user weave-ccs Lattice-91x! /add & powershell -NoProfile -Command Import-Module WebAdministration; Set-ItemProperty IIS:\\Sites\\weave-site\\static -Name userName -Value weave-unc; Set-ItemProperty IIS:\\Sites\\weave-site\\static -Name password -Value stale-pass; $c = New-SelfSignedCertificate -DnsName weave-renew.local -CertStoreLocation Cert:\\LocalMachine\\My -NotAfter (Get-Date).AddDays(2); New-WebBinding -Name weave-site -Protocol https -Port 8444 -HostHeader weave-renew.local -SslFlags 1; (Get-WebBinding -Name weave-site -Port 8444).AddSslCertificate($c.Thumbprint, 'My'); $n = @((Get-WebConfiguration -PSPath MACHINE/WEBROOT/APPHOST -Location weave-site -Filter system.webServer/rewrite/rules).Collection).name -join ','; Set-Content -Path C:\\weave-iis\\rule-order.txt -Value $n"
-    verify = "tests/iis_update_verify.ws"
+    verify = "tests/iis_update_verify.jrh"
 
     // The username already matches what setup wrote; only the password is
     // stale. Before the password was compared this step was already
@@ -4063,7 +4063,7 @@ package "windows_iis" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     memory = "4GiB"
-    verify = "tests/iis_removal_verify.ws"
+    verify = "tests/iis_removal_verify.jrh"
 
     step "redirect_rule_absent" {
       description = "Remove the redirect rule"
@@ -4219,7 +4219,7 @@ package "windows_iis" {
     // certificate come from CurrentUser\My, which the resource never reads.
     // The .txt copy is a PFX that IIS serves without a MIME type of its own.
     setup = "mkdir C:\\weave-cert && powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; $p = ConvertTo-SecureString -String weavepass -AsPlainText -Force; function M($n, $s, $d) { New-SelfSignedCertificate -DnsName $n -CertStoreLocation Cert:\\$s\\My -NotBefore (Get-Date).AddDays(-400) -NotAfter (Get-Date).AddDays($d) }; function X($c, $f) { Export-PfxCertificate -Cert $c -FilePath C:\\weave-cert\\$f -Password $p }; M weave-expired.local LocalMachine -10; X (M weave-expired.local CurrentUser 300) expired.pfx; M weave-due.local LocalMachine 5; X (M weave-due.local CurrentUser 300) due.pfx; M weave-url.local LocalMachine 5; X (M weave-url.local CurrentUser 300) url.pfx; Copy-Item C:\\weave-cert\\url.pfx C:\\inetpub\\wwwroot\\url.txt; X (M weave-same.local LocalMachine 5) same.pfx; X (M weave-dead.local LocalMachine -10) dead.pfx"
-    verify = "tests/iis_certificate_renewal_verify.ws"
+    verify = "tests/iis_certificate_renewal_verify.jrh"
 
     step "expired_certificate" {
       description = "The store holds only an expired certificate with the subject, so the PFX is imported"
@@ -4299,7 +4299,7 @@ package "windows_iis" {
     // cmd /C runs this: no inner double quotes, pipes or angle brackets, so
     // the XML is written with square ones. Its end tags are missing.
     setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; mkdir C:\\inetpub\\wwwroot\\broken; [IO.File]::WriteAllText('C:\\inetpub\\wwwroot\\broken\\web.config', '[configuration][system.webServer][httpProtocol][customHeaders][add name=''X-Weave-Hidden'' value=''1'' /]'.Replace('[', [string][char]60).Replace(']', [string][char]62))"
-    verify = "tests/iis_unreadable_verify.ws"
+    verify = "tests/iis_unreadable_verify.jrh"
 
     step "header_absent" {
       description = "The header is in the file, so its removal must not report success"
@@ -4425,7 +4425,7 @@ package "windows_iis" {
     // cmd /C runs this: no inner double quotes, pipes or angle brackets.
     // IIS wants the directories to be there while it is configured.
     setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; Import-Module WebAdministration; mkdir C:\\weave-gone,C:\\weave-gonevd; New-Website -Name weave-gone -Port 8090 -PhysicalPath C:\\weave-gone; New-WebVirtualDirectory -Site 'Default Web Site' -Name gonevd -PhysicalPath C:\\weave-gonevd; Add-WebConfigurationProperty -PSPath MACHINE/WEBROOT/APPHOST -Location weave-gone -Filter system.webServer/httpProtocol/customHeaders -Name . -Value @{name='X-Weave-Kept';value='1'}; rmdir C:\\weave-gone,C:\\weave-gonevd"
-    verify = "tests/iis_missing_directory_verify.ws"
+    verify = "tests/iis_missing_directory_verify.jrh"
 
     step "header" {
       description = "A header of the site"
@@ -4510,7 +4510,7 @@ package "windows_iis" {
     // is what copies the flags to HTTP.sys, and then sets another value.
     // 96 is no TLS 1.3 (32) and no legacy TLS (64).
     setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; Import-Module WebAdministration; $t = (New-SelfSignedCertificate -DnsName weave-tls.local -CertStoreLocation Cert:\\LocalMachine\\My).Thumbprint; $f = 'system.applicationHost/sites/site[@name=''Default Web Site'']/bindings'; $a = 'MACHINE/WEBROOT/APPHOST'; function B($i, $first, $then) { Add-WebConfigurationProperty -PSPath $a -Filter $f -Name . -Value @{protocol='https';bindingInformation=$i;sslFlags=$first}; $q = $f + '/binding[@bindingInformation=''' + $i + ''']'; (Get-WebConfiguration -PSPath $a -Filter $q).AddSslCertificate($t, 'My'); Set-WebConfigurationProperty -PSPath $a -Filter $q -Name sslFlags -Value $then }; B '*:8441:' 96 96; B '*:8442:weave-tls.local' 96 96; B '*:8443:' 0 0; B '*:8444:' 0 96; B '*:8445:' 96 96"
-    verify = "tests/iis_binding_tls_flags_verify.ws"
+    verify = "tests/iis_binding_tls_flags_verify.jrh"
 
     step "kept" {
       description = "Flags the step does not name are no drift"
@@ -4595,7 +4595,7 @@ package "windows_iis" {
     memory = "4GiB"
     // Cuts off the closing tag. Text after it would not do: IIS ignores that.
     setup = "powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-Scripting-Tools; $f = 'C:\\Windows\\System32\\inetsrv\\config\\applicationHost.config'; $t = [IO.File]::ReadAllText($f); [IO.File]::WriteAllText($f, $t.Substring(0, $t.LastIndexOf('/configuration') - 1))"
-    verify = "tests/iis_unreadable_host_verify.ws"
+    verify = "tests/iis_unreadable_host_verify.jrh"
 
     step "binding_absent" {
       description = "The site still has its binding on port 80"
@@ -4623,7 +4623,7 @@ package "windows_iis" {
     // so the access to the key is the only difference. The setup fails when
     // Users (BU) have no access to the key.
     setup = "mkdir C:\\weave-ccs & net user weave-ccs Lattice-91x! /add & powershell -NoProfile -Command $ErrorActionPreference = 'Stop'; Install-WindowsFeature Web-Server,Web-CertProvider,Web-Scripting-Tools; Import-Module WebAdministration; Enable-WebCentralCertProvider -CertStoreLocation C:\\weave-ccs -UserName weave-ccs -Password Lattice-91x! -PrivateKeyPassword weave-pk; $k = 'HKLM:\\SOFTWARE\\ConfigWeave\\windows_iis'; New-Item -Force $k; Set-ItemProperty $k CcsSalt 'weave-old-salt'; Set-ItemProperty $k CcsSecretHash '2931f1f971e4631ebf70284da214f234f51c2914066a5a27386bd41aaa864499'; if (-not (Get-Acl $k).Sddl.Contains(';BU)')) { throw 'Users have no access to the key' }"
-    verify = "tests/iis_central_certificate_store_verify.ws"
+    verify = "tests/iis_central_certificate_store_verify.jrh"
 
     step "restricted" {
       description = "Nothing but the access to the recorded hash differs"

@@ -16,7 +16,7 @@ package "windows_storage" {
   // Get-Disk reports.
   resource "volume" {
     description = "Ensure a disk carries one volume of the whole disk at a drive letter, with a file system and label: a blank disk is brought online and writable, initialised, partitioned and formatted. A label that differs is changed in place, and a selected disk whose only volume matches but sits at another letter is moved to drive_letter. A different file system, allocation unit size or partition style needs a reformat, which is an error unless allow_reformat = true. A reformat and ensure = :absent clear the whole disk, so a disk that holds another data partition than the volume at drive_letter is refused, with the partitions named, unless allow_clear_other_partitions = true"
-    script = "resources/volume.ws"
+    script = "resources/volume.jrh"
     concurrency = "exclusive"
     param "disk" { description = "Which disk: \"raw\" for the only blank (RAW) disk that is not the boot or system disk (an error when there is none or more than one), a disk number such as \"1\" (one to four digits), or a serial number or UniqueId as Get-Disk reports it (a longer string of digits, like the UniqueId 0000000000000003 a virtio disk has, is matched as one). With \"raw\" the drive letter is what finds the volume once it exists, so a changed letter cannot be repaired; select the disk by UniqueId for that" type = "string" default = "raw" }
     param "drive_letter" { description = "Drive letter of the volume, D to Z (a trailing colon is accepted). A volume already at this letter on another disk than the selected one is an error, as is a letter held by a CD-ROM, network or subst drive" type = "string" required = true }
@@ -56,18 +56,18 @@ package "windows_storage" {
   scenario "data_disks" {
     description = "volume formats blank data disks selected as raw and by UniqueId, refuses several RAW candidates, the boot disk and a non-blank disk, fixes label and letter drift in place, reformats only with allow_reformat, and clears a disk with ensure = :absent"
     lab = "tests/disk-lab"
-    script = "tests/data_disks.ws"
+    script = "tests/data_disks.jrh"
   }
 
   scenario "shared_disk" {
     description = "volume refuses to clear a disk that holds another data partition and names it, for file system, cluster size and partition style drift, ensure = :absent, and a free letter on the selected disk, also when the disk is offline or the partition has no letter; allow_clear_other_partitions allows it, and a recovery partition does not count. The same for a disk whose only partition is not at the drive letter of the step, while a matching one is moved in place"
     lab = "tests/disk-lab"
-    script = "tests/shared_disk.ws"
+    script = "tests/shared_disk.jrh"
   }
 
   scenario "data_disk_server2022" {
     description = "On Server 2022 volume formats a blank disk as NTFS, fixes a label in place, clears the disk with ensure = :absent, and formats it as ReFS"
     lab = "tests/disk-lab-2022"
-    script = "tests/data_disk_server2022.ws"
+    script = "tests/data_disk_server2022.jrh"
   }
 }

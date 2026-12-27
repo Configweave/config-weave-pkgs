@@ -3,7 +3,7 @@ package "linux_ssh" {
 
   resource "authorized_key" {
     description = "Ensure an SSH key is present in or absent from a user's ~/.ssh/authorized_keys. Lines match on key type and base64 blob, so a line for the same key with other options or another comment is rewritten to the wanted text when :present, and removed when :absent. When :present, check also requires what sshd's StrictModes requires: .ssh mode 700 and authorized_keys mode 600, both owned by the user (group: the user's login group). The home directory itself must not be group- or world-writable either; that is not managed here. The file is replaced through a temp file and rename. A symlink at authorized_keys, dangling or not, is an error in both check and apply: it is never read, written or replaced. When :present, a symlink at .ssh is an error too. Elsewhere on the path, and at .ssh when :absent, a symlink that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise"
-    script = "resources/authorized_key.ws"
+    script = "resources/authorized_key.jrh"
     // read-modify-write on a shared authorized_keys file — parallel steps lose updates
     concurrency = "exclusive"
     param "user" { description = "Account name. One that does not exist yet is reported as not configured, and is an error when the step is applied; for :absent it is fine" type = "string" required = true }
@@ -21,7 +21,7 @@ package "linux_ssh" {
 
   resource "known_host" {
     description = "Ensure a known_hosts entry is present or absent. Entries match on marker, host list, key type and key blob, so a different comment is rewritten rather than duplicated. Hashed host names (HashKnownHosts) are not matched by `name`. Without `path` the file is ~/.ssh/known_hosts in `home`, or in the home of the user config-weave runs as, read from its passwd entry (not $HOME). In a home, apply makes .ssh mode 700 and hands .ssh and the file to the home directory's owner, and check compares both; with an explicit `path` only the content is managed. A symlink at the file, dangling or not, is an error in both check and apply: it is never read, written or replaced. When :present, a symlink at .ssh in a home is an error too. Elsewhere on the path, and at .ssh when :absent, a symlink that belongs neither to root nor to the account config-weave runs as is followed only when it leads to a directory of the link's own owner, and is an error otherwise"
-    script = "resources/known_host.ws"
+    script = "resources/known_host.jrh"
     // read-modify-write on a shared known_hosts file
     concurrency = "exclusive"
     param "name" { description = "Host whose entries this step manages. A bare `host` uses the first matching token in the host list of `key`, so a key for `[host]:2222` rotates only that port. An explicit `[host]:2222` always matches that exact token. When :present, a matching entry with the same marker and key type is replaced on rotation. Other key types are kept. When :absent without `key`, a bare name removes only entries listing the bare host (port 22). Specify `[host]:2222` to remove entries on port 2222" type = "string" default = "" }
@@ -40,7 +40,7 @@ package "linux_ssh" {
 
   resource "ssh_config_setting" {
     description = "Ensure an ssh client option is set for a host pattern through its own /etc/ssh/ssh_config.d drop-in: 10-config-weave-<key>.conf for host *, or 10-config-weave-<key>-<host>-<digest>.conf for any other pattern, so one key can be set for several patterns. ssh keeps the first value it reads, so the 10- prefix puts these ahead of distribution drop-ins such as 50-redhat.conf, and a host-specific file sorts ahead of the all-hosts one. Needs `Include /etc/ssh/ssh_config.d/*.conf` near the top of /etc/ssh/ssh_config (Debian, Ubuntu and Fedora ship it); a user's ~/.ssh/config still overrides. A drop-in left by an older version (50-config-weave-<key>.conf) for the same host is removed"
-    script = "resources/ssh_config_setting.ws"
+    script = "resources/ssh_config_setting.jrh"
     // steps for one key share the legacy file name they migrate from
     concurrency = "exclusive"
     param "key" { description = "ssh_config option name, such as StrictHostKeyChecking: letters and digits only; Host, Match and Include are rejected" type = "string" required = true }
@@ -58,7 +58,7 @@ package "linux_ssh" {
 
   resource "sshd_config_setting" {
     description = "Ensure an sshd option is set through its own drop-in, /etc/ssh/sshd_config.d/10-config-weave-<key>.conf. sshd keeps the first value it reads, so the 10- prefix puts it ahead of 50-cloud-init.conf. When sshd is installed and `validate` is on, apply runs sshd -t and restores the previous drop-in (or removes the new one) when sshd rejects it, and check compares the effective value from sshd -T, so a value set by an earlier drop-in, by sshd_config above its Include line, or a missing `Include /etc/ssh/sshd_config.d/*.conf` is an error rather than reported converged. sshd -T and -t need the host keys and /run/sshd to exist. A running sshd keeps its old configuration until reloaded: set `reload`, or restart it with a service resource. A drop-in left by an older version (50-config-weave-<key>.conf) is removed"
-    script = "resources/sshd_config_setting.ws"
+    script = "resources/sshd_config_setting.jrh"
     concurrency = "exclusive"
     param "key" { description = "sshd_config option name, such as PasswordAuthentication: letters and digits only; Match and Include are rejected" type = "string" required = true }
     param "value" { description = "Option value (required when present), on one line" type = "string" default = "" }
@@ -82,7 +82,7 @@ package "linux_ssh" {
     image = "debian:12"
     group = "ssh"
     setup = "(id cwkey >/dev/null 2>&1 || useradd -m -g users cwkey) && mkdir -p /root/.ssh && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRotateCommentKey old-comment\\nfrom=\"10.0.0.1\",command=\"echo a b\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOptionedKeyGoesAway cw-old\\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepThisKeyUntouched keep\\n' > /root/.ssh/authorized_keys && chmod 755 /root/.ssh && chmod 644 /root/.ssh/authorized_keys && (id cwlink >/dev/null 2>&1 || useradd -m -g users cwlink) && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey root\\n' > /root/cw-secret-keys && chmod 600 /root/cw-secret-keys && mkdir -p /home/cwlink/.ssh /home/cwdangle/.ssh && ln -sfn /root/cw-secret-keys /home/cwlink/.ssh/authorized_keys && ln -sfn /root/cw-nowhere-keys /home/cwdangle/.ssh/authorized_keys && chown -hR cwlink:users /home/cwlink/.ssh && (id cwdir >/dev/null 2>&1 || useradd -m -g users cwdir) && (id cwown >/dev/null 2>&1 || useradd -m -g users cwown) && mkdir -p /root/cw-protected /home/cwown/dotssh && chmod 700 /root/cw-protected && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey root\\n' > /root/cw-protected/authorized_keys && printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway a\\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays b\\n' > /home/cwown/dotssh/authorized_keys && ln -sfn /root/cw-protected /home/cwdir/.ssh && ln -sfn dotssh /home/cwown/.ssh && chown -h cwdir:users /home/cwdir/.ssh && chown -hR cwown:users /home/cwown/dotssh /home/cwown/.ssh"
-    verify = "tests/authorized_key_verify.ws"
+    verify = "tests/authorized_key_verify.jrh"
 
     step "modes" {
       description = "A key already in the file converges on .ssh and file modes alone"
@@ -201,7 +201,7 @@ chown -hR cwtaken:users /home/cwtaken/.ssh
 nohup sh -c 'exec 3<>/home/cwpipe/.ssh/.authorized_keys.cw-tmp; sleep 600' >/dev/null 2>&1 &
 sleep 1
 SETUP
-    verify = "tests/occupied_names_verify.ws"
+    verify = "tests/occupied_names_verify.jrh"
 
     step "key_pipe" {
       description = "A key beside a named pipe"
@@ -228,7 +228,7 @@ SETUP
     image = "debian:12"
     group = "ssh"
     setup = "printf '[cw-port.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldPortKey\\n' > /tmp/cw-port-hosts"
-    verify = "tests/known_host_port_rotation.ws"
+    verify = "tests/known_host_port_rotation.jrh"
 
     step "rotate_port" {
       description = "Replace the old key even when the matching host follows an alias"
@@ -244,7 +244,7 @@ SETUP
     image = "debian:12"
     group = "ssh"
     setup = "(id cwkh >/dev/null 2>&1 || useradd -m -g users cwkh) && mkdir -p /root/.ssh && printf 'cw-rot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldRotatedHostKey\\ncw-rot.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABOtherTypeKey\\n[cw-gone.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepPortKey\\ncw-gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneHostKeyBlob1\\ncw-gone.example,10.0.0.9 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABGoneRsaBlob1\\ncw-bykey.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRemoveByKeyBlob old comment\\n' > /root/.ssh/known_hosts && printf 'cw-secret.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedLinkSecretKey\\n' > /root/cw-secret-hosts && chmod 600 /root/cw-secret-hosts && mkdir -p /home/cwkhl/.ssh /home/cwkhd/.ssh && ln -sfn /root/cw-secret-hosts /home/cwkhl/.ssh/known_hosts && ln -sfn /root/cw-nowhere-hosts /home/cwkhd/.ssh/known_hosts && (id cwkhp >/dev/null 2>&1 || useradd -m -g users cwkhp) && (id cwkho >/dev/null 2>&1 || useradd -m -g users cwkho) && mkdir -p /root/cw-protected-kh /home/cwkho/dotssh && chmod 700 /root/cw-protected-kh && printf 'cw-prot.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProtectedDirKey\\n' > /root/cw-protected-kh/known_hosts && printf 'cw-own.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyGoesAway\\ncw-stay.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwnDirKeyStays\\n' > /home/cwkho/dotssh/known_hosts && ln -sfn /root/cw-protected-kh /home/cwkhp/.ssh && ln -sfn dotssh /home/cwkho/.ssh && chown -h cwkhp:users /home/cwkhp/.ssh && chown -hR cwkho:users /home/cwkho/dotssh /home/cwkho/.ssh"
-    verify = "tests/known_host_verify.ws"
+    verify = "tests/known_host_verify.jrh"
 
     step "default_home" {
       description = "Without home or path the entry goes to the running user's home from its passwd entry"
@@ -362,7 +362,7 @@ SETUP
     image = "debian:12"
     group = "ssh"
     setup = "(test -x /usr/sbin/sshd || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server openssh-client >/dev/null)) && mkdir -p /run/sshd /etc/ssh/sshd_config.d && cd /etc/ssh/sshd_config.d && printf 'PasswordAuthentication yes\\n' > 50-cloud-init.conf && printf 'X11Forwarding no\\n' > 50-config-weave-x11forwarding.conf && printf 'MaxAuthTries 3\\n' > 50-config-weave-maxauthtries.conf && printf 'LogLevel VERBOSE\\n' > 10-config-weave-loglevel.conf && printf 'ClientAliveInterval 30\\n' > 05-local.conf && echo cw-banner-text > /etc/cw-banner && (test -s /run/sshd.pid && kill -0 $(cat /run/sshd.pid) 2>/dev/null || /usr/sbin/sshd)"
-    verify = "tests/sshd_config_verify.ws"
+    verify = "tests/sshd_config_verify.jrh"
 
     step "password" {
       description = "A value that 50-cloud-init.conf also sets takes effect"
@@ -435,7 +435,7 @@ SETUP
     image = "debian:12"
     group = "ssh"
     setup = "(test -x /usr/bin/ssh || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client >/dev/null)) && mkdir -p /etc/ssh/ssh_config.d && cd /etc/ssh/ssh_config.d && printf 'Host *\\n    StrictHostKeyChecking ask\\n' > 50-config-weave-stricthostkeychecking.conf && printf 'Host other.example\\n    Compression no\\n' > 50-config-weave-compression.conf && printf 'Host *\\n    ForwardAgent yes\\n' > 10-config-weave-forwardagent.conf"
-    verify = "tests/ssh_config_verify.ws"
+    verify = "tests/ssh_config_verify.jrh"
 
     step "all_hosts" {
       description = "Set an option for every host, replacing the old-named drop-in"

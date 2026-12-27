@@ -3,7 +3,7 @@ package "linux_python" {
 
   resource "pip_package" {
     description = "Ensure a Python distribution is installed with pip, at an exact version if one is given, or absent. check reads the installed metadata of the selected environment with pip list: it installs nothing and contacts no index. The environment is <virtualenv>/bin/python -m pip when virtualenv is set, else the pip named by executable. Install uses pip's own index settings (pip.conf, PIP_* variables) and installs dependencies; removal uninstalls this distribution only and leaves its dependencies. A pip error is an error, and so is a PEP 668 externally-managed-environment refusal: no --break-system-packages, --user or index option is ever added. No virtual environment is created. Steps share the lock group \"pip\", so no two run at the same time"
-    script = "resources/pip_package.ws"
+    script = "resources/pip_package.jrh"
     // pip read-modify-writes site-packages; two pips in one environment race
     concurrency = "exclusive"
     lock = "pip"
@@ -65,7 +65,7 @@ python3 -m venv /opt/cw/main
 python3 -m venv /opt/cw/exe
 /opt/cw/main/bin/python -m pip install -q --disable-pip-version-check cw-drift==1.0 cw-down==2.0 cw-same==2.0 cw-zeros==2.0 cw-any==1.0 cw-gone==1.0 cw-app==1.0
 SETUP
-    verify = "tests/pip_verify.ws"
+    verify = "tests/pip_verify.jrh"
 
     step "fresh_pinned" {
       description = "Install a missing distribution at a pinned version"
@@ -180,7 +180,7 @@ pip3 uninstall -y -q cw-sys >/dev/null 2>&1 || true
 PIP_ROOT_USER_ACTION=ignore pip3 install -q --disable-pip-version-check cw-sys2
 printf '[externally-managed]\nError=config-weave test marker\n' > "$stdlib/EXTERNALLY-MANAGED"
 SETUP
-    verify = "tests/pip_invalid_verify.ws"
+    verify = "tests/pip_invalid_verify.jrh"
 
     step "pep668_install" {
       description = "The default pip3 refuses an install in an externally managed environment, and that is an error"

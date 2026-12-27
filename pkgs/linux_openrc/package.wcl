@@ -7,7 +7,7 @@ package "linux_openrc" {
   // manage an existing service without supplying a script.
   resource "service" {
     description = "Ensure an OpenRC service's init script, runlevel membership and running state. The script must be executable by everyone (a missing exec bit is restored with chmod a+x). When `script` is set and `state` is :running, a service started before its script last changed (the script is newer than /run/openrc/started/<name>) is restarted. A host without OpenRC is reported as not configured, and is an error when the step is applied"
-    script = "resources/service.ws"
+    script = "resources/service.jrh"
     concurrency = "exclusive"
     param "name" { description = "Service name, and the basename of its script under /etc/init.d: no '/', '\\', whitespace or glob characters, and no leading '.' or '-'" type = "string" required = true }
     param "ensure" {
@@ -46,7 +46,7 @@ package "linux_openrc" {
     description = "A service is installed, enabled and started, and a seeded one is removed"
     template = "x86_64/alpine-3.23"
     setup = "printf '#!/sbin/openrc-run\\ncommand=/bin/sleep\\ncommand_args=3600\\ncommand_background=true\\npidfile=/run/cw-seeded.pid\\n' > /etc/init.d/cw-seeded && chmod +x /etc/init.d/cw-seeded && rc-update add cw-seeded default"
-    verify = "tests/service_verify.ws"
+    verify = "tests/service_verify.jrh"
 
     // crond ships in the image but is neither enabled nor running, so
     // managing an already-present script has somewhere to converge to.
@@ -119,7 +119,7 @@ cp /run/cw-stale.pid /run/cw-stale.seeded
 # The script changes after the start, with the content the step wants.
 sleep 2 && touch /etc/init.d/cw-stale
 SH
-    verify = "tests/service_edges_verify.ws"
+    verify = "tests/service_edges_verify.jrh"
 
     // Status 32: `start` alone answers "already started" and changes nothing.
     step "crashed_running" {
