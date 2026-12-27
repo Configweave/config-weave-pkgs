@@ -58,7 +58,7 @@ fn require_kind(p: string, kind: string, what: string) -> Result[unit, string] {
     if !fs::is_file(p) || shell::bash("test ! -s " + common::q(p), Value::Null)?.success { return Ok(()) }
     // A PEM file can hold a key beside the certificate.
     if shell::bash("LC_ALL=C grep -q -e 'BEGIN .*PRIVATE KEY' -- " + common::q(p), Value::Null)?.success {
-        return Err(p + " holds a private key, not only " + what + ", and is not overwritten")
+        return Err(p + " holds a private key and is not overwritten")
     }
     // Without openssl nothing is written: apply says that it is missing.
     if !x509::installed() || x509::reads(kind, p)? { return Ok(()) }

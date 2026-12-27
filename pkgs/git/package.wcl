@@ -823,18 +823,11 @@ package "git" {
   // ---------------------------------------------------------------------
 
   resource "checkout" {
-    description = "Ensure a git checkout of a repository at a branch, tag or commit is present at a path, or remove it (Linux; needs git installed). A missing git is reported as not configured, and is an error when the step is applied"
+    description = "Manage a git checkout on Linux. With :present, the step converges when dest is the work tree root, remote.origin.url matches repo exactly and HEAD points to the requested commit. With force = true, tracked files must also be clean. Check uses a full commit ID directly and resolves branches and tags with git ls-remote. A moved branch is drift. A failed lookup or missing remote ref is an error. If git is missing, check reports drift and apply fails"
     script = "resources/checkout.ws"
     // Different destinations are independent. Steps on the same dest
     // must be ordered with `requires`.
     concurrency = "parallel"
-    // Converged means: dest is the top of a git work tree whose
-    // remote.origin.url equals `repo` exactly and whose HEAD is the commit
-    // `ref` resolves to on the remote right now (git ls-remote), so a
-    // branch that moved on the remote is drift. An unreachable remote or a
-    // ref the remote does not have is an error, never drift. The step
-    // never changes a checkout of another origin, a non-empty directory
-    // that is not a checkout, a symlink, or local changes without force.
     // No credentials, submodules or git config changes: authenticate with
     // an ssh key or a credential helper set up separately.
     param "dest" { description = "Absolute path of the working tree; its parent is created when missing. Must not be a symlink. With ensure = :present it may be missing, an empty directory or an existing checkout of repo" type = "string" required = true }

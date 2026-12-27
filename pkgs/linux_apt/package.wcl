@@ -2,7 +2,7 @@ package "linux_apt" {
   description = "Manage packages on apt/dpkg systems"
 
   resource "package" {
-    description = "Ensure an apt package is installed, at an exact version if one is given, or absent. Installed means dpkg reports a package of this name installed, or, when no version is given and no package index offers a real package of this name, that an installed package provides it (awk, mail-transport-agent). A removed package whose conffiles remain (the \"rc\" state) counts as absent. A package held with apt-mark is an error to change, version or removal alike; release the hold first with linux_apt.hold. apt-get waits up to five minutes for the dpkg lock, and package, cache_updated, hold and debconf_selection share the lock group \"dpkg\", so no two of their steps run at the same time"
+    description = "Ensure an apt package is installed, at an exact version if one is given, or absent. Installed means dpkg reports a package of this name installed, or, when no version is given and no package index offers a real package of this name, that an installed package provides it (awk, mail-transport-agent). With an empty index an installed provider therefore counts for :present without a version. Run linux_apt.cache_updated first so apt can see real packages. A removed package whose conffiles remain (the \"rc\" state) counts as absent. A package held with apt-mark is an error to change, version or removal alike; release the hold first with linux_apt.hold. apt-get waits up to five minutes for the dpkg lock, and package, cache_updated, hold and debconf_selection share the lock group \"dpkg\", so no two of their steps run at the same time"
     script = "resources/package.ws"
     concurrency = "exclusive"
     lock = "dpkg"
@@ -16,7 +16,7 @@ package "linux_apt" {
       symbol "absent"  { description = "Remove the package with apt-get remove; its conffiles stay (the rc state). Refused when apt would also remove packages that depend on it, unless remove_dependents is true. A package that only provides the name stays, unless remove_providers is true" }
     }
     param "version" { description = "Exact version of the package of this name (never of one that provides it) to install when present, the full Debian version as apt-cache policy shows it including any epoch (1:2.38-1); empty means any version. A version below the installed one is a downgrade, which is allowed. This installs a version once; it does not stop later upgrades, which is what linux_apt.hold is for" type = "string" default = "" }
-    param "remove_dependents" { description = "When :absent, let apt-get remove every installed package that depends on this one as well. false simulates the removal first and fails, naming them, if anything besides this package would go" type = "bool" default = false }
+    param "remove_dependents" { description = "With :absent the removal includes the named package and, when remove_providers = true, every installed package that provides that name. Set remove_dependents to true to allow apt to remove their dependents too. By default the step simulates removal and fails with the names of any additional packages that would be removed" type = "bool" default = false }
     param "remove_providers" { description = "When :absent, also remove every installed package that provides name. false looks only for a package of that name, as apt-get remove does" type = "bool" default = false }
   }
 
