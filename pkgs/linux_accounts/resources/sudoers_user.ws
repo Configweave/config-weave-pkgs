@@ -1,6 +1,7 @@
 use value
 use fs
 use path
+use regex
 use shell
 use common
 
@@ -49,25 +50,51 @@ fn desired(params: Value) -> Result[string, string] {
     Ok(rule_line(user, common::param_bool(params, "passwordless", false), commands))
 }
 
-// The first word of each rule in the drop-in `p`, without comments. Content
-// that is not UTF-8 is no rule that this resource wrote.
-fn rule_heads(p: string) -> List[string] {
-    let heads: List[string] = []
-    if !fs::is_file(p) { return heads }
+// sudo reads "#include", "#includedir" and "#<uid>" as content, and any other
+// '#' as the start of a comment.
+fn is_comment(l: string) -> bool {
+    l.starts_with("#") && !regex::is_match("^#(-?[0-9]|include(dir)?[ \t])", l)
+}
+
+// Everything in the drop-in `p` except comments and empty lines, one entry for
+// each line. A rule that '\' continues on the next line is one entry. After a
+// '#' or a double '\' the lines stay apart: then a file counts as holding more,
+// never less. Content that is not UTF-8 is no rule that this resource wrote.
+fn entries(p: string) -> List[string] {
+    let found: List[string] = []
+    if !fs::is_file(p) { return found }
+    let open = ""
     for line in fs::read(p).unwrap_or("").split("\n") {
-        let l = line.replace("\t", " ").trim()
-        if l == "" || l.starts_with("#") { continue }
-        heads.push(l.split(" ").get(0).unwrap_or(""))
+        let l = (open + line).replace("\t", " ")
+        if open == "" && (l.trim() == "" || is_comment(l.trim())) { continue }
+        if l.ends_with("\\") && !l.ends_with("\\\\") && !l.contains("#") {
+            open = l.slice(0, l.len() - 1) + " "
+            continue
+        }
+        found.push(l.trim())
+        open = ""
     }
-    heads
+    if open != "" { found.push(open.trim()) }
+    found
+}
+
+fn head(entry: string) -> string { entry.split(" ").get(0).unwrap_or("") }
+
+// Whether the drop-in `p` holds one rule, for `user` alone, and nothing else
+// but comments and empty lines. Only such a file may be deleted or replaced.
+fn only_rule_of(p: string, user: string) -> bool {
+    let found = entries(p)
+    let first = found.get(0).unwrap_or("")
+    // "john.doe , jane ALL=..." is a rule for both
+    found.len() == 1 && head(first) == user && !first.slice(user.len(), first.len()).trim().starts_with(",")
 }
 
 // The users with a rule in the drop-in `p` whose rules earlier versions kept
 // in that same file.
 fn rule_users(p: string) -> List[string] {
     let users: List[string] = []
-    for head in rule_heads(p) {
-        for u in head.split(",") {
+    for e in entries(p) {
+        for u in head(e).split(",") {
             if old_path(u) == p && !users.contains(u) { users.push(u) }
         }
     }
@@ -75,7 +102,7 @@ fn rule_users(p: string) -> List[string] {
 }
 
 fn mixed_err(p: string, user: string) -> string {
-    p + " holds a rule for " + user + " together with other rules: move each user's rules to a file of their own by hand"
+    p + " holds other lines next to the rule of " + user + ". Nothing is changed: move the other lines to a file of their own by hand"
 }
 
 // Whether a dotted user's rule is still in the file of an earlier version.
@@ -83,20 +110,20 @@ fn mixed_err(p: string, user: string) -> string {
 fn has_old_rule(user: string) -> Result[bool, string] {
     let p = old_path(user)
     if p == dropin_path(user) { return Ok(false) }
-    let users = rule_users(p)
-    if !users.contains(user) { return Ok(false) }
-    if users.len() > 1 || rule_heads(p).get(0).unwrap_or("") != user { return Err(mixed_err(p, user)) }
+    if !rule_users(p).contains(user) { return Ok(false) }
+    if !only_rule_of(p, user) { return Err(mixed_err(p, user)) }
     Ok(true)
 }
 
 // The dotted user whose rule an earlier version wrote into this user's
-// drop-in, "" when there is none.
-fn old_tenant(user: string) -> Result[string, string] {
+// drop-in, "" when there is none. A :present step replaces that file, so then
+// it must hold nothing else; an :absent step leaves it alone.
+fn old_tenant(user: string, present: bool) -> Result[string, string] {
     if user.contains(".") { return Ok("") }
     let p = dropin_path(user)
     let others = rule_users(p).filter(|u| u != user)
     if others.len() == 0 { return Ok("") }
-    if others.len() > 1 || rule_users(p).contains(user) { return Err(mixed_err(p, others[0])) }
+    if others.len() > 1 || rule_users(p).contains(user) || (present && !only_rule_of(p, others[0])) { return Err(mixed_err(p, others[0])) }
     Ok(others[0])
 }
 
@@ -114,9 +141,10 @@ fn check(params: Value) -> Result[CheckResult, string] {
     let user = common::param_str(params, "user", "")
     valid_user(user)?
     let p = dropin_path(user)
-    let tenant = old_tenant(user)?
+    let present = common::want_present(params)?
+    let tenant = old_tenant(user, present)?
     let old = has_old_rule(user)?
-    if !common::want_present(params)? {
+    if !present {
         if old || (tenant == "" && fs::exists(p)) { return Ok(CheckResult::NotConfigured) }
         return Ok(CheckResult::AlreadyConfigured)
     }
@@ -132,9 +160,10 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let user = common::param_str(params, "user", "")
     valid_user(user)?
     let p = dropin_path(user)
-    let tenant = old_tenant(user)?
+    let present = common::want_present(params)?
+    let tenant = old_tenant(user, present)?
     let old = has_old_rule(user)?
-    if !common::want_present(params)? {
+    if !present {
         if tenant == "" && fs::exists(p) { fs::delete(p)? }
         if old { fs::delete(old_path(user))? }
         return Ok(ApplyResult::Success)

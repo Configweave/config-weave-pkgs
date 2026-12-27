@@ -399,7 +399,8 @@ Local users, groups and per-user sudo rules. 3 resources:
   only applies at creation; an existing account on the wrong side of
   `UID_MIN` is an error unless `uid` is set. `:absent` takes `remove_home`
   (`userdel -r`), and ends with an error when the account is deleted but
-  `userdel` left the home directory in place.
+  `userdel` left the home directory in place. Check that directory before you
+  remove it by hand, and keep a shared system directory such as `/usr/sbin`.
   - `groups` lists local groups by name or gid, and they must exist.
     `groups_mode = :additive` (the default) adds the user to them, and
     `:exact` also removes the user from every other supplementary group.
@@ -420,9 +421,11 @@ Local users, groups and per-user sudo rules. 3 resources:
   `john.doe` finds its rule there by the name in it, and moves it to the new
   file or removes it. A `:present` step for `john_doe` moves that rule to
   `john^doe` before it writes its own, and an `:absent` step for `john_doe`
-  leaves it alone. A file edited by hand, where the rule of `john.doe` stands
-  next to a rule of `john_doe` or after any other rule, is an error for the
-  user whose step would lose a rule: split it by hand.
+  leaves it alone. The old file is moved or removed only when it holds that
+  one rule and nothing else but comments and empty lines. When it holds more,
+  such as a `Defaults` line or a rule of another user, both check and apply
+  end with an error that names the file, and nothing is changed: move the
+  other lines to a file of their own by hand.
   The rule is checked with `visudo -cf` under a name sudo ignores and only
   then renamed into place, so an invalid rule never goes live. `user` may be
   `%group`.
@@ -435,7 +438,9 @@ same name is not treated as local. Names are letters, digits, `_`, `.` and
 `user` and `group` run the tools of shadow-utils. Alpine has no `useradd`,
 `usermod` or `groupadd`: a step that has to change something there fails with
 exit 127 until the apk package `shadow` is installed, for example by a
-`linux_apk.package` step that the `user` step `requires`.
+`linux_apk.package` step that the `user` step `requires`. Only a step that
+changes nothing but the `password_hash` of an existing user works without it,
+because Alpine has `chpasswd -e`.
 
 ### `linux_ssh`
 
@@ -1813,7 +1818,15 @@ resource that creates something takes `ensure = :absent`.
   sub-feature that is added to `features` later (`REPLICATION`, `FULLTEXT`,
   `DQ`, `POLYBASE`, `ADVANCEDANALYTICS`). A sub-feature that
   setup did not record although it succeeded is an error, and setup does not
-  run for it again while its record stays the same. An existing engine without
+  run for it again while its record stays the same. A requested sub-feature, or
+  the engine, that setup recorded as not completely installed (a value other
+  than 1) is an error too, and setup does not start for it: the error names
+  the recorded value and gives the `setup.exe` command that uninstalls it, and
+  the next run installs it again. `POLYBASE` on SQL Server 2022 can only be
+  installed by an administrator account: setup fails for SYSTEM, so adding it
+  to an existing engine is refused then before setup starts. The engine
+  restarts after `POLYBASE` is added to it. A machine can have it on one
+  instance only. An existing engine without
   `sqlcmd` gets it before anything is compared. Analysis Services takes `as_server_mode`, `as_collation`, `as_sysadmin_accounts`
   and `as_data_dir`/`as_log_dir`/`as_temp_dir`/`as_backup_dir`; an AS-only
   install gets no engine options. Linux derives the repository from
@@ -1912,6 +1925,13 @@ wins.
   the old behaviour, for example for a remote engine with a self-signed
   certificate. An explicit `false` is now also enforced by go-sqlcmd and the
   ODBC `sqlcmd` before version 18, which did not validate without `-N`.
+
+**Behaviour change:** an `instance` step whose database engine, or a
+sub-feature in `features`, was left not completely installed by an earlier
+setup run is an error now. It used to give at most a warning, and the step
+could be green. Run the uninstall command
+that the error gives, and then the step again. For the engine this removes the
+instance, so back up its databases first.
 
 **Not changed in place.** These differences are reported as errors, never
 ignored:

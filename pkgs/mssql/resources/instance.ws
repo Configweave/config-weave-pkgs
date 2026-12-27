@@ -174,25 +174,72 @@ fn state_key(id: string) -> string { "HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL S
 
 // The engine sub-features that an installed engine lacks. Empty with a
 // config_file, which decides the features in place of the param, and when
-// the instance has no such record.
+// the instance has no such record. An error when setup recorded one of the
+// features, or the engine that they belong to, as not completely installed.
 fn win_missing_features(params: Value) -> Result[List[string], string] {
     let id = common::win_instance_id(instance_name(params)?)?
     if id == "" || common::param_str(params, "config_file", "") != "" { return Ok([]) }
     let key = state_key(id)
-    if registry::read(key, "SQL_Engine_Core_Inst")?.is_none() { return Ok([]) }
+    let features = feature_list(params)?
+    let Some(core) = registry::read(key, "SQL_Engine_Core_Inst")? else { return Ok([]) }
     let out = []
-    for f in feature_list(params)? {
+    let broken = []
+    if core.as_int().unwrap_or(1) != 1 && features.any(|f| component_of(f) == "SQL") {
+        broken.push(["SQLENGINE", "SQL_Engine_Core_Inst", str(core.as_int().unwrap_or(1))])
+    }
+    for f in features {
         let name = recorded_name(f)
         if name == "" { continue }
         match registry::read(key, name)? {
             None => out.push(f),
-            // Setup does not add a feature again that it has recorded.
-            Some(v) => if v.as_int().unwrap_or(1) != 1 {
-                log::warn("SQL Server setup recorded " + f + " as not completely installed (" + key + "\\" + name + "); repair the instance with setup")
+            Some(v) => {
+                let n = v.as_int().unwrap_or(1)
+                if n != 1 { broken.push([f, name, str(n)]) }
             }
         }
     }
+    if !broken.is_empty() { return Err(incomplete_error(params, key, broken)?) }
     Ok(out)
+}
+
+// `broken` has [feature, recorded name, recorded value]. Setup does not add a
+// feature again that it has recorded, and its repair leaves a half installed
+// POLYBASE as it is, so the way out is to uninstall it. The engine goes with
+// all its sub-features.
+fn incomplete_error(params: Value, key: string, broken: List[List[string]]) -> Result[string, string] {
+    let names = broken.map(|b| b[0] + " (" + b[1] + " = " + b[2] + ")").join(", ")
+    let remove = broken.map(|b| b[0])
+    let engine = remove.contains("SQLENGINE")
+    if engine {
+        remove = ["SQLENGINE"]
+        for f in ["FULLTEXT", "REPLICATION", "DQ", "POLYBASE", "ADVANCEDANALYTICS"] {
+            if registry::read(key, recorded_name(f))?.is_some() { remove.push(f) }
+        }
+    }
+    Ok("SQL Server setup recorded " + names + " under " + key + ", where any value but 1 means not completely installed. Setup does not install it again in this state, so config-weave does not start it. Run SQL Server's setup.exe with '/Q /ACTION=Uninstall /INSTANCENAME=" +
+        instance_name(params)? + " /FEATURES=" + remove.join(",") + "'" +
+        (if engine { ", which removes the database engine of this instance (back up its databases first)" } else { "" }) +
+        ", restart Windows if setup exits with 3010, and run config-weave again" +
+        (if remove.contains("POLYBASE") { ". SQL Server 2022 setup installs POLYBASE only for an administrator account, not for SYSTEM" } else { "" }))
+}
+
+// --- POLYBASE on SQL Server 2022 ---
+//
+// Setup fails on FEATURES=POLYBASE alone, so SQLENGINE goes with it, also
+// when the engine is there already. It gives rights in the PolyBase databases
+// to the account that runs it, and builds a name for SYSTEM that does not
+// exist (WORKGROUP\SYSTEM); then it fails with the feature half installed.
+
+fn win_adds_polybase(params: Value, added: List[string]) -> Result[bool, string] {
+    Ok(added.contains("POLYBASE") && common::win_instance_id(instance_name(params)?)?.starts_with("MSSQL16."))
+}
+
+fn win_refuse_polybase(params: Value, added: List[string]) -> Result[unit, string] {
+    if !win_adds_polybase(params, added)? { return Ok(()) }
+    let out = shell::powershell("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value", Value::Null)?
+    if !out.success { return Err(common::cmd_error("reading the account of this run", out)) }
+    if out.stdout.trim() != "S-1-5-18" { return Ok(()) }
+    Err("SQL Server 2022 setup cannot add POLYBASE to instance " + instance_name(params)? + " when it runs as SYSTEM, the account of this run: it fails and leaves the feature half installed. Setup was not started. Run config-weave once as an administrator account that is a sysadmin of the instance, or remove POLYBASE from 'features'")
 }
 
 // --- features that setup does not record ---
@@ -580,6 +627,9 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
     let split = win_split_components(params)?
     let wanted = components(params)?
     let engine = wanted.contains("SQL")
+    // Both refuse what setup cannot do, so they come before any change.
+    let added = win_missing_features(params)?
+    win_refuse_polybase(params, added)?
     if split[0].contains("SQL") && common::param_bool(params, "install_tools", true) && !tools_installed() {
         // check could not compare the collation and the edition without
         // sqlcmd. A difference is an error, so it comes before any change;
@@ -590,13 +640,13 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
             ()
         }
     }
-    let added = win_missing_features(params)?
     if !split[1].is_empty() || !added.is_empty() {
         // A new instance gets every feature; an existing one only the
         // features of its missing components and the engine sub-features it
         // lacks (shared features were installed with it).
         let all = feature_list(params)?
         let features = if split[0].is_empty() { all } else { all.filter(|f| split[1].contains(component_of(f)) || added.contains(f)) }
+        if win_adds_polybase(params, added)? && !features.contains("SQLENGINE") { features.insert(0, "SQLENGINE") }
         if !split[0].is_empty() && common::param_str(params, "config_file", "") != "" {
             return Err("instance " + inst + " lacks " + split[1].map(|c| component_label(c)).join(" and ") +
                 ", but config_file replaces the generated setup options, so config-weave cannot add only those features; add them to the instance yourself")
@@ -609,6 +659,9 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
             if engine && common::param_bool(params, "install_tools", true) && !tools_installed() { win_install_tools(params)? }
             return Ok(r)
         }
+        // Setup leaves the engine running, and it sees PolyBase only once it
+        // has started again.
+        if win_adds_polybase(params, added)? { common::restart_wanted(common::win_service_name(inst))? }
     }
     if wanted.contains("OLAP") { as_apply(params)? }
     if !engine { return Ok(ApplyResult::Success) }
@@ -624,7 +677,9 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
         registry::write(r[1], r[2], v, r[3])?
     }
     if restart {
-        log::info("restarting " + svc + " to apply " + (if reg.is_empty() { "the settings of an earlier run" } else { reg.map(|r| r[0]).join(", ") }))
+        let why = reg.map(|r| r[0])
+        if win_adds_polybase(params, added)? { why.push("POLYBASE") }
+        log::info("restarting " + svc + " to apply " + (if why.is_empty() { "the settings of an earlier run" } else { why.join(", ") }))
         common::win_restart_engine(inst)?
         common::wait_for_engine(conn(params)?, 120)?
     } else if !common::dependents_left(svc)?.is_empty() {
