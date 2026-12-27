@@ -3,7 +3,7 @@ package "linux_files" {
 
   resource "file" {
     description = "Ensure a file exists with exact content or fetched from a URL, or is absent. Content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes; a target that is not a regular file is an error. Another hard link of the file keeps the old content. Content that is not valid UTF-8 counts as drift and is replaced. Check runs no shell command unless mode, owner or group is set."
-    script = "resources/file.ws"
+    script = "resources/file.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
     param "ensure" {
@@ -26,7 +26,7 @@ package "linux_files" {
 
   resource "template" {
     description = "Render a Tera template to a file with exact content, or ensure the file is absent. Rendered content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes; a target that is not a regular file is an error. Another hard link of the file keeps the old content. Existing content that differs, or is not valid UTF-8, is drift"
-    script = "resources/template.ws"
+    script = "resources/template.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
     param "ensure" {
@@ -46,7 +46,7 @@ package "linux_files" {
 
   resource "directory" {
     description = "Ensure a directory exists, including missing parents, or is absent. Removal is recursive and refuses / and every top-level directory (/etc, /usr, /var, /home, ...). mode, owner and group apply to the directory itself, not its contents, and only the last path component gets them"
-    script = "resources/directory.ws"
+    script = "resources/directory.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute directory path (no .. segments)" type = "string" required = true }
     param "ensure" {
@@ -64,7 +64,7 @@ package "linux_files" {
 
   resource "symlink" {
     description = "Ensure a symbolic or hard link points at a target, or is absent. Whatever is at path is replaced (a dangling symlink included), except a directory, which is an error. A symlink may point at a target that does not exist yet; a hard link's target must be an existing file"
-    script = "resources/symlink.ws"
+    script = "resources/symlink.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute link path (no .. segments)" type = "string" required = true }
     param "ensure" {
@@ -81,7 +81,7 @@ package "linux_files" {
 
   resource "archive_extracted" {
     description = "Ensure a local archive has been extracted into a directory, or that the directory is absent. dest/.config-weave-archive records the SHA-256 of the archive last extracted: a dest without it (even a non-empty one) is extracted into, and a changed src is extracted again over the top. Re-extraction overwrites files the archive contains and leaves any others in place. src must still exist on later runs, since its digest is what is compared"
-    script = "resources/archive_extracted.ws"
+    script = "resources/archive_extracted.jrh"
     concurrency = "parallel"
     param "src" { description = "Absolute path of a local archive (.zip, .tar.gz, .tgz); required when ensure is :present" type = "string" default = "" }
     param "dest" { description = "Absolute destination directory (no .. segments)" type = "string" required = true }
@@ -101,7 +101,7 @@ package "linux_files" {
 
   resource "permissions" {
     description = "Ensure owner, group and mode on an existing path (not recursive). A symlink at path is followed: the target's attributes are compared and changed. A missing path is reported as not configured, and is an error when the step is applied"
-    script = "resources/permissions.ws"
+    script = "resources/permissions.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute target path (no .. segments)" type = "string" required = true }
     param "mode" { description = "Optional mode as 3 or 4 octal digits such as 0640 or 2775; symbolic modes are rejected" type = "string" default = "" }
@@ -111,7 +111,7 @@ package "linux_files" {
 
   resource "line_in_file" {
     description = "Ensure one literal line is in a text file exactly once, or in it nowhere. Lines are compared whole and byte for byte (no regex, no trimming; a line ending in CR does not match). :present appends the line when it is missing and collapses duplicate matches to the first one; :absent removes every match. Other lines keep their content and order. Newline policy: a file that already holds the right lines is never rewritten, so a missing final newline alone is not drift; every write ends the file with a newline, and removing the only line leaves an empty file. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through. A file that is not valid UTF-8 text, or a directory at path, is an error. Steps of line_in_file, block_in_file and file_substitution run one at a time, so several can edit one file; use requires when their order matters, and always between one of them and another resource on the same file, such as file, template or permissions"
-    script = "resources/line_in_file.ws"
+    script = "resources/line_in_file.jrh"
     // read-modify-write on one file: parallel steps lose edits
     concurrency = "exclusive"
     lock = "file-edit"
@@ -130,7 +130,7 @@ package "linux_files" {
 
   resource "block_in_file" {
     description = "Ensure one managed block of lines is in a text file between the marker lines '# BEGIN <marker_label>' and '# END <marker_label>', or is gone with its markers. :present appends the block when the file has none and replaces only the lines between its own markers; :absent removes the block and both markers. Text outside the block, and blocks with other labels, keep their bytes and order. Markers are whole lines compared byte for byte (a marker with extra spaces or a trailing CR is ordinary text). Malformed markers are an error and the file is left untouched: a BEGIN without a later END, an END without an earlier BEGIN, or more than one BEGIN or END line for the label (nested or duplicate blocks). Newline policy: one trailing newline of block is dropped, so 'a' and 'a\\n' are the same block; a file that already holds the wanted state is never rewritten, so a missing final newline alone is not drift; every write ends the file with a newline, and removing a block that was the whole file leaves an empty file. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through. A file that is not valid UTF-8 text, or a directory at path, is an error. Steps of line_in_file, block_in_file and file_substitution run one at a time, so several can edit one file; use requires when their order matters, and always between one of them and another resource on the same file, such as file, template or permissions"
-    script = "resources/block_in_file.ws"
+    script = "resources/block_in_file.jrh"
     concurrency = "exclusive"
     lock = "file-edit"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
@@ -149,7 +149,7 @@ package "linux_files" {
 
   resource "file_substitution" {
     description = "Replace every match of a regular expression in an existing text file. Every byte outside a match is kept, the final-newline state included; a file with no match is already configured. The substitution must be a fixed point: when applying it to its own output would change that output again (pattern a with replacement aa), the step is an error, in check and in apply, and nothing is written. So a stable substitution converges, and a growing one is rejected instead of rewriting the file on every run. There is no ensure param: a substitution has no inverse, and an empty replacement deletes the matched text. A missing path is an error at apply (check reports it as not configured, so a check-only run does not fail on a file an earlier step creates); a directory at path, a file that is not valid UTF-8 text and an invalid pattern are errors. Writes go to a temp file beside the target and are renamed into place, keeping the file's owner, group and mode; a symlink at path is written through and its target keeps its owner, group and mode. Check is read-only. Steps of line_in_file, block_in_file and file_substitution run one at a time, so several can edit one file; use requires when their order matters, and always between one of them and another resource on the same file, such as file, template or permissions"
-    script = "resources/file_substitution.ws"
+    script = "resources/file_substitution.jrh"
     concurrency = "exclusive"
     lock = "file-edit"
     param "path" { description = "Absolute path of an existing text file (no .. segments)" type = "string" required = true }
@@ -159,7 +159,7 @@ package "linux_files" {
 
   gatherer "path_stat" {
     description = "Report a path's existence, type, size and mode. Describes the path itself and never follows a symlink: a dangling symlink exists, and a symlink to a directory reports is_symlink rather than is_dir"
-    script = "gatherers/path_stat.ws"
+    script = "gatherers/path_stat.jrh"
     returns "path" { description = "The path that was examined" type = "string" }
     returns "exists" { description = "True when anything is at the path, a dangling symlink included" type = "bool" }
     returns "size" { description = "Size in bytes of the path itself (only when exists)" type = "int" }
@@ -175,7 +175,7 @@ package "linux_files" {
 
   gatherer "paths_matching" {
     description = "List files under a root matching a glob pattern"
-    script = "gatherers/paths_matching.ws"
+    script = "gatherers/paths_matching.jrh"
     returns "root" { description = "The root the glob ran under" type = "string" }
     returns "pattern" { description = "The glob pattern" type = "string" }
     returns "count" { description = "Number of matches" type = "int" }
@@ -191,7 +191,7 @@ package "linux_files" {
     // binary.txt starts as non-UTF-8 bytes, which fs::read cannot decode;
     // keep.txt has an owner and mode the playbook does not manage.
     setup = "mkdir -p /tmp/cw-files && chmod 700 /tmp/cw-files && printf '\\377\\376\\n' > /tmp/cw-files/binary.txt && printf 'old\\n' > /tmp/cw-files/keep.txt && chown 65534:65534 /tmp/cw-files/keep.txt && chmod 604 /tmp/cw-files/keep.txt && ln -s /etc/hostname /tmp/cw-files/retarget.txt && ln -s /tmp/cw-files/gone /tmp/cw-files/dangling.txt"
-    verify = "tests/files_verify.ws"
+    verify = "tests/files_verify.jrh"
 
     step "dir" {
       description = "Create directory"
@@ -263,7 +263,7 @@ package "linux_files" {
     image = "debian:12"
     group = "files"
     setup = "mkdir -p /tmp/cw-tmpl && printf '# stale\\n' > /tmp/cw-tmpl/app.conf && chmod 600 /tmp/cw-tmpl/app.conf && echo old > /tmp/cw-tmpl/old.conf"
-    verify = "tests/template_verify.ws"
+    verify = "tests/template_verify.jrh"
 
     step "tmpl" {
       description = "Render a Tera template"
@@ -299,7 +299,7 @@ TMPL
     image = "debian:12"
     group = "files"
     setup = "echo delete-me > /tmp/cw-del.txt; mkdir -p /tmp/cw-rmdir/sub; echo x > /tmp/cw-rmdir/sub/f.txt; ln -s /tmp/cw-del.txt /tmp/cw-oldlink; echo keep > /tmp/cw-hard-src.txt; ln /tmp/cw-hard-src.txt /tmp/cw-hard-link.txt; ln -s /tmp/cw-nowhere /tmp/cw-dangling-rm; mkdir -p /tmp/cw-arch-src; echo hi > /tmp/cw-arch-src/inside.txt; mkdir -p /tmp/cw-arch-src/sub; echo deep > /tmp/cw-arch-src/sub/deep.txt; tar -C /tmp/cw-arch-src -czf /tmp/cw-arch.tar.gz inside.txt sub; mkdir -p /tmp/cw-prepop; echo mine > /tmp/cw-prepop/existing.txt; mkdir -p /tmp/cw-changed; echo stale > /tmp/cw-changed/inside.txt; echo 0000 > /tmp/cw-changed/.config-weave-archive; mkdir -p /tmp/cw-arch-rm/x; echo y > /tmp/cw-arch-rm/x/y.txt; { id cwuser >/dev/null 2>&1 || useradd -u 1234 -U -M cwuser; }"
-    verify = "tests/removals_verify.ws"
+    verify = "tests/removals_verify.jrh"
 
     gather "seed_stat" {
       description = "Stat the seed file created during setup"
@@ -423,7 +423,7 @@ TMPL
     image = "debian:12"
     group = "files"
     setup = "{ id cwuser >/dev/null 2>&1 || useradd -u 1234 -U -M cwuser; } && mkdir -p /tmp/cw-attrs && printf 'r\\n' > /tmp/cw-attrs/real.txt && chmod 600 /tmp/cw-attrs/real.txt && ln -s /tmp/cw-attrs/real.txt /tmp/cw-attrs/link.txt"
-    verify = "tests/attrs_verify.ws"
+    verify = "tests/attrs_verify.jrh"
 
     step "named" {
       description = "file owned by a named user and group"
@@ -477,7 +477,7 @@ TMPL
     description = "file fetches by url over local HTTP and permissions converges a mode"
     image = "python:3.12-slim"
     setup = "mkdir -p /srv/www /srv/dl && printf 'payload\\n' > /srv/www/payload.txt && printf 'old\\n' > /srv/dl/keep.txt && printf 'pay' > /srv/dl/truncated.txt && printf 'junk' > /srv/dl/.fresh.txt.cw-tmp && printf 'perm\\n' > /srv/perm.txt && chmod 664 /srv/perm.txt && cd /srv/www && (nohup python -m http.server 8080 >/tmp/http.log 2>&1 &) && sleep 1"
-    verify = "tests/download_verify.ws"
+    verify = "tests/download_verify.jrh"
 
     step "fetch" {
       description = "file fetches from the local HTTP server by url"
@@ -565,7 +565,7 @@ done
 mkdir .directory.txt.cw-tmp
 printf 'part' > .directory.txt.cw-tmp/download.part
 SETUP
-    verify = "tests/private_verify.ws"
+    verify = "tests/private_verify.jrh"
 
     step "file" {
       description = "file writes a new file"
@@ -619,7 +619,7 @@ SETUP
   // The setup puts a chown in place that logs the file it is given, and a
   // server that runs as nobody, stops halfway through each
   // download and logs which temp files it can read.
-  // tests/private_verify.ws checks both logs.
+  // tests/private_verify.jrh checks both logs.
   test "private_writes_converge" {
     description = "file and template set owner, group and mode before the content is in place, and a step that fails on its owner leaves no new file"
     image = "python:3.12-slim"
@@ -672,7 +672,7 @@ chmod 755 /usr/bin/chown
 rm -f /.vmlab/bin/chown
 sleep 1
 SETUP
-    verify = "tests/private_verify.ws"
+    verify = "tests/private_verify.jrh"
 
     step "file" {
       description = "A new file with an owner and a closed mode"
@@ -797,7 +797,7 @@ printf 'x\n' > other/mounted
 mount --bind mounted-source other/mounted
 ln -s /srv/cw-special/other/mounted mounted
 SETUP
-    verify = "tests/special_verify.ws"
+    verify = "tests/special_verify.jrh"
 
     step "sticky_file" {
       description = "A file of another user in a sticky directory gets the content and keeps its owner, group and mode"
@@ -823,14 +823,14 @@ SETUP
   // so a check or apply that shelled out to it would fail.
   // Seeds owners that no passwd entry names (numeric ids only). The symlink's
   // owner differs from its target's, and the dangling link has its own owner.
-  // tests/path_stat_verify.ws checks uid and gid of each path, and that a
+  // tests/path_stat_verify.jrh checks uid and gid of each path, and that a
   // missing path reports neither key. No resource steps.
   test "path_stat_ownership" {
     description = "path_stat reports the numeric uid and gid of the path itself, a link's own owner and not its target's, and no ids for a missing path"
     image = "debian:12"
     group = "files-stat"
     setup = "mkdir -p /tmp/cw-own && printf 'f\\n' > /tmp/cw-own/file.txt && chown 3001:3002 /tmp/cw-own/file.txt && mkdir -p /tmp/cw-own/dir && chown 3003:3004 /tmp/cw-own/dir && printf 't\\n' > /tmp/cw-own/target.txt && chown 3007:3008 /tmp/cw-own/target.txt && ln -s /tmp/cw-own/target.txt /tmp/cw-own/link && chown -h 3005:3006 /tmp/cw-own/link && ln -s /tmp/cw-own/gone /tmp/cw-own/dangling && chown -h 3009:3009 /tmp/cw-own/dangling"
-    verify = "tests/path_stat_verify.ws"
+    verify = "tests/path_stat_verify.jrh"
 
     gather "own_file" {
       description = "A regular file reports its own ids"
@@ -896,14 +896,14 @@ SETUP
 
   // Seeds: duplicates with a prefix look-alike (ab), a file with no final
   // newline and an unmanaged owner and mode, a symlink to a 0600 file, and
-  // files that already hold the wanted state. tests/line_verify.ws checks
+  // files that already hold the wanted state. tests/line_verify.jrh checks
   // the bytes, the attributes and that the symlink survives.
   test "line_edits_converge" {
     description = "line_in_file appends, collapses duplicates, removes every match, creates files and keeps attributes and symlinks"
     image = "debian:12"
     group = "files"
     setup = "mkdir -p /tmp/cw-line && cd /tmp/cw-line && printf 'a\\nkeep=1\\na\\nab\\na\\n' > dup.conf && printf 'x\\ny' > append.conf && chown 65534:65534 append.conf && chmod 640 append.conf && printf 'one\\ntwo\\n' > exact.conf && printf 'only' > nonl.conf && printf 'p\\nq\\np\\n p\\np \\n' > rm.conf && printf 'q\\n' > rm_none.conf && printf 'p\\n' > last.conf && printf 'r\\n' > real.conf && chown 65534:65534 real.conf && chmod 600 real.conf && ln -s /tmp/cw-line/real.conf link.conf"
-    verify = "tests/line_verify.ws"
+    verify = "tests/line_verify.jrh"
 
     step "dup" {
       description = "Duplicate matches collapse to the first; unrelated lines keep their order"
@@ -979,14 +979,14 @@ SETUP
 
   // Every step edits the one file, and no step has requires. jobs lets
   // config-weave start them at once: the default is one worker for each CPU,
-  // and the test container has one. tests/shared_file_verify.ws checks that
+  // and the test container has one. tests/shared_file_verify.jrh checks that
   // each edit is in the file.
   test "one_file_many_edits" {
     description = "Steps of all three editing resources on one file, without requires, all take effect"
     image = "debian:12"
     group = "files"
     setup = "mkdir -p /tmp/cw-shared && printf 'keep\\nmode=old\\ndrop\\n' > /tmp/cw-shared/app.conf"
-    verify = "tests/shared_file_verify.ws"
+    verify = "tests/shared_file_verify.jrh"
     jobs = 8
 
     step "line_1" {
@@ -1055,7 +1055,7 @@ SETUP
     image = "debian:12"
     group = "files"
     setup = "mkdir -p /tmp/cw-line-bad && printf '\\377\\376\\n' > /tmp/cw-line-bad/binary.conf && printf 'k\\n' > /tmp/cw-line-bad/keep.conf"
-    verify = "tests/line_verify.ws"
+    verify = "tests/line_verify.jrh"
 
     step "empty_line" {
       description = "An empty line is rejected"
@@ -1118,14 +1118,14 @@ SETUP
   // a block between text with a tab and a look-alike marker with a
   // trailing space, a block with another label, an already-correct block
   // with no final newline, and a symlink to a 0600 file.
-  // tests/block_verify.ws checks the bytes, the attributes and that the
+  // tests/block_verify.jrh checks the bytes, the attributes and that the
   // symlink survives.
   test "blocks_converge" {
     description = "block_in_file appends, replaces only its own block, removes blocks with their markers, creates files and keeps surrounding text, attributes and symlinks"
     image = "debian:12"
     group = "files"
     setup = "mkdir -p /tmp/cw-block && cd /tmp/cw-block && printf 'x\\ny' > append.conf && chown 65534:65534 append.conf && chmod 640 append.conf && printf 'head \\t\\n# BEGIN config-weave\\nold\\n# END config-weave\\n# BEGIN other\\nkeep\\n# END other\\n# BEGIN config-weave \\ntail\\n' > replace.conf && printf 'a\\n# BEGIN config-weave\\nsame\\n# END config-weave' > exact.conf && printf '# BEGIN config-weave\\nx\\n# END config-weave\\n' > label.conf && printf 'base\\n' > multi.conf && printf 'a\\n# BEGIN config-weave\\nsecret\\n# END config-weave\\nb\\n' > remove.conf && printf '# BEGIN other\\nk\\n# END other\\n' > remove_other.conf && printf '# BEGIN config-weave\\nz\\n# END config-weave\\n' > remove_whole.conf && printf 'r\\n' > real.conf && chown 65534:65534 real.conf && chmod 600 real.conf && ln -s /tmp/cw-block/real.conf link.conf"
-    verify = "tests/block_verify.ws"
+    verify = "tests/block_verify.jrh"
 
     step "append" {
       description = "A missing block is appended after a last line with no newline, keeping owner and mode"
@@ -1212,14 +1212,14 @@ SETUP
   }
 
   // Every step is an error and writes nothing, so steps that share a file
-  // need no requires. tests/block_verify.ws checks that each seeded file
+  // need no requires. tests/block_verify.jrh checks that each seeded file
   // still holds its seed bytes.
   test "block_invalid_input" {
     description = "block_in_file rejects bad blocks, labels and paths, malformed markers, directories and non-UTF-8 files, and leaves them untouched"
     image = "debian:12"
     group = "files"
     setup = "mkdir -p /tmp/cw-block-bad && cd /tmp/cw-block-bad && printf 'k\\n' > keep.conf && printf '# BEGIN config-weave\\nx\\n' > begin_only.conf && printf 'x\\n# END config-weave\\n' > end_only.conf && printf '# END config-weave\\n# BEGIN config-weave\\n' > reversed.conf && printf '# BEGIN config-weave\\n# BEGIN config-weave\\nx\\n# END config-weave\\n# END config-weave\\n' > nested.conf && printf '# BEGIN config-weave\\na\\n# END config-weave\\n# BEGIN config-weave\\nb\\n# END config-weave\\n' > duplicate.conf && printf '\\377\\376\\n' > binary.conf"
-    verify = "tests/block_verify.ws"
+    verify = "tests/block_verify.jrh"
 
     step "empty_block" {
       description = "An empty block is rejected with :present"
@@ -1328,14 +1328,14 @@ SETUP
   }
 
   // One substitution per file, each initial state seeded in setup.
-  // tests/substitution_verify.ws checks the bytes, the attributes and that
+  // tests/substitution_verify.jrh checks the bytes, the attributes and that
   // the symlink survives.
   test "substitution_converges" {
     description = "file_substitution replaces every match with captures, deletes, spans lines, keeps unmatched bytes, the final-newline state, attributes and symlinks, and leaves no-match and already-substituted files alone"
     image = "debian:12"
     group = "files-substitution"
     setup = "mkdir -p /tmp/cw-sub && cd /tmp/cw-sub && printf '# head\\na = 1\\nb = 2\\nc=3\\n' > captures.conf && printf 'mail user@old.example\\nadmin@old.example\\n' > named.conf && printf 'keep # note\\nplain\\nline # other\\n' > delete.conf && printf 'a\\nBEGIN\\nx\\ny\\nEND\\nb\\n' > multiline.conf && printf 'x=old' > nonl.conf && printf 'level=debug\\n' > attrs.conf && chown 65534:65534 attrs.conf && chmod 640 attrs.conf && printf 'level=debug\\n' > real.conf && chown 65534:65534 real.conf && chmod 600 real.conf && ln -s /tmp/cw-sub/real.conf link.conf && printf 'nothing here\\n' > nomatch.conf && printf 'a=1\\nb=2\\n' > done.conf"
-    verify = "tests/substitution_verify.ws"
+    verify = "tests/substitution_verify.jrh"
 
     step "captures" {
       description = "Every match is replaced and numbered groups expand; (?m) anchors at lines; unmatched lines keep their bytes"
@@ -1395,14 +1395,14 @@ SETUP
   }
 
   // Every step is an error and writes nothing, so steps that share a file
-  // need no requires. tests/substitution_verify.ws checks that each seeded
+  // need no requires. tests/substitution_verify.jrh checks that each seeded
   // file still holds its seed bytes and that the symlink is still one.
   test "substitution_invalid_input" {
     description = "file_substitution rejects substitutions that do not converge, invalid and empty patterns, bad and missing paths, directories and non-UTF-8 files, and leaves them untouched"
     image = "debian:12"
     group = "files-substitution"
     setup = "mkdir -p /tmp/cw-sub-bad && cd /tmp/cw-sub-bad && printf 'a\\n' > grow.conf && printf 'abc\\n' > empty_match.conf && printf 'a\\n' > real.conf && chmod 600 real.conf && ln -s /tmp/cw-sub-bad/real.conf link.conf && printf 'k\\n' > keep.conf && printf '\\377\\376\\n' > binary.conf"
-    verify = "tests/substitution_verify.ws"
+    verify = "tests/substitution_verify.jrh"
 
     step "grows" {
       description = "a -> aa changes its own output again, so it is an error and the file is not written"

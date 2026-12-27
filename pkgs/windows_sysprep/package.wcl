@@ -28,7 +28,7 @@ package "windows_sysprep" {
   // SIM saves UTF-16), is rewritten.
   resource "unattend_file" {
     description = "Ensure an unattend.xml answer file exists with the given oobeSystem settings (or verbatim content), or is absent"
-    script = "resources/unattend_file.ws"
+    script = "resources/unattend_file.jrh"
     concurrency = "parallel"
     param "path" { description = "Absolute path of the answer file; the default is where sysprep auto-discovers it" type = "string" default = "C:\\Windows\\System32\\Sysprep\\unattend.xml" }
     param "ensure" {
@@ -71,7 +71,7 @@ package "windows_sysprep" {
     description = "unattend_file renders escaped oobeSystem XML with hidden passwords, honors the content escape hatch, and converges"
     image = "debian:12"
     setup = "mkdir -p /tmp/cw-unattend && printf '\\377\\376<\\000u\\000/\\000>\\000' > /tmp/cw-unattend/drift.xml && echo old > /tmp/cw-unattend/old.xml"
-    verify = "tests/unattend_verify.ws"
+    verify = "tests/unattend_verify.jrh"
 
     step "full" {
       description = "All structured params, including characters that need XML escaping"
@@ -177,7 +177,7 @@ package "windows_sysprep" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command Set-Content -LiteralPath C:\\Windows\\System32\\Sysprep\\unattend.xml -Value drift -Encoding Unicode & mkdir C:\\cw-sysprep >nul 2>&1 & echo old> C:\\cw-sysprep\\old.xml"
-    verify = "tests/unattend_windows_verify.ws"
+    verify = "tests/unattend_windows_verify.jrh"
 
     step "sysprep_path" {
       description = "Write the answer file where sysprep discovers it, replacing a UTF-16 file"
@@ -202,7 +202,7 @@ package "windows_sysprep" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "powershell -NoProfile -Command Set-Content -LiteralPath C:\\Windows\\System32\\Sysprep\\unattend.xml -Value drift -Encoding Unicode & mkdir C:\\cw-sysprep >nul 2>&1 & echo old> C:\\cw-sysprep\\old.xml"
-    verify = "tests/unattend_windows_verify.ws"
+    verify = "tests/unattend_windows_verify.jrh"
 
     step "sysprep_path" {
       description = "Write the answer file where sysprep discovers it, replacing a UTF-16 file"

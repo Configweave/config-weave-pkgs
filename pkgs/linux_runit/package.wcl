@@ -8,7 +8,7 @@ package "linux_runit" {
   // service without supplying a run script.
   resource "service" {
     description = "Ensure a runit service's run script, service-directory link and running state. The run script must be executable by everyone (a missing exec bit is restored with chmod a+x). Running state needs the service linked and a runsvdir supervising service_dir; `state = :running` on a service that stays unlinked is an error. When `run` is set and `state` is :running, a service started before its run script last changed is restarted with sv restart. A host without sv is reported as not configured, and is an error when the step is applied"
-    script = "resources/service.ws"
+    script = "resources/service.jrh"
     concurrency = "exclusive"
     param "name" { description = "Service name, and the directory name under sv_dir and link name under service_dir: no '/', '\\', whitespace or glob characters, and no leading '.' or '-'" type = "string" required = true }
     param "ensure" {
@@ -73,7 +73,7 @@ sv status /var/service/cw-stale | sed 's/.*(pid \([0-9]*\)).*/\1/' > /run/cw-sta
 # cw-stale's run script changes after the start, with the content the step wants.
 sleep 3 && touch /etc/sv/cw-stale/run
 SH
-    verify = "tests/service_verify.ws"
+    verify = "tests/service_verify.jrh"
 
     // cw-stop is supervised and running after setup, so stopping it is a
     // real convergence rather than a no-op.

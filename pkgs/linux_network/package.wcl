@@ -3,7 +3,7 @@ package "linux_network" {
 
   resource "hosts_entry" {
     description = "Ensure /etc/hosts has exactly one line for an address, mapping it to exactly the given names in order, or no line for it. Lines are matched on their first field, so whitespace and trailing comments do not matter; a line for the address with other names is rewritten in place and further lines for it are removed. The address is compared as written (::1 and 0::1 are different addresses), and a name listed under another address is left alone. The file is rewritten in place, not renamed over, because container runtimes bind-mount it"
-    script = "resources/hosts_entry.ws"
+    script = "resources/hosts_entry.jrh"
     // read-modify-write on the shared /etc/hosts — parallel steps lose updates
     concurrency = "exclusive"
     param "ip" { description = "IP address, the line's first field" type = "string" required = true }
@@ -20,7 +20,7 @@ package "linux_network" {
 
   resource "firewalld_rule" {
     description = "Ensure a firewalld rule (service, port, source or rich rule) is present or absent in a zone. firewall-cmd needs the firewalld daemon running, for the saved configuration too, so start the service first. A firewalld that is not installed or not running, and a zone or service that is not defined, are reported as not configured, and are an error when the step is applied. With permanent = true (the default) the rule is managed in both the running firewall and the saved configuration, so it takes effect now and survives a reload or reboot; each is checked and only the one that differs is changed. With permanent = false only the running firewall is touched, and a reload restores the saved rules"
-    script = "resources/firewalld_rule.ws"
+    script = "resources/firewalld_rule.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -40,7 +40,7 @@ package "linux_network" {
 
   resource "ufw_rule" {
     description = "Ensure a ufw rule is recorded or deleted. Presence is read from ufw show added, so it works while ufw is inactive; enabling the firewall is not managed here. ufw needs a working iptables backend. A ufw that is not installed is reported as not configured, and is an error when the step is applied"
-    script = "resources/ufw_rule.ws"
+    script = "resources/ufw_rule.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -70,7 +70,7 @@ package "linux_network" {
   // only the ruleset in the kernel; nftables_saved makes it last.
   resource "nftables_table" {
     description = "Ensure an nftables table exists or is absent in the running ruleset. The change is lost at a reboot unless an nftables_saved step follows. A host without nft is reported as not configured, and is an error when the step is applied"
-    script = "resources/nftables_table.ws"
+    script = "resources/nftables_table.jrh"
     concurrency = "global"
     param "family" {
       description = "Address family"
@@ -97,7 +97,7 @@ package "linux_network" {
 
   resource "nftables_chain" {
     description = "Ensure an nftables chain exists with the given shape, or is absent, in the running ruleset. The change is lost at a reboot unless an nftables_saved step follows. A base chain is compared on type, hook, priority and (when set) policy, read from nft -j. A policy change is made in place; a different type, hook or priority, or turning a regular chain into a base chain or back, deletes and recreates the chain, which drops its rules, so nftables_rule steps for the chain should require this step to add them back. Removal flushes the chain first; a chain another rule still jumps to cannot be removed. A host without nft is reported as not configured, and is an error when the step is applied"
-    script = "resources/nftables_chain.ws"
+    script = "resources/nftables_chain.jrh"
     concurrency = "global"
     param "family" {
       description = "Address family"
@@ -151,7 +151,7 @@ package "linux_network" {
 
   resource "nftables_rule" {
     description = "Ensure an nftables rule is present in or absent from a chain in the running ruleset. The change is lost at a reboot unless an nftables_saved step follows. Rules are compared as text against nft -a list chain, ignoring whitespace and the state of stateful statements (counter packets/bytes, quota used), so write the rule as nft prints it back. When nft stores an added rule in another form (tcp dport ssh becomes tcp dport 22, limit gains burst 5 packets), apply takes it out again and fails, naming the form to use. :absent deletes every copy of the rule. A missing chain or table means the rule is absent. A host without nft is reported as not configured, and is an error when the step is applied"
-    script = "resources/nftables_rule.ws"
+    script = "resources/nftables_rule.jrh"
     concurrency = "global"
     param "family" {
       description = "Address family"
@@ -180,7 +180,7 @@ package "linux_network" {
 
   resource "nftables_saved" {
     description = "Ensure the running nftables ruleset comes back after a reboot: it is saved to the file that nftables.service loads (/etc/nftables.conf on Debian, Ubuntu and Arch, /etc/sysconfig/nftables.conf on Fedora and RHEL; read from the unit) and the service is enabled. Use one step per play and let it require every nftables_table, nftables_chain and nftables_rule step, so that it saves their result. The whole ruleset is saved, with the tables of other programs, and it replaces what the file held, so rules that are only in the file are lost; do not use it on a host where firewalld, ufw or Docker manages rules. Counter and quota values are not saved. Set elements are, so a set that packets fill makes the step save again when it changed. The service is enabled but not started, and the running rules are not touched. Needs systemd. A host without nft or nftables.service is reported as not configured, and is an error when the step is applied"
-    script = "resources/nftables_saved.ws"
+    script = "resources/nftables_saved.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -200,7 +200,7 @@ package "linux_network" {
     // with a comment); .30 is already right but spaced differently; .40 is
     // removed.
     setup = "grep -q cw-old /etc/hosts || printf '192.0.2.20 cw-old.local cw-old\\n# keep me\\n192.0.2.20\\tcw-old2   # stale\\n192.0.2.30   cw-spaced\\tcw-sp # ok\\n192.0.2.40 cw-gone\\n' >> /etc/hosts"
-    verify = "tests/network_verify.ws"
+    verify = "tests/network_verify.jrh"
 
     step "hosts" {
       description = "Add a hosts entry"
@@ -243,7 +243,7 @@ package "linux_network" {
     description = "nftables tables, chains and rules are created, reshaped and removed"
     template = "x86_64/ubuntu-24.04"
     setup = "printf 'add table ip cwgone\\nadd table inet cwseed\\nadd chain inet cwseed seedfwd { type filter hook forward priority 0; policy drop; }\\nadd rule inet cwseed seedfwd tcp dport 2222 counter accept\\nadd rule inet cwseed seedfwd udp dport 5353 counter drop\\nadd rule inet cwseed seedfwd udp dport 5353 counter drop\\nadd chain inet cwseed reshape { type filter hook forward priority 10; }\\nadd rule inet cwseed reshape counter\\nadd chain inet cwseed doomed\\nadd rule inet cwseed doomed counter accept\\n' | nft -f -"
-    verify = "tests/nftables_verify.ws"
+    verify = "tests/nftables_verify.jrh"
 
     step "table" {
       description = "Create an nftables table"
@@ -351,7 +351,7 @@ package "linux_network" {
   scenario "nftables_reboot" {
     description = "nftables_saved brings the ruleset back after a reboot on Ubuntu and Fedora, finds a rule that is not saved yet, refuses a masked service, and with ensure = :absent no rules are loaded at boot"
     lab = "tests/nft-lab"
-    script = "tests/nftables_reboot.ws"
+    script = "tests/nftables_reboot.jrh"
   }
 
   // ufw only needs an iptables backend, and the container kernel has the
@@ -361,7 +361,7 @@ package "linux_network" {
     image = "debian:12"
     group = "network"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; command -v ufw >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw >/dev/null) && update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null && ufw allow 7070/tcp >/dev/null 2>&1 && ufw allow from 198.51.100.0/24 to any port 9094 proto tcp >/dev/null 2>&1 && ufw allow from 198.51.100.6 to any port 9096 proto tcp >/dev/null 2>&1 && ufw deny from 10.1.0.0/16 to any app SSH >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -q 'ufw allow 7070/tcp'"
-    verify = "tests/ufw_verify.ws"
+    verify = "tests/ufw_verify.jrh"
 
     step "port" {
       description = "Allow a port"
@@ -446,7 +446,7 @@ package "linux_network" {
     description = "firewalld ports, services, sources and rich rules converge in the running and saved configuration"
     template = "x86_64/fedora-44"
     setup = "dnf install -y -q firewalld && systemctl start firewalld && firewall-cmd --permanent --add-service=http && firewall-cmd --add-port=7070/tcp && firewall-cmd --permanent --add-port=7070/tcp && firewall-cmd --add-rich-rule='rule family=ipv4 source address=198.51.100.0/24 reject' && firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=198.51.100.0/24 reject'"
-    verify = "tests/firewalld_verify.ws"
+    verify = "tests/firewalld_verify.jrh"
 
     step "port" {
       description = "Allow a port in the default zone"

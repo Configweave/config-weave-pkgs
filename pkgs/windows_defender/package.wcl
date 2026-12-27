@@ -11,14 +11,14 @@ package "windows_defender" {
   // run as global singletons.
   resource "realtime_protection" {
     description = "Ensure Defender real-time protection is on or off, read from the engine's effective state (Get-MpComputerStatus). Passive mode, a Group Policy value and Tamper Protection all override it, and each is reported as an error naming the cause"
-    script = "resources/realtime_protection.ws"
+    script = "resources/realtime_protection.jrh"
     concurrency = "global"
     param "enabled" { description = "Whether real-time protection should be on" type = "bool" required = true }
   }
 
   resource "exclusion" {
     description = "Ensure a Defender scan exclusion exists, or is absent"
-    script = "resources/exclusion.ws"
+    script = "resources/exclusion.jrh"
     concurrency = "global"
     param "kind" {
       description = "Which exclusion list the value belongs to"
@@ -47,7 +47,7 @@ package "windows_defender" {
   // numbers, times of day as TimeSpans).
   resource "preference" {
     description = "Ensure a single Set-MpPreference setting holds the given value, compared in the setting's own type"
-    script = "resources/preference.ws"
+    script = "resources/preference.jrh"
     concurrency = "global"
     param "name" { description = "Set-MpPreference parameter name, e.g. ScanScheduleDay (letters, digits and _ only). It must also be reported by Get-MpPreference. The paired *_Ids/*_Actions settings are refused" type = "string" required = true }
     param "value" { description = "Desired value as text, converted to the setting's type: booleans as true/false (any case, $ optional, or 1/0); enums by name or number (Saturday or 7); times of day as hh:mm[:ss]; numbers in invariant culture; lists comma-separated and compared as sets (empty clears the list). Strings compare case-insensitively" type = "string" required = true }
@@ -60,7 +60,7 @@ package "windows_defender" {
     description = "A path exclusion converges; real-time protection detection works"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/defender_verify.ws"
+    verify = "tests/defender_verify.jrh"
 
     step "exclude_test_dir" {
       description = "Exclude C:\\weave-defender-test from scans"
@@ -91,7 +91,7 @@ package "windows_defender" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command Add-MpPreference -ExclusionPath 'C:\\weave-defender-test'; Add-MpPreference -ExclusionProcess 'weave-test.exe'"
-    verify = "tests/defender_removed_verify.ws"
+    verify = "tests/defender_removed_verify.jrh"
 
     step "remove_path" {
       description = "Remove the C:\\weave-defender-test path exclusion"
@@ -115,7 +115,7 @@ package "windows_defender" {
     description = "Enum, time, number, list and boolean preferences converge in their own types"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/defender_prefs_set_verify.ws"
+    verify = "tests/defender_prefs_set_verify.jrh"
 
     step "scan_day" {
       description = "Scheduled scans on Saturday, given by name"
@@ -163,7 +163,7 @@ package "windows_defender" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command Set-MpPreference -ScanScheduleDay 7 -ScanScheduleQuickScanTime 03:30:00 -ScanAvgCPULoadFactor 40 -ProxyBypass weave-a.example,weave-b.example -CheckForSignaturesBeforeRunningScan $true"
-    verify = "tests/defender_prefs_reset_verify.ws"
+    verify = "tests/defender_prefs_reset_verify.jrh"
 
     step "scan_day" {
       description = "Scheduled scans every day again, given by number"
@@ -205,7 +205,7 @@ package "windows_defender" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command Add-MpPreference -ExclusionPath C:\\weave; Set-MpPreference -DisableRealtimeMonitoring $false"
-    verify = "tests/defender_rtp_off_verify.ws"
+    verify = "tests/defender_rtp_off_verify.jrh"
 
     step "realtime_off" {
       description = "Turn real-time protection off"
@@ -219,7 +219,7 @@ package "windows_defender" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command Add-MpPreference -ExclusionPath C:\\weave; Set-MpPreference -DisableRealtimeMonitoring $true"
-    verify = "tests/defender_rtp_on_verify.ws"
+    verify = "tests/defender_rtp_on_verify.jrh"
 
     step "realtime_on" {
       description = "Turn real-time protection on"
@@ -234,7 +234,7 @@ package "windows_defender" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "powershell -NoProfile -Command Add-MpPreference -ExclusionPath C:\\weave; Set-MpPreference -DisableRealtimeMonitoring $true"
-    verify = "tests/defender_2022_verify.ws"
+    verify = "tests/defender_2022_verify.jrh"
 
     step "exclusion" {
       description = "Exclude C:\\weave-defender-2022 from scans"

@@ -7,7 +7,7 @@ package "mssql" {
 
   resource "instance" {
     description = "Install, reconcile or uninstall a SQL Server instance (Windows setup.exe, Linux mssql-server + mssql-conf), with sqlcmd. On Windows the instance is found under the Instance Names key of each component its features install: SQL for the engine, OLAP for Analysis Services, RS for the Reporting Services feature of SQL Server 2016 and older; a component or an engine sub-feature that is missing from an existing instance is added with a setup run for the missing features alone. On an existing instance it compares and fixes security mode, TCP, default directories, sysadmin accounts and the sa password (Windows engine), the Analysis Services collation, log/temp/backup directories and server administrators (Windows AS), and the edition and sa password (Linux). Collation, the Windows edition, the Linux major version, the AS server mode and the AS data directory are not changed in place: a difference is reported as an error. A restart that fails after a setting was written is done again by the next run, although the setting is right by then (a mark under HKLM\\SOFTWARE\\config-weave\\mssql\\restart records it until the service has restarted). SQL Server Agent, and any other dependent service that ran before a restart of the engine and does not start after it, is started by the next run, or that run fails with an error that names it; one that was stopped before the restart stays stopped. T-SQL comparisons connect with integrated auth on Windows (the account config-weave runs as must be sysadmin, which the default BUILTIN\\Administrators covers) and as sa on Linux"
-    script = "resources/instance.ws"
+    script = "resources/instance.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -65,7 +65,7 @@ package "mssql" {
 
   resource "analysis_services_setting" {
     description = "Set one Analysis Services server property in the instance's msmdsrv.ini, then restart the service when the value changed or an earlier restart failed. The file is found through Instance Names\\OLAP and <id>\\Setup\\SQLPath; only the setting's element changes, and the rest of the file keeps its bytes (encoding, BOM, line endings, indentation and comments). A missing element is created along the path, as SSMS does for a setting still at its default. Windows only"
-    script = "resources/analysis_services_setting.ws"
+    script = "resources/analysis_services_setting.jrh"
     concurrency = "exclusive"
     param "instance" { description = "Analysis Services instance name; MSSQLSERVER is the default instance (service MSSQLServerOLAPService), any other is MSOLAP$<instance>" type = "string" default = "MSSQLSERVER" }
     param "setting"  { description = "The property path as SSMS Server Properties shows it with 'Show Advanced (All) Properties', e.g. ThreadPool\\Process\\MaxThreads; each segment is an element under ConfigurationSettings" type = "string" required = true }
@@ -79,7 +79,7 @@ package "mssql" {
 
   resource "reporting_services" {
     description = "Install, update or uninstall SQL Server Reporting Services 2017 or later, or Power BI Report Server, from its standalone installer (/quiet /IAcceptLicenseTerms). Detected by its service (SQLServerReportingServices or PowerBIReportServer); the edition and version are compared on an installed server and changed by running the installer again (EditionUpgrade for the edition, an in-place upgrade for a newer version). The install folder cannot change in place, so a different one is an error. Exit code 3010 reports a reboot. SSRS 2016 and older is a SQL Server setup feature instead: use mssql.instance with features = RS. Configure the server with mssql.reporting_services_config. Windows only"
-    script = "resources/reporting_services.ws"
+    script = "resources/reporting_services.jrh"
     concurrency = "global"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -107,7 +107,7 @@ package "mssql" {
 
   resource "reporting_services_config" {
     description = "Configure a report server as Report Server Configuration Manager does, through its WMI provider (MSReportServer_ConfigurationSetting, whose namespace version v13 to v16 is found at run time, so SSRS 2016 to 2022 and Power BI Report Server are covered): the service account, the catalogue database (created from the provider's script when it does not exist, never dropped or upgraded), the account's RSExecRole rights on it, the database connection, the web service and web portal virtual directories and URL reservations (exactly one URL each), the enabled features, and initialisation. Every setting is compared on a configured server and only the differing ones are changed, in that order; then the service restarts and apply waits for the web service to answer. The generated SQL runs through sqlcmd on stdin. Windows only; HTTP URLs only (an HTTPS URL needs a certificate binding, which this resource does not manage)"
-    script = "resources/reporting_services_config.ws"
+    script = "resources/reporting_services_config.jrh"
     concurrency = "global"
     param "instance"          { description = "Report server instance: the RS_<instance> WMI namespace. SSRS for SSRS 2017+, PBIRS for Power BI Report Server, MSSQLSERVER or the instance name for SSRS 2016 and older" type = "string" default = "SSRS" }
     param "database_server"   { description = "SQL Server holding the catalogue, host[\\instance]" type = "string" default = "localhost" }
@@ -143,7 +143,7 @@ package "mssql" {
   //
   // MDS Configuration Manager has no command line, so both resources call the
   // classes it uses in Microsoft.MasterDataServices.Configuration.dll through
-  // reflection (lib/mds.ws). Those members are internal, so only SQL Server
+  // reflection (lib/mds.jrh). Those members are internal, so only SQL Server
   // 2019 (MDS folder 150) and older are accepted; a newer MDS is refused with
   // an error rather than guessed at. Both connect to SQL Server with
   // integrated authentication as the account config-weave runs as, which must
@@ -151,7 +151,7 @@ package "mssql" {
 
   resource "mds_database" {
     description = "Create a Master Data Services database as MDS Configuration Manager does (ConfigurationAdministration.CreateDatabase), or drop one. On an existing database it checks that it is an MDS database (mdm.tblModel), that its collation is the wanted one and that its system administrator (mdm.tblUser ID 1) is `administrator`; neither can change in place, so a difference is an error. It never upgrades an existing database. Windows only; SQL Server 2019 and older"
-    script = "resources/mds_database.ws"
+    script = "resources/mds_database.jrh"
     concurrency = "exclusive"
     param "name" { description = "Database name (letters, digits, _, - and $)" type = "string" required = true }
     param "ensure" {
@@ -171,7 +171,7 @@ package "mssql" {
 
   resource "mds_web_application" {
     description = "Create the Master Data Services web application as MDS Configuration Manager does: the pool identity added to MDS_ServiceAccounts, MDSTempDir and the web.config permissions, an IIS site with its own application pool (WebUtilities.CreateSite), the pool's db access (mds_exec) and the MDS configuration pointing web.config at the database (ApplyMdsConfiguration); or remove the site. On an existing site the HTTP binding, application pool and its identity, the group membership, the database and server web.config points at, and the pool identity's database access are compared and changed in place; the pool is recycled after every change. Fails with the list of missing IIS role services when an MDS prerequisite is not installed. Windows only; SQL Server 2019 and older"
-    script = "resources/mds_web_application.ws"
+    script = "resources/mds_web_application.jrh"
     concurrency = "exclusive"
     param "site" { description = "IIS site name" type = "string" required = true }
     param "ensure" {
@@ -204,7 +204,7 @@ package "mssql" {
 
   resource "server_setting" {
     description = "Converge an sp_configure setting. Compares the configured value, so a restart-only option (is_dynamic = 0) converges once set and logs a warning until SQL Server restarts and puts it in use. An advanced option turns 'show advanced options' on for the change and back off afterwards"
-    script = "resources/server_setting.ws"
+    script = "resources/server_setting.jrh"
     concurrency = "exclusive"
     param "name"  { description = "sp_configure setting name, e.g. 'max server memory (MB)' or 'cost threshold for parallelism'" type = "string" required = true }
     param "value" { description = "Desired integer value" type = "int" required = true }
@@ -217,7 +217,7 @@ package "mssql" {
 
   resource "login" {
     description = "Ensure a server login exists with its authentication type, password, enabled state, default database and language, password policy and server roles, or is absent. Everything is compared on an existing login; a SQL login's password through PWDCOMPARE, which needs the connecting login to be sysadmin (CONTROL SERVER)"
-    script = "resources/login.ws"
+    script = "resources/login.jrh"
     concurrency = "parallel"
     param "name" { description = "Login name (DOMAIN\\user for Windows auth)" type = "string" required = true }
     param "ensure" {
@@ -253,7 +253,7 @@ package "mssql" {
 
   resource "database" {
     description = "Ensure a database exists with the desired recovery model, collation, owner and compatibility level, or is absent (drops after forcing SINGLE_USER). All four are compared and changed on an existing database"
-    script = "resources/database.ws"
+    script = "resources/database.jrh"
     // the ensure = :absent drop path forces SINGLE_USER WITH ROLLBACK
     // IMMEDIATE, so distinct-database creates serialize too
     concurrency = "exclusive"
@@ -288,7 +288,7 @@ package "mssql" {
 
   resource "database_user" {
     description = "Ensure a database user is mapped to a login with its default schema and role memberships, or is absent. The login mapping (including an orphaned user) and default schema are compared and fixed in place with ALTER USER"
-    script = "resources/database_user.ws"
+    script = "resources/database_user.jrh"
     concurrency = "parallel"
     param "database" { description = "Database the user lives in" type = "string" required = true }
     param "name"     { description = "Database user name" type = "string" required = true }
@@ -316,7 +316,7 @@ package "mssql" {
 
   resource "server_role" {
     description = "Ensure a user-defined server role exists with its owner and members, or is absent (SQL Server 2012 and newer). Give it rights with mssql.permission. A fixed server role can be named to manage its members"
-    script = "resources/server_role.ws"
+    script = "resources/server_role.jrh"
     concurrency = "parallel"
     param "name" { description = "Server role name" type = "string" required = true }
     param "ensure" {
@@ -338,7 +338,7 @@ package "mssql" {
 
   resource "database_role" {
     description = "Ensure a user-defined database role exists with its owner and members, or is absent. Give it rights with mssql.permission. A fixed database role can be named to manage its members"
-    script = "resources/database_role.ws"
+    script = "resources/database_role.jrh"
     concurrency = "parallel"
     param "database" { description = "Database the role lives in" type = "string" required = true }
     param "name"     { description = "Database role name" type = "string" required = true }
@@ -361,7 +361,7 @@ package "mssql" {
 
   resource "permission" {
     description = "Ensure a login, user or role is granted or denied permissions on the server, a database, a schema or an object, or has no such entry. Compares the entry on that securable itself, not what the principal gets from a role, an owner or a wider scope. Permissions that are not listed are left alone, and those on single columns are not compared, but SQL Server itself drops the column entries of a permission when that permission changes on the whole object"
-    script = "resources/permission.ws"
+    script = "resources/permission.jrh"
     concurrency = "parallel"
     param "principal"   { description = "Who gets the permissions: a login or user-defined server role with scope = :server, else a user or role of the database" type = "string" required = true }
     param "permissions" { description = "Permissions as T-SQL names them, comma separated, e.g. SELECT,EXECUTE or VIEW SERVER STATE. A name that this version of SQL Server does not have for the scope is an error, and so is ALL" type = "string" required = true }
@@ -409,7 +409,7 @@ package "mssql" {
 
   resource "database_cdc" {
     description = "Enable or disable Change Data Capture on a database (capture needs SQL Server Agent running)"
-    script = "resources/database_cdc.ws"
+    script = "resources/database_cdc.jrh"
     concurrency = "exclusive"
     param "database" { description = "Database to enable or disable CDC on" type = "string" required = true }
     param "ensure" {
@@ -429,7 +429,7 @@ package "mssql" {
 
   resource "cdc_table" {
     description = "Enable a Change Data Capture instance for a table (requires database CDC already enabled), or disable it. A capture instance's role and net-changes option are fixed at creation, so a difference is an error unless recreate_on_change allows recreating it, which discards its captured changes"
-    script = "resources/cdc_table.ws"
+    script = "resources/cdc_table.jrh"
     concurrency = "exclusive"
     param "database"             { description = "Database holding the table" type = "string" required = true }
     param "schema"               { description = "Source table schema" type = "string" default = "dbo" }
@@ -459,7 +459,7 @@ package "mssql" {
 
   resource "tcp" {
     description = "Configure the TCP/IP protocol and static port, clearing any dynamic port (registry on Windows, mssql-conf on Linux), then restart the engine. On Windows the services that depend on the engine and are running (SQL Server Agent) are stopped first and started again after it, and each stop and start waits up to 300s. One that ran before the restart and does not start after it is started by the next run, or that run fails with an error that names it"
-    script = "resources/tcp.ws"
+    script = "resources/tcp.jrh"
     concurrency = "global"
     param "instance" { description = "Instance whose TCP protocol to configure (Windows; Linux has one instance)" type = "string" default = "MSSQLSERVER" }
     param "port"     { description = "Static TCP port" type = "int" default = 1433 }
@@ -473,7 +473,7 @@ package "mssql" {
 
   resource "replication_distributor" {
     description = "Configure this server as its own replication distributor with a distribution database, registered as a publisher on it, or remove all three. Setup is only complete once the publisher row exists (msdb.dbo.MSdistpublishers), so a failed sp_adddistpublisher is retried. Moving a configured publisher to another distribution database is an error: it means dropping its publications"
-    script = "resources/replication_distributor.ws"
+    script = "resources/replication_distributor.jrh"
     concurrency = "exclusive"
     param "ensure" {
       description = "Desired state: :present or :absent"
@@ -494,7 +494,7 @@ package "mssql" {
 
   resource "replication_publisher" {
     description = "Enable or disable a database for publishing, on a server whose distributor is already configured (mssql.replication_distributor)"
-    script = "resources/replication_publisher.ws"
+    script = "resources/replication_publisher.jrh"
     concurrency = "exclusive"
     param "publisher_db" { description = "Database to enable for publishing" type = "string" required = true }
     param "ensure" {
@@ -526,7 +526,7 @@ package "mssql" {
 
   resource "database_mail" {
     description = "Enable Database Mail and ensure an SMTP account linked to a mail profile, or remove them. The account's address, server, port, SSL and SMTP user are compared and updated in place. The SMTP password is kept in a credential that cannot be read back, so it is set at create and when password_revision changes"
-    script = "resources/database_mail.ws"
+    script = "resources/database_mail.jrh"
     concurrency = "exclusive"
     param "profile"       { description = "Mail profile name" type = "string" required = true }
     param "account"       { description = "Mail account name" type = "string" required = true }
@@ -558,7 +558,7 @@ package "mssql" {
 
   resource "agent_job" {
     description = "Ensure a single-step SQL Server Agent job targeted at the local server, optionally with one managed schedule, or delete it. The job's enabled state, description, owner, step (name, subsystem, command, database) and target server are compared on an existing job and fixed with sp_update_job and sp_update_jobstep; extra steps are deleted"
-    script = "resources/agent_job.ws"
+    script = "resources/agent_job.jrh"
     concurrency = "parallel"
     param "name" { description = "Job name" type = "string" required = true }
     param "ensure" {
@@ -612,7 +612,7 @@ package "mssql" {
 
   resource "availability_group" {
     description = "Enable Always On HADR (restarting the engine and waiting for it) and create an availability group with this server as its only replica, or drop the group. The mirroring endpoint's port, state and authentication and the replica's endpoint URL are compared and fixed in place; a different cluster type is an error, as it is fixed at creation. Joining more replicas is a scenario concern. On Windows, SQL Server Agent is stopped for the restart and started again; when it does not start, the next run starts it, or fails with an error that names it"
-    script = "resources/availability_group.ws"
+    script = "resources/availability_group.jrh"
     concurrency = "global"
     param "name" { description = "Availability group name" type = "string" required = true }
     param "ensure" {
@@ -648,7 +648,7 @@ package "mssql" {
 
   gatherer "instance_info" {
     description = "Report SQL Server version, edition, collation and HADR state from SERVERPROPERTY"
-    script = "gatherers/instance_info.ws"
+    script = "gatherers/instance_info.jrh"
     returns "version" { description = "SERVERPROPERTY ProductVersion" type = "string" }
     returns "edition" { description = "SERVERPROPERTY Edition" type = "string" }
     returns "product_level" { description = "SERVERPROPERTY ProductLevel (RTM, SPn)" type = "string" }
@@ -693,7 +693,7 @@ USE cw_cdc_db;
 CREATE TABLE dbo.cw_rows (id int NOT NULL PRIMARY KEY);
 SQL
 SETUP
-    verify = "tests/config_verify.ws"
+    verify = "tests/config_verify.jrh"
 
     step "memory" {
       description = "Constrain max server memory"
@@ -978,7 +978,7 @@ EXEC msdb.dbo.sysmail_add_profile_sp @profile_name = N'cw_gone_prof';
 EXEC msdb.dbo.sysmail_add_profileaccount_sp @profile_name = N'cw_gone_prof', @account_name = N'cw_gone_acct', @sequence_number = 1;
 SQL
 SETUP
-    verify = "tests/reconcile_verify.ws"
+    verify = "tests/reconcile_verify.jrh"
 
     step "setting_advanced" {
       description = "Change an advanced option; 'show advanced options' is restored to off afterwards"
@@ -1188,7 +1188,7 @@ GRANT SELECT ON dbo.t4 TO cw_multi;
 REVERT;
 SQL
 SETUP
-    verify = "tests/permissions_verify.ws"
+    verify = "tests/permissions_verify.jrh"
 
     step "server_role" {
       description = "Create a server role with an owner and a member"
@@ -1404,7 +1404,7 @@ EXEC sp_adddistributiondb @database = N'distribution', @security_mode = 1;
 CREATE DATABASE cw_pub;
 SQL
 SETUP
-    verify = "tests/replication_verify.ws"
+    verify = "tests/replication_verify.jrh"
 
     step "distributor" {
       description = "Register this server as a publisher on its own distributor"
@@ -1439,7 +1439,7 @@ CREATE DATABASE cw_pub_off;
 EXEC sp_replicationdboption @dbname = N'cw_pub_off', @optname = N'publish', @value = N'true';
 SQL
 SETUP
-    verify = "tests/replication_absent_verify.ws"
+    verify = "tests/replication_absent_verify.jrh"
 
     step "unpublish" {
       description = "Disable publishing on the seeded database"
@@ -1479,7 +1479,7 @@ DECLARE @sql nvarchar(max) = N'CREATE AVAILABILITY GROUP cw_ag_off WITH (CLUSTER
 EXEC (@sql);
 SQL
 SETUP
-    verify = "tests/availability_group_verify.ws"
+    verify = "tests/availability_group_verify.jrh"
 
     step "ag" {
       description = "Create the availability group, moving the endpoint to the wanted port"
@@ -1500,7 +1500,7 @@ SETUP
   test "linux_restart_fails" {
     description = "A restart of mssql-server that fails after the port was written is an error, and stays marked for the next run"
     image = "debian:12"
-    verify = "tests/linux_restart_fails_verify.ws"
+    verify = "tests/linux_restart_fails_verify.jrh"
     setup = <<'SETUP'
 set -e
 mkdir -p /opt/mssql/bin /var/opt/mssql
@@ -1535,7 +1535,7 @@ SETUP
   test "linux_restart_retried" {
     description = "The next run restarts mssql-server although the port in mssql.conf is right, and only once"
     image = "debian:12"
-    verify = "tests/linux_restart_retried_verify.ws"
+    verify = "tests/linux_restart_retried_verify.jrh"
     setup = <<'SETUP'
 set -e
 mkdir -p /opt/mssql/bin /var/opt/mssql
@@ -1575,7 +1575,7 @@ SETUP
     description = "Install SQL Server 2025 and mssql-tools18 on Ubuntu 24.04; verify queries the engine through the installed sqlcmd"
     template = "x86_64/ubuntu-24.04"
     memory = "6GiB"
-    verify = "tests/linux_instance_verify.ws"
+    verify = "tests/linux_instance_verify.jrh"
 
     step "instance" {
       description = "Install and set up the engine with a non-default collation"
@@ -1589,7 +1589,7 @@ SETUP
     description = "Install sqlcmd on an existing Linux engine that lacks it"
     template = "x86_64/ubuntu-24.04"
     memory = "6GiB"
-    verify = "tests/linux_instance_verify.ws"
+    verify = "tests/linux_instance_verify.jrh"
     setup = <<'SETUP'
 set -e
 curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --batch --yes --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
@@ -1614,7 +1614,7 @@ SETUP
   test "win_tools_added" {
     description = "Install sqlcmd on an existing Windows engine that lacks it, before anything else is changed"
     template = "x86_64/windows-server-2025"
-    verify = "tests/win_tools_added_verify.ws"
+    verify = "tests/win_tools_added_verify.jrh"
     setup = "reg add \"HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL\" /v CWTOOLS /d MSSQL16.CWTOOLS /f"
 
     step "tools" {
@@ -1628,7 +1628,7 @@ SETUP
   test "win_tools_added_server2022" {
     description = "On Server 2022 install sqlcmd on an existing engine that lacks it, before anything else is changed"
     template = "x86_64/windows-server-2022"
-    verify = "tests/win_tools_added_verify.ws"
+    verify = "tests/win_tools_added_verify.jrh"
     setup = "reg add \"HKLM\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL\" /v CWTOOLS /d MSSQL16.CWTOOLS /f"
 
     step "tools" {
@@ -1650,7 +1650,7 @@ curl -fsSL https://packages.microsoft.com/config/ubuntu/24.04/mssql-server-2025.
 apt-get update
 DEBIAN_FRONTEND=noninteractive ACCEPT_EULA=Y apt-get install -y mssql-server
 SETUP
-    verify = "tests/linux_instance_absent_verify.ws"
+    verify = "tests/linux_instance_absent_verify.jrh"
 
     step "remove" {
       description = "Uninstall the engine"
@@ -1671,7 +1671,7 @@ SETUP
   test "analysis_services_setting" {
     description = "Change an existing msmdsrv.ini element, create a missing one, and keep the rest of each file byte for byte"
     template = "x86_64/windows-server-2025"
-    verify = "tests/as_setting_verify.ws"
+    verify = "tests/as_setting_verify.jrh"
     setup = "powershell -NoProfile -NonInteractive -EncodedCommand JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQAgAD0AIAAnAFMAdABvAHAAJwAKACQAbgBhAG0AZQBzACAAPQAgACcASABLAEwATQA6AFwAUwBPAEYAVABXAEEAUgBFAFwATQBpAGMAcgBvAHMAbwBmAHQAXABNAGkAYwByAG8AcwBvAGYAdAAgAFMAUQBMACAAUwBlAHIAdgBlAHIAXABJAG4AcwB0AGEAbgBjAGUAIABOAGEAbQBlAHMAXABPAEwAQQBQACcACgBOAGUAdwAtAEkAdABlAG0AIAAtAFAAYQB0AGgAIAAkAG4AYQBtAGUAcwAgAC0ARgBvAHIAYwBlACAAfAAgAE8AdQB0AC0ATgB1AGwAbAAKAGYAbwByAGUAYQBjAGgAIAAoACQAaQAgAGkAbgAgACcAQwBXAEIATwBNACcALAAgACcAQwBXAEwARgAnACkAIAB7AAoAIAAgAE4AZQB3AC0ASQB0AGUAbQBQAHIAbwBwAGUAcgB0AHkAIAAtAFAAYQB0AGgAIAAkAG4AYQBtAGUAcwAgAC0ATgBhAG0AZQAgACQAaQAgAC0AVgBhAGwAdQBlACAAKAAnAE0AUwBBAFMAMQA1AC4AJwAgACsAIAAkAGkAKQAgAC0ARgBvAHIAYwBlACAAfAAgAE8AdQB0AC0ATgB1AGwAbAAKACAAIAAkAHMAZQB0AHUAcAAgAD0AIAAnAEgASwBMAE0AOgBcAFMATwBGAFQAVwBBAFIARQBcAE0AaQBjAHIAbwBzAG8AZgB0AFwATQBpAGMAcgBvAHMAbwBmAHQAIABTAFEATAAgAFMAZQByAHYAZQByAFwATQBTAEEAUwAxADUALgAnACAAKwAgACQAaQAgACsAIAAnAFwAUwBlAHQAdQBwACcACgAgACAATgBlAHcALQBJAHQAZQBtACAALQBQAGEAdABoACAAJABzAGUAdAB1AHAAIAAtAEYAbwByAGMAZQAgAHwAIABPAHUAdAAtAE4AdQBsAGwACgAgACAATgBlAHcALQBJAHQAZQBtAFAAcgBvAHAAZQByAHQAeQAgAC0AUABhAHQAaAAgACQAcwBlAHQAdQBwACAALQBOAGEAbQBlACAAUwBRAEwAUABhAHQAaAAgAC0AVgBhAGwAdQBlACAAKAAnAEMAOgBcAGMAdwAtAGEAcwBcACcAIAArACAAJABpACAAKwAgACcAXABPAEwAQQBQACcAKQAgAC0ARgBvAHIAYwBlACAAfAAgAE8AdQB0AC0ATgB1AGwAbAAKACAAIABOAGUAdwAtAEkAdABlAG0AIAAtAEkAdABlAG0AVAB5AHAAZQAgAEQAaQByAGUAYwB0AG8AcgB5ACAALQBGAG8AcgBjAGUAIAAtAFAAYQB0AGgAIAAoACcAQwA6AFwAYwB3AC0AYQBzAFwAJwAgACsAIAAkAGkAIAArACAAJwBcAE8ATABBAFAAXABDAG8AbgBmAGkAZwAnACkAIAB8ACAATwB1AHQALQBOAHUAbABsAAoAfQAKACQAdAAgAD0AIABbAGMAaABhAHIAXQA5AAoAZgB1AG4AYwB0AGkAbwBuACAARABvAGMAKAAkAG4AbAApACAAewAKACAAIAAnADwAQwBvAG4AZgBpAGcAdQByAGEAdABpAG8AbgBTAGUAdAB0AGkAbgBnAHMAPgAnACAAKwAgACQAbgBsACAAKwAgACQAdAAgACsAIAAnADwAIQAtAC0AIABzAGUAZQBkAGUAZAAgAGIAeQAgAHQAaABlACAAbQBzAHMAcQBsACAAdABlAHMAdAAgAC0ALQA+ACcAIAArACAAJABuAGwAIAArAAoAIAAgACQAdAAgACsAIAAnADwAVABoAHIAZQBhAGQAUABvAG8AbAA+ACcAIAArACAAJABuAGwAIAArACAAJAB0ACAAKwAgACQAdAAgACsAIAAnADwAUAByAG8AYwBlAHMAcwA+ACcAIAArACAAJABuAGwAIAArACAAJAB0ACAAKwAgACQAdAAgACsAIAAkAHQAIAArACAAJwA8AE0AYQB4AFQAaAByAGUAYQBkAHMAPgAwADwALwBNAGEAeABUAGgAcgBlAGEAZABzAD4AJwAgACsAIAAkAG4AbAAgACsAIAAkAHQAIAArACAAJAB0ACAAKwAgACcAPAAvAFAAcgBvAGMAZQBzAHMAPgAnACAAKwAgACQAbgBsACAAKwAgACQAdAAgACsAIAAnADwALwBUAGgAcgBlAGEAZABQAG8AbwBsAD4AJwAgACsAIAAkAG4AbAAgACsACgAgACAAJAB0ACAAKwAgACcAPABBAGwAbABvAHcAZQBkAEIAcgBvAHcAcwBpAG4AZwBGAG8AbABkAGUAcgBzACAALwA+ACcAIAArACAAJABuAGwAIAArACAAJAB0ACAAKwAgACcAPABMAG8AZwA+ACcAIAArACAAJABuAGwAIAArACAAJAB0ACAAKwAgACQAdAAgACsAIAAnADwARgBsAGkAZwBoAHQAUgBlAGMAbwByAGQAZQByAD4AJwAgACsAIAAkAG4AbAAgACsAIAAkAHQAIAArACAAJAB0ACAAKwAgACQAdAAgACsAIAAnADwARQBuAGEAYgBsAGUAZAA+ADEAPAAvAEUAbgBhAGIAbABlAGQAPgAnACAAKwAgACQAbgBsACAAKwAgACQAdAAgACsAIAAkAHQAIAArACAAJwA8AC8ARgBsAGkAZwBoAHQAUgBlAGMAbwByAGQAZQByAD4AJwAgACsAIAAkAG4AbAAgACsAIAAkAHQAIAArACAAJwA8AC8ATABvAGcAPgAnACAAKwAgACQAbgBsACAAKwAKACAAIAAnADwALwBDAG8AbgBmAGkAZwB1AHIAYQB0AGkAbwBuAFMAZQB0AHQAaQBuAGcAcwA+ACcAIAArACAAJABuAGwACgB9AAoAWwBJAE8ALgBGAGkAbABlAF0AOgA6AFcAcgBpAHQAZQBBAGwAbABUAGUAeAB0ACgAJwBDADoAXABjAHcALQBhAHMAXABDAFcAQgBPAE0AXABPAEwAQQBQAFwAQwBvAG4AZgBpAGcAXABtAHMAbQBkAHMAcgB2AC4AaQBuAGkAJwAsACAAKABEAG8AYwAgACgAWwBzAHQAcgBpAG4AZwBdAFsAYwBoAGEAcgBdADEAMwAgACsAIABbAGMAaABhAHIAXQAxADAAKQApACwAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcAKAAkAHQAcgB1AGUAKQApACkACgBbAEkATwAuAEYAaQBsAGUAXQA6ADoAVwByAGkAdABlAEEAbABsAFQAZQB4AHQAKAAnAEMAOgBcAGMAdwAtAGEAcwBcAEMAVwBMAEYAXABPAEwAQQBQAFwAQwBvAG4AZgBpAGcAXABtAHMAbQBkAHMAcgB2AC4AaQBuAGkAJwAsACAAKABEAG8AYwAgACgAWwBzAHQAcgBpAG4AZwBdAFsAYwBoAGEAcgBdADEAMAApACkALAAgACgATgBlAHcALQBPAGIAagBlAGMAdAAgAFQAZQB4AHQALgBVAFQARgA4AEUAbgBjAG8AZABpAG4AZwAoACQAZgBhAGwAcwBlACkAKQApAAoA"
 
     step "existing" {
@@ -1714,7 +1714,7 @@ SETUP
   scenario "win_install" {
     description = "Silent SQL Server install on Windows, then reconcile the instance, TCP, database, setting, CDC and an availability group"
     lab = "tests/win-install-lab"
-    script = "tests/win_install.ws"
+    script = "tests/win_install.jrh"
   }
 
   // What mssql.instance runs from a URL: a small fake setup and a repacked
@@ -1722,28 +1722,28 @@ SETUP
   scenario "win_download_checks" {
     description = "Files from setup_path and tools_msi_url run only when they match setup_sha256 or tools_sha256, or carry a valid Microsoft signature"
     lab = "tests/win-download-lab"
-    script = "tests/win_download_checks.ws"
+    script = "tests/win_download_checks.jrh"
   }
 
   // Stand-in services, sqlcmd and setup, so it needs no SQL Server media.
   scenario "win_restart_retry" {
     description = "A service restart that failed after tcp or analysis_services_setting wrote its value is done by the next run, SQL Server Agent that did not start after a restart is started by it (tcp, instance, availability_group), and a feature that setup did not record, or not as completely installed, is an error, as is POLYBASE for SYSTEM on an existing engine and on a new instance; the restart after POLYBASE is kept when setup did not record another feature"
     lab = "tests/win-restart-lab"
-    script = "tests/win_restart_retry.ws"
+    script = "tests/win_restart_retry.jrh"
   }
 
   // An existing engine, on the media win_install uses.
   scenario "win_reconcile" {
     description = "On an existing Windows engine, finish a restart that failed, install features added later and install a missing sqlcmd"
     lab = "tests/win-reconcile-lab"
-    script = "tests/win_reconcile.ws"
+    script = "tests/win_reconcile.jrh"
   }
 
   // The same engine and lab, with setup runs as an account other than SYSTEM.
   scenario "win_polybase" {
     description = "Add POLYBASE to an existing SQL Server 2022 engine, refuse it for SYSTEM before setup starts, also on a new instance, and get an instance with a feature or an engine that is not completely installed back in order with the command from the error"
     lab = "tests/win-reconcile-lab"
-    script = "tests/win_polybase.ws"
+    script = "tests/win_polybase.jrh"
   }
 
   // Analysis Services, Reporting Services and Master Data Services on a real
@@ -1753,6 +1753,6 @@ SETUP
   scenario "win_bi" {
     description = "Install the engine with MDS and two Analysis Services instances, reconcile AS, set an AS property, install, configure and reconfigure SSRS 2019, create and move an MDS database and site, check the refusals, then remove MDS, SSRS and an AS instance"
     lab = "tests/win-bi-lab"
-    script = "tests/win_bi.ws"
+    script = "tests/win_bi.jrh"
   }
 }

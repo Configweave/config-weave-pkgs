@@ -3,7 +3,7 @@ package "linux_zypper" {
 
   resource "package" {
     description = "Ensure an rpm package is installed, at a given version if one is set, or absent, through zypper. name is resolved the way zypper install resolves it, against what installed packages provide, so a capability or a file path works too. Licenses are accepted automatically. zypper exit codes 100-103 count as success, and 102 (reboot needed) is reported as RebootRequired; 107 (a package scriptlet failed) is an error. A lock (linux_zypper.lock) makes zypper refuse to change the package; release it first. zypper waits up to five minutes for another zypp process's lock"
-    script = "resources/package.ws"
+    script = "resources/package.jrh"
     concurrency = "exclusive"
     lock = "zypp"
     param "name" { description = "Package name, capability or file path; must not start with '-'" type = "string" required = true }
@@ -22,7 +22,7 @@ package "linux_zypper" {
 
   resource "cache_updated" {
     description = "Run zypper refresh when the last refresh this resource made is older than max_age, or when /etc/zypp/repos.d changed since. A repository that fails to refresh is an error, so a partial refresh is never recorded as fresh. The refresh time is the mtime of /var/lib/config-weave/zypper-cache-updated"
-    script = "resources/cache_updated.ws"
+    script = "resources/cache_updated.jrh"
     concurrency = "exclusive"
     lock = "zypp"
     param "max_age" {
@@ -35,7 +35,7 @@ package "linux_zypper" {
 
   resource "repository" {
     description = "Ensure a zypper repository is defined with exactly these settings, or removed. Settings are read from the repository's section in /etc/zypp/repos.d and reconciled with zypper modifyrepo; a changed url, which modifyrepo cannot change, removes and adds the repository again. The URL is not probed when the repository is added. A login goes into username and password: they are written to /etc/zypp/credentials.d/config-weave-<alias>, owned by root with mode 0600, and the stored URL gets credentials=config-weave-<alias> added. That file is rewritten when it differs, and deleted when the repository is removed or declared without a login"
-    script = "resources/repository.ws"
+    script = "resources/repository.jrh"
     concurrency = "exclusive"
     lock = "zypp"
     param "alias" { description = "Repository alias, its identity: letters, digits, '_', '-', '.', '+' and '@', not starting with '.' or '-'" type = "string" required = true }
@@ -58,7 +58,7 @@ package "linux_zypper" {
 
   resource "gpg_key" {
     description = "Ensure an RPM signing key is imported into the rpm database, with its armored copy at /etc/pki/rpm-gpg/<name>.asc, or that both are gone. Present checks the rpm database as well as the file, so a key removed with rpm -e is imported again. When content changes, every key of the old file is removed from the rpm database before the new content is imported, so a rotated key is no longer trusted. A key that another file also holds is removed too; the step for that file imports it again. A url is downloaded once, and its stored copy stands for it afterwards: a key changed at the url is not noticed. To fetch it again, apply the step with ensure = :absent first, which also removes the old key from the rpm database"
-    script = "resources/gpg_key.ws"
+    script = "resources/gpg_key.jrh"
     concurrency = "exclusive"
     lock = "zypp"
     param "name" { description = "Key file basename under /etc/pki/rpm-gpg; .asc is appended. Letters, digits, '_', '-', '.', '+' and '@', not starting with '.' or '-'" type = "string" required = true }
@@ -76,7 +76,7 @@ package "linux_zypper" {
 
   resource "lock" {
     description = "Ensure a zypper package lock (zypper addlock) is present or absent. A lock stops zypper installing, upgrading or removing the package, linux_zypper.package included. The name is matched exactly against the package locks zypper locks lists"
-    script = "resources/lock.ws"
+    script = "resources/lock.jrh"
     concurrency = "exclusive"
     lock = "zypp"
     param "name" { description = "Package name to lock; must not start with '-'" type = "string" required = true }
@@ -117,7 +117,7 @@ package "linux_zypper" {
     group = "leap-net"
     memory = "2GiB"
     setup = "zypper -q mr --all --disable >/dev/null && zypper -q mr --enable repo-oss repo-update >/dev/null && zypper -q --non-interactive refresh >/dev/null && if rpm -q hello >/dev/null; then zypper -q --non-interactive remove hello; fi"
-    verify = "tests/zypper_install_verify.ws"
+    verify = "tests/zypper_install_verify.jrh"
 
     step "install" {
       description = "Install hello"
@@ -209,7 +209,7 @@ SETUP
     image = "opensuse/leap:15.6"
     group = "leap"
     memory = "2GiB"
-    verify = "tests/zypper_remove_verify.ws"
+    verify = "tests/zypper_remove_verify.jrh"
 
     step "remove" {
       description = "Remove the preinstalled timezone package"
@@ -240,7 +240,7 @@ SETUP
     group = "leap"
     memory = "2GiB"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && mkdir -p /srv/cw-plain && zypper -q mr --all --disable >/dev/null && zypper -q rr cw-broken >/dev/null 2>&1; zypper lr cw-plain >/dev/null 2>&1 || zypper -q ar --no-check -t plaindir dir:/srv/cw-plain cw-plain; zypper -q mr --enable cw-plain && rm -f /var/lib/config-weave/zypper-cache-updated && rm -rf /var/cache/zypp/raw/cw-plain"
-    verify = "tests/zypper_cache_verify.ws"
+    verify = "tests/zypper_cache_verify.jrh"
 
     step "refresh" {
       description = "Refresh the repositories"
@@ -254,7 +254,7 @@ SETUP
     group = "leap"
     memory = "2GiB"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && mkdir -p /srv/cw-plain && zypper -q mr --all --disable >/dev/null && zypper -q rr cw-broken >/dev/null 2>&1; zypper lr cw-plain >/dev/null 2>&1 || zypper -q ar --no-check -t plaindir dir:/srv/cw-plain cw-plain; zypper -q mr --enable cw-plain && mkdir -p /var/lib/config-weave && touch -d '-1 hour' /var/lib/config-weave/zypper-cache-updated && touch /etc/zypp/repos.d/cw-plain.repo && rm -rf /var/cache/zypp/raw/cw-plain"
-    verify = "tests/zypper_cache_verify.ws"
+    verify = "tests/zypper_cache_verify.jrh"
 
     step "refresh" {
       description = "A .repo file newer than the stamp forces a refresh inside max_age"
@@ -268,7 +268,7 @@ SETUP
     group = "leap"
     memory = "2GiB"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && mkdir -p /srv/cw-plain && zypper -q mr --all --disable >/dev/null && zypper -q rr cw-broken >/dev/null 2>&1; zypper lr cw-plain >/dev/null 2>&1 || zypper -q ar --no-check -t plaindir dir:/srv/cw-plain cw-plain; zypper -q mr --enable cw-plain && zypper -q ar --no-check -t plaindir dir:/srv/cw-nonexistent cw-broken && rm -f /var/lib/config-weave/zypper-cache-updated"
-    verify = "tests/zypper_cache_broken_verify.ws"
+    verify = "tests/zypper_cache_broken_verify.jrh"
 
     step "refresh" {
       description = "Refresh with one broken repository"
@@ -285,7 +285,7 @@ SETUP
     group = "leap"
     memory = "2GiB"
     setup = "export PATH=/usr/sbin:/usr/bin:/sbin:/bin && mkdir -p /srv/cw-plain /srv/cw-old && for r in cw-broken cw-new cw-drift cw-moved cw-gone; do zypper -q rr $r >/dev/null 2>&1; done; zypper -q ar --no-check --disable --no-gpgcheck -n Drifted dir:/srv/cw-plain cw-drift && zypper -q ar --no-check dir:/srv/cw-old cw-moved && zypper -q ar --no-check dir:/srv/cw-plain cw-gone"
-    verify = "tests/zypper_repository_verify.ws"
+    verify = "tests/zypper_repository_verify.jrh"
 
     step "add" {
       description = "Add a repository"
@@ -355,7 +355,7 @@ while (my $c = $s->accept) {
 }
 PERL
 SETUP
-    verify = "tests/zypper_repository_login_verify.ws"
+    verify = "tests/zypper_repository_login_verify.jrh"
 
     step "login" {
       description = "Add a repository with a login"
@@ -455,7 +455,7 @@ rpm --import /etc/pki/rpm-gpg/cw-gone.asc
 rm -f /etc/pki/rpm-gpg/cw-bad.asc /etc/pki/rpm-gpg/.cw-bad.asc.cw-tmp
 echo stale-key > /etc/pki/rpm-gpg/cw-stale.asc
 SETUP
-    verify = "tests/zypper_gpg_verify.ws"
+    verify = "tests/zypper_gpg_verify.jrh"
 
     step "reimport" {
       description = "A key whose file is current but which is missing from the rpm database is imported"
@@ -528,7 +528,7 @@ for id in 29409301-6955b900 9d1ce8ed-6955b900 a60f2d20-6955b900; do rpm -q gpg-p
 rpm --import /etc/pki/rpm-gpg/cw-rotate.asc
 rpm -q gpg-pubkey-a60f2d20-6955b900 gpg-pubkey-9d1ce8ed-6955b900 || exit 1
 SETUP
-    verify = "tests/zypper_gpg_rotate_verify.ws"
+    verify = "tests/zypper_gpg_rotate_verify.jrh"
 
     step "refused" {
       description = "Content that is not a key is an error and removes no key"
@@ -554,7 +554,7 @@ SETUP
     group = "leap"
     memory = "2GiB"
     setup = "zypper -q removelock cw-lock-new >/dev/null 2>&1; zypper -q addlock cw-lock-newer cw-lock-gone >/dev/null"
-    verify = "tests/zypper_lock_verify.ws"
+    verify = "tests/zypper_lock_verify.jrh"
 
     step "lock" {
       description = "Lock a package whose name is a prefix of a locked one"

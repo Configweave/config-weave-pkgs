@@ -3,7 +3,7 @@ package "linux_accounts" {
 
   resource "group" {
     description = "Ensure a local group exists with the given gid, or is absent. Only /etc/group is consulted, so an LDAP or SSSD group of the same name neither satisfies :present nor blocks :absent. Changing the gid of an existing group runs groupmod -g, which does not re-own files that still carry the old gid"
-    script = "resources/group.ws"
+    script = "resources/group.jrh"
     concurrency = "exclusive"
     param "name" { description = "Group name: letters, digits, '_', '.' and '-', not starting with '-' or '.'" type = "string" required = true }
     param "ensure" {
@@ -19,7 +19,7 @@ package "linux_accounts" {
 
   resource "user" {
     description = "Ensure a local user exists with the given uid, groups, home, shell, comment, expiry date, password hash and lock, or is absent. Only /etc/passwd is consulted, so a directory (LDAP/SSSD) user of the same name is not managed. An existing user is reconciled with usermod, and the password hash with chpasswd. A new home is moved there with usermod -m, unless the target directory already exists: then it is adopted as it is and the old home is left in place. Changing uid re-owns the files in the home directory only. Needs useradd, usermod, userdel and chpasswd -e of shadow-utils. Alpine does not have the first three: there a step that has to change something fails with exit 127 (not found) until the apk package shadow is installed, for example with linux_apk.package. Only a step that changes nothing but the password_hash of an existing user works without it, because Alpine has chpasswd -e"
-    script = "resources/user.ws"
+    script = "resources/user.jrh"
     concurrency = "exclusive"
     param "name" { description = "User name: letters, digits, '_', '.' and '-', not starting with '-' or '.', optionally ending in '$'" type = "string" required = true }
     param "ensure" {
@@ -54,7 +54,7 @@ package "linux_accounts" {
 
   resource "sudoers_user" {
     description = "Ensure a sudoers.d rule '<user> ALL=(ALL:ALL) [NOPASSWD: ]<commands>' exists, owned by root with mode 0440, or is absent. The drop-in is /etc/sudoers.d/<user> with '.' replaced by '^', because sudo skips file names containing '.' and no account name contains '^', so each user has a file of their own. Earlier versions replaced '.' by '_', so john.doe and john_doe shared a file: a dotted user's rule in such a file is recognised by the name in it, moved to the new file or removed by a step for that user, moved by a :present step for the user with the '_', and left alone by that user's :absent step. A file of an earlier version is only moved or removed when it holds that one rule, for that user alone, and nothing else but comments and empty lines. Each user in the user list of a rule counts. Bytes that are not UTF-8, such as a comment in Latin-1, do not hide a rule, and a file that cannot be read or holds a NUL byte is an error in check and apply that names the file and changes nothing. A new rule is written under a name sudo ignores, secured, checked with visudo -cf, and only then renamed into place, so an invalid rule never goes live and the old rule survives a failed update"
-    script = "resources/sudoers_user.ws"
+    script = "resources/sudoers_user.jrh"
     concurrency = "global"
     param "user" { description = "Account the rule applies to, or %group: letters, digits, '_', '.' and '-'. In the file name each '.' becomes '^'. A file of an earlier version that holds more than a dotted user's rule, such as a Defaults line, a second rule or another user in the same rule, is an error in check and apply for each step that would move or remove it: the error names the file, nothing is changed, and everything else has to be moved to another file by hand" type = "string" required = true }
     param "ensure" {
@@ -80,7 +80,7 @@ package "linux_accounts" {
     // removes a same-named primary group itself (USERGROUPS_ENAB), which
     // would leave rm_group nothing to do.
     setup = "groupadd cwoldgrp && useradd -m -g cwoldgrp -s /bin/sh cwold && useradd -m -s /bin/sh cwkeephome && mkdir -p /etc/sudoers.d && printf 'cwold ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cwold && chmod 0440 /etc/sudoers.d/cwold"
-    verify = "tests/accounts_verify.ws"
+    verify = "tests/accounts_verify.jrh"
 
     step "group" {
       description = "Create group"
@@ -140,7 +140,7 @@ package "linux_accounts" {
     description = "Existing users and groups are reconciled, and what cannot be is refused"
     image = "debian:12"
     setup = "groupadd -g 2100 cwnewprim && groupadd cwoldprim && useradd -m -u 3001 -g cwoldprim -s /bin/sh cwdrift && touch /home/cwdrift/keep && useradd -m -s /bin/sh cwexist && touch /home/cwexist/keep && mkdir -p /srv/cwtaken && touch /srv/cwtaken/theirs && groupadd -g 2200 cwgid && useradd -m -s /bin/sh cwreg"
-    verify = "tests/accounts_drift_verify.ws"
+    verify = "tests/accounts_drift_verify.jrh"
 
     step "drift" {
       description = "Change uid, primary group (by gid), home and shell of an existing user"
@@ -195,7 +195,7 @@ package "linux_accounts" {
     description = "remove_home reports a home directory that userdel leaves behind, and accepts one that is already gone"
     image = "debian:12"
     setup = "useradd -m cwleft && echo data > /home/cwleft/file && chown root:root /home/cwleft && useradd -m cwowned && useradd -M -d /home/cwnohome cwnohome && useradd -M -d / cwslash"
-    verify = "tests/accounts_remove_home_verify.ws"
+    verify = "tests/accounts_remove_home_verify.jrh"
 
     step "left" {
       description = "A home directory owned by somebody else is left behind"
@@ -257,7 +257,7 @@ for t in useradd usermod chpasswd; do
   chmod 755 $bin
 done
 SH
-    verify = "tests/accounts_login_verify.ws"
+    verify = "tests/accounts_login_verify.jrh"
 
     step "new" {
       description = "Create a user with every login parameter"
@@ -453,7 +453,7 @@ for t in useradd usermod chpasswd; do
   chmod 755 $bin
 done
 SH
-    verify = "tests/accounts_login_verify.ws"
+    verify = "tests/accounts_login_verify.jrh"
 
     step "new" {
       description = "Create a user with every login parameter"
@@ -580,7 +580,7 @@ for t in useradd usermod chpasswd; do
   chmod 755 $bin
 done
 SH
-    verify = "tests/accounts_login_verify.ws"
+    verify = "tests/accounts_login_verify.jrh"
 
     step "new" {
       description = "Create a user with every login parameter"
@@ -678,7 +678,7 @@ SH
     description = "Without the shadow package Alpine has no useradd and no usermod, and a step that needs one fails. A password hash alone needs only chpasswd"
     image = "alpine:3.23"
     setup = "adduser -D cwhash && adduser -D cwshell"
-    verify = "tests/accounts_alpine_without_shadow_verify.ws"
+    verify = "tests/accounts_alpine_without_shadow_verify.jrh"
 
     step "user" {
       description = "Create a user without useradd"
@@ -712,7 +712,7 @@ SH
     description = "sudoers drop-ins are validated before they go live, keep 0440 root, and reject injected rules"
     image = "debian:12"
     setup = "(command -v visudo >/dev/null || (apt-get update -qq && apt-get install -y -qq sudo)) && mkdir -p /etc/sudoers.d && printf 'cwmode ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cwmode && chmod 0666 /etc/sudoers.d/cwmode && printf 'cwkeep ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cwkeep && chmod 0440 /etc/sudoers.d/cwkeep"
-    verify = "tests/sudoers_verify.ws"
+    verify = "tests/sudoers_verify.jrh"
 
     step "mode" {
       description = "A world-writable drop-in with the right rule is re-secured"
@@ -773,7 +773,7 @@ SH
     description = "A user with a dot in the name and the user with '_' in its place each keep their own rule, also over the files of an earlier version"
     image = "debian:12"
     setup = "(command -v visudo >/dev/null || (apt-get update -qq && apt-get install -y -qq sudo)) && mkdir -p /etc/sudoers.d && echo 'cw.new:x:3901:3901::/:/bin/sh' >> /etc/passwd && printf 'cw.moved ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_moved && printf 'cw.both ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_both && printf 'cw.solo ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_solo && printf 'cw.gone ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_gone && printf 'cw_keep ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_keep && printf 'cw.stay ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_stay && printf '# by hand\\nDefaults:cw_hand !lecture\\n' > /etc/sudoers.d/cw_hand && printf 'cw_mix ALL=(ALL:ALL) ALL\\ncw.mix ALL=(ALL:ALL) ALL\\n' > /etc/sudoers.d/cw_mix && chmod 0440 /etc/sudoers.d/cw_*"
-    verify = "tests/sudoers_dotted_verify.ws"
+    verify = "tests/sudoers_dotted_verify.jrh"
 
     step "new_dotted" {
       description = "A dotted user and its '_' twin on a clean machine"
@@ -896,7 +896,7 @@ visudo -c
 mkdir /srv/before
 cp -p cw_* /srv/before/
 SH
-    verify = "tests/sudoers_old_file_edited_verify.ws"
+    verify = "tests/sudoers_old_file_edited_verify.jrh"
 
     step "defaults" {
       description = "A Defaults line after the rule stays"
@@ -1012,7 +1012,7 @@ visudo -c
 mkdir /srv/before
 cp -p cw_* /srv/before/
 SH
-    verify = "tests/sudoers_user_lists_verify.ws"
+    verify = "tests/sudoers_user_lists_verify.jrh"
 
     step "list_twin" {
       description = "The second user after a comma and a space keeps the rule"

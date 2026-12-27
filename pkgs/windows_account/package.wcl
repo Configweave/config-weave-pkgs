@@ -14,7 +14,7 @@ package "windows_account" {
   // password costs one failed logon until apply resets it.
   resource "local_user" {
     description = "Ensure a local user account exists with the desired attributes and password, or is absent"
-    script = "resources/local_user.ws"
+    script = "resources/local_user.jrh"
     concurrency = "exclusive"
     param "name" { description = "Local account name. The characters \" / \\ [ ] : ; | = , + * ? < > are refused" type = "string" required = true }
     param "ensure" {
@@ -35,7 +35,7 @@ package "windows_account" {
 
   resource "local_group" {
     description = "Ensure a local group exists, or is absent"
-    script = "resources/local_group.ws"
+    script = "resources/local_group.jrh"
     concurrency = "exclusive"
     param "name" { description = "Local group name. The characters \" / \\ [ ] : ; | = , + * ? < > are refused" type = "string" required = true }
     param "ensure" {
@@ -53,7 +53,7 @@ package "windows_account" {
   // fails outright on a group that holds an orphaned SID (error 1789).
   resource "local_group_member" {
     description = "Ensure an account is (or is not) a member of a local group, compared by SID"
-    script = "resources/local_group_member.ws"
+    script = "resources/local_group_member.jrh"
     concurrency = "exclusive"
     param "group" { description = "Local group name" type = "string" required = true }
     param "member" { description = "Member account: a bare NAME means the local account COMPUTERNAME\\NAME only; write domain accounts and built-in principals qualified (CORP\\alice, NT AUTHORITY\\NETWORK SERVICE), or give a UPN or a SID string" type = "string" required = true }
@@ -72,7 +72,7 @@ package "windows_account" {
   // over the objects. 'server' picks the DC or domain they talk to.
   resource "ad_user" {
     description = "Ensure an Active Directory user exists with the desired attributes, password and OU, or is absent (requires the ActiveDirectory PowerShell module)"
-    script = "resources/ad_user.ws"
+    script = "resources/ad_user.jrh"
     concurrency = "exclusive"
     param "name" { description = "SamAccountName of the user (also the CN of a new account)" type = "string" required = true }
     param "ensure" {
@@ -93,7 +93,7 @@ package "windows_account" {
 
   resource "ad_group" {
     description = "Ensure an Active Directory group exists with the desired scope, category and OU, or is absent (requires the ActiveDirectory PowerShell module)"
-    script = "resources/ad_group.ws"
+    script = "resources/ad_group.jrh"
     concurrency = "exclusive"
     param "name" { description = "SamAccountName of the group" type = "string" required = true }
     param "ensure" {
@@ -135,7 +135,7 @@ package "windows_account" {
   // works at any group size; Get-ADGroupMember stops at 5000.
   resource "ad_group_member" {
     description = "Ensure a directory object is (or is not) a member of an Active Directory group (requires the ActiveDirectory PowerShell module)"
-    script = "resources/ad_group_member.ws"
+    script = "resources/ad_group_member.jrh"
     concurrency = "exclusive"
     param "group" { description = "SamAccountName of the group" type = "string" required = true }
     param "member" { description = "Member: a sAMAccountName (a computer's ends in $), a distinguished name, or a SID string; it must resolve to exactly one object in the domain" type = "string" required = true }
@@ -159,7 +159,7 @@ package "windows_account" {
     description = "Local user, group and membership converge; the AD resources guard on the missing AD module"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/accounts_verify.ws"
+    verify = "tests/accounts_verify.jrh"
 
     step "ops_group" {
       description = "Create the weave-ops local group"
@@ -250,7 +250,7 @@ package "windows_account" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command New-LocalUser -Name weave-drift -Password (ConvertTo-SecureString 'Old-Pw-55aa!x' -AsPlainText -Force) -FullName 'Wrong Name' -Description wrong; New-LocalGroup -Name weave-drift-grp -Description wrong; Add-LocalGroupMember -Group weave-drift-grp -Member 'NT AUTHORITY\\NETWORK SERVICE'"
-    verify = "tests/accounts_drift_verify.ws"
+    verify = "tests/accounts_drift_verify.jrh"
 
     step "drift_user" {
       description = "Every attribute of weave-drift, and its password, is brought back"
@@ -291,7 +291,7 @@ package "windows_account" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "net accounts /maxpwage:42 >nul & powershell -NoProfile -Command New-LocalUser -Name weave-exp -Password (ConvertTo-SecureString 'Old-Pw-55aa!x' -AsPlainText -Force) -AccountExpires (Get-Date).AddDays(30); New-LocalUser -Name weave-plain -Password (ConvertTo-SecureString 'Old-Pw-55aa!x' -AsPlainText -Force)"
-    verify = "tests/expiry_verify.ws"
+    verify = "tests/expiry_verify.jrh"
 
     step "exp_never" {
       description = "weave-exp's password and account stop expiring"
@@ -320,7 +320,7 @@ package "windows_account" {
     description = "password_never_expires = false makes a never-expiring password expire again"
     template = "x86_64/windows-server-2025"
     group = "win2025"
-    verify = "tests/expiry_flip_verify.ws"
+    verify = "tests/expiry_flip_verify.jrh"
 
     step "exp_expires" {
       description = "weave-exp's password expires again"
@@ -336,7 +336,7 @@ package "windows_account" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -Command New-LocalUser -Name weave-rm -NoPassword; New-LocalGroup -Name weave-rm-grp; Add-LocalGroupMember -Group weave-rm-grp -Member weave-rm"
-    verify = "tests/accounts_absent_verify.ws"
+    verify = "tests/accounts_absent_verify.jrh"
 
     step "rm_member" {
       description = "Take weave-rm out of weave-rm-grp"
@@ -363,7 +363,7 @@ package "windows_account" {
     description = "On Server 2022 a local user, a group and a membership converge"
     template = "x86_64/windows-server-2022"
     group = "win2022"
-    verify = "tests/accounts_verify.ws"
+    verify = "tests/accounts_verify.jrh"
 
     step "ops_group" {
       description = "Create the weave-ops local group"
@@ -399,6 +399,6 @@ package "windows_account" {
   scenario "ad_accounts" {
     description = "ad_user, ad_group and ad_group_member converge, reconcile and remove against a real DC"
     lab = "tests/ad-lab"
-    script = "tests/ad_accounts.ws"
+    script = "tests/ad_accounts.jrh"
   }
 }

@@ -7,7 +7,7 @@ package "windows_task" {
 
   resource "task" {
     description = "Ensure a scheduled task exists with the given triggers, actions, account, conditions and settings, or is absent. A param that is left out keeps what an existing task has, and gives a new task the default of Windows, so a step can also change one setting of a task that Windows or an installer made. Needs an elevated run"
-    script = "resources/task.ws"
+    script = "resources/task.jrh"
     concurrency = "exclusive"
     param "name" { description = "Task name without its folder, which Windows matches in any case" type = "string" required = true }
     param "folder" { description = "Folder of the task, for example \\Contoso\\Backup. Created with its parents when it is missing. ensure = :absent leaves the folder: remove it with windows_task.folder" type = "string" default = "\\" }
@@ -78,7 +78,7 @@ package "windows_task" {
 
   resource "folder" {
     description = "Ensure a folder for scheduled tasks exists, with its parents, or is absent. windows_task.task creates the folder it needs, so this resource is for an empty folder and for removal. Needs an elevated run"
-    script = "resources/folder.ws"
+    script = "resources/folder.jrh"
     concurrency = "exclusive"
     param "path" { description = "Path of the folder, for example \\Contoso\\Backup" type = "string" required = true }
     param "ensure" {
@@ -100,7 +100,7 @@ package "windows_task" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
-    verify = "tests/task_verify.ws"
+    verify = "tests/task_verify.jrh"
 
     step "minimal" {
       description = "Create a task in the root folder, as SYSTEM and without a trigger"
@@ -341,7 +341,7 @@ package "windows_task" {
     template = "x86_64/windows-server-2025"
     group = "win2025"
     setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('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'))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
-    verify = "tests/folder_verify.ws"
+    verify = "tests/folder_verify.jrh"
 
     step "create" {
       description = "Create a folder and its parent"
@@ -389,7 +389,7 @@ package "windows_task" {
     template = "x86_64/windows-server-2022"
     group = "win2022"
     setup = "mkdir C:\\cw-task-2022 & icacls C:\\cw-task-2022 /grant *S-1-5-32-545:(OI)(CI)M & net user cwtask22 Wv-Pa55w0rd1 /add & schtasks /create /tn cw2022-gone /tr cmd.exe /sc onstart /ru SYSTEM /f"
-    verify = "tests/task_2022_verify.ws"
+    verify = "tests/task_2022_verify.jrh"
 
     step "triggers" {
       description = "Create a SYSTEM task with three triggers in a new folder"

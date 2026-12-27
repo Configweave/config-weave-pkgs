@@ -3,7 +3,7 @@ package "linux_system" {
 
   resource "sysctl" {
     description = "Ensure a sysctl value at runtime and persisted in its own drop-in, /etc/sysctl.d/99-config-weave-<key>.conf, or that the drop-in is absent. Multi-value keys compare field by field, so whitespace between values does not matter. Another sysctl.d file sorting after 99-config-weave-* can still override the value at boot. A key that the kernel does not have, or a missing sysctl program, is reported as not configured, and is an error when the step is applied"
-    script = "resources/sysctl.ws"
+    script = "resources/sysctl.jrh"
     concurrency = "global"
     param "key" { description = "Sysctl key, dotted (net.ipv4.ip_forward) or with slashes (net/ipv4/conf/eth0.100/forwarding, the only spelling for an interface name with a dot)" type = "string" required = true }
     param "ensure" {
@@ -19,21 +19,21 @@ package "linux_system" {
 
   resource "hostname" {
     description = "Ensure the hostname, both static (/etc/hostname) and running (/proc/sys/kernel/hostname). Uses hostnamectl when systemd is PID 1, and writes both directly otherwise. /etc/hosts is not touched"
-    script = "resources/hostname.ws"
+    script = "resources/hostname.jrh"
     concurrency = "global"
     param "name" { description = "Desired hostname: RFC 1123 labels (letters, digits, hyphens) joined by dots, at most 64 characters" type = "string" required = true }
   }
 
   resource "timezone" {
     description = "Ensure the system timezone: /etc/localtime must point at (or hold the bytes of) /usr/share/zoneinfo/<name>, and /etc/timezone, where that file exists, must hold the name. Uses timedatectl when systemd is PID 1, otherwise links /etc/localtime directly, so it works in containers and under other init systems. Needs tzdata installed; an unknown zone is an error"
-    script = "resources/timezone.ws"
+    script = "resources/timezone.jrh"
     concurrency = "global"
     param "name" { description = "IANA zone name such as UTC or Australia/Brisbane, as found under /usr/share/zoneinfo" type = "string" required = true }
   }
 
   resource "locale" {
     description = "Ensure a locale is built, or not. Where locale-gen exists (Debian, Ubuntu, Arch) the locale is a 'name charset' line in /etc/locale.gen and present means that line is enabled and the locale appears in locale -a; absent comments the line out. Elsewhere (RHEL, Fedora) the locale is compiled with localedef, which needs the locale sources (glibc-locale-source) or a glibc-langpack-* package; absent deletes it from the locale archive, and a langpack-provided locale must be removed with its package. With neither tool the step is reported as not configured, and is an error when the step is applied: no file is edited that nothing reads"
-    script = "resources/locale.ws"
+    script = "resources/locale.jrh"
     // read-modify-write on the shared /etc/locale.gen
     concurrency = "exclusive"
     param "name" { description = "Locale name such as en_AU.UTF-8, without whitespace" type = "string" required = true }
@@ -50,7 +50,7 @@ package "linux_system" {
 
   resource "cron_job" {
     description = "Manage one named job in /etc/cron.d/<name> with Debian cron, Cronie (crond) or systemd-cron (systemd-crontab-generator). With BusyBox alone, crontab manages a marked entry in the selected user's table and preserves other jobs. Without cron, crond or systemd-cron, check reports a valid :present job as not_configured and apply fails if still missing. Removal still deletes a stale /etc/cron.d/<name> file. A user that BusyBox does not know yet is handled in the same way. The resource does not start the scheduler"
-    script = "resources/cron_job.ws"
+    script = "resources/cron_job.jrh"
     concurrency = "exclusive"
     lock = "crontab"
     param "name" { description = "Job name, also the /etc/cron.d file name: letters, digits, '_' and '-' only, since cron ignores any other file name" type = "string" required = true }
@@ -69,7 +69,7 @@ package "linux_system" {
 
   resource "fstab_mount" {
     description = "Ensure exactly one /etc/fstab entry for a mount point or swap area, or none, and optionally keep it mounted or unmounted. A second entry for the same mount point is drift and is removed. Swap entries have no mount point: with mountpoint none or swap, which mean the same, spec identifies the entry, so several swap entries can exist. fstab is rewritten through a temp file and rename. A space, tab or backslash in spec or mountpoint is written as its fstab octal escape (\\040, \\011, \\134); whitespace in fstype or options is rejected. With mount = true, a changed entry that is already mounted is remounted with the new options, or unmounted and mounted again when spec or fstype changed; options changed at runtime by hand, with fstab untouched, are not detected"
-    script = "resources/fstab_mount.ws"
+    script = "resources/fstab_mount.jrh"
     concurrency = "global"
     param "mountpoint" { description = "Absolute mount point, or none/swap for a swap entry. An absolute mount point identifies the entry, so it is the only field needed to remove one; a swap entry is identified by spec. A trailing slash is ignored" type = "string" required = true }
     param "ensure" {
@@ -92,7 +92,7 @@ package "linux_system" {
     description = "BusyBox reads user crontabs. Keep unrelated entries when updating and removing jobs"
     image = "alpine:3.20"
     setup = "printf '# keep\\n# config-weave: old\\n0 * * * * false\\n# config-weave: change\\n0 * * * * false\\n1 * * * * true\\n' | crontab -u root -"
-    verify = "tests/cron_job_busybox_verify.ws"
+    verify = "tests/cron_job_busybox_verify.jrh"
 
     step "add" {
       description = "Create a non-root crontab"
@@ -114,7 +114,7 @@ package "linux_system" {
   test "cron_job_missing" {
     description = "Without cron, removal still works and applying a new job fails"
     image = "debian:12"
-    verify = "tests/cron_job_missing_verify.ws"
+    verify = "tests/cron_job_missing_verify.jrh"
     setup = <<'SH'
 mkdir -p /etc/cron.d
 touch /etc/cron.d/cw-stale
@@ -153,7 +153,7 @@ test -x /lib/systemd/system-generators/systemd-crontab-generator || test -x /usr
 if file=$(command -v crond); then mv "$file" "$file.disabled"; fi
 if command -v cron || command -v crond; then exit 1; fi
 SH
-    verify = "tests/cron_job_systemd_verify.ws"
+    verify = "tests/cron_job_systemd_verify.jrh"
     step "add" {
       description = "Write a system job with the user field"
       resource = "cron_job"
@@ -166,7 +166,7 @@ SH
     image = "debian:12"
     group = "system"
     setup = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cron && echo placeholder > /etc/cron.d/cw-rm-job && printf '# config-weave: cw-update-job\\n0 * * * * root /bin/false\\n' > /etc/cron.d/cw-update-job"
-    verify = "tests/cron_job_verify.ws"
+    verify = "tests/cron_job_verify.jrh"
 
     step "add" {
       description = "Add a cron job"
@@ -213,7 +213,7 @@ SH
     image = "debian:12"
     group = "system"
     setup = "echo cw-old-host > /etc/hostname"
-    verify = "tests/hostname_verify.ws"
+    verify = "tests/hostname_verify.jrh"
 
     step "hostname" {
       description = "Set the hostname"
@@ -236,7 +236,7 @@ SH
     image = "debian:12"
     group = "locale"
     setup = "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq locales >/dev/null && sed -i 's/^# de_DE.UTF-8 UTF-8$/de_DE.UTF-8 UTF-8/' /etc/locale.gen && locale-gen"
-    verify = "tests/locale_verify.ws"
+    verify = "tests/locale_verify.jrh"
 
     step "locale" {
       description = "Enable and generate a locale"
@@ -280,7 +280,7 @@ SH
     image = "fedora:41"
     memory = "2GiB"
     setup = "dnf install -y -q glibc-locale-source >/dev/null && localedef -i de_DE -f UTF-8 de_DE.UTF-8"
-    verify = "tests/locale_localedef_verify.ws"
+    verify = "tests/locale_localedef_verify.jrh"
 
     step "locale" {
       description = "Build a locale with localedef"
@@ -309,7 +309,7 @@ printf 'tmpfs /mnt/cw-dup tmpfs defaults 0 0\ntmpfs\t/mnt/cw-dup/  tmpfs size=3m
 mkdir -p /mnt/cw-um && printf 'tmpfs /mnt/cw-um tmpfs defaults 0 0\n' >> /etc/fstab && mount /mnt/cw-um
 mkdir -p /mnt/cw-unmounted && printf 'tmpfs /mnt/cw-unmounted tmpfs defaults 0 0\n' >> /etc/fstab
 SH
-    verify = "tests/fstab_verify.ws"
+    verify = "tests/fstab_verify.jrh"
 
     step "fstab" {
       description = "Add an fstab entry without mounting it"
@@ -376,7 +376,7 @@ printf '/dev/cw-gone none swap sw 0 0\n' >> /etc/fstab
 printf '/dev/cw-word swap swap sw 0 0\n/dev/cw-word none swap sw 0 0\n' >> /etc/fstab
 printf '/dev/cw-all1 swap swap sw 0 0\n/dev/cw-all2 swap swap sw 0 0\n' >> /etc/fstab
 SH
-    verify = "tests/fstab_swap_verify.ws"
+    verify = "tests/fstab_swap_verify.jrh"
 
     step "first" {
       description = "Add a swap entry"
@@ -421,7 +421,7 @@ SH
     image = "debian:12"
     group = "system"
     setup = "mkdir -p /etc/sysctl.d && printf 'net.ipv4.tcp_syncookies = 1\\n' > /etc/sysctl.d/99-config-weave-net-ipv4-tcp_syncookies.conf"
-    verify = "tests/sysctl_verify.ws"
+    verify = "tests/sysctl_verify.jrh"
 
     step "range" {
       description = "A multi-value key, which sysctl reports tab-separated"
@@ -449,7 +449,7 @@ SH
     image = "debian:12"
     group = "system"
     setup = "echo Australia/Brisbane > /etc/timezone && ln -sfn /usr/share/zoneinfo/Nowhere/Gone /etc/localtime"
-    verify = "tests/timezone_verify.ws"
+    verify = "tests/timezone_verify.jrh"
 
     step "timezone" {
       description = "Set the timezone"

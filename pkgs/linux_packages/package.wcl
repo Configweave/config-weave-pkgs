@@ -3,7 +3,7 @@ package "linux_packages" {
 
   gatherer "package_manager" {
     description = "Detect the host package manager by the files it installs, first match wins: rpm_ostree (when /run/ostree-booted exists), then apt, dnf5, dnf, microdnf, yum, tdnf, zypper, pacman, apk, xbps, emerge, eopkg, swupd, urpmi, slackpkg and opkg, then flatpak and snap, then nix (/nix/store and a nix-env in a profile) and guix (/gnu/store and a guix in a profile). System managers win over the ecosystem ones, so a Debian host with flatpak is :apt. Use it to pick between the per-manager packages (linux_apt, linux_dnf, linux_zypper, linux_pacman, linux_apk, linux_flatpak)"
-    script = "gatherers/package_manager.ws"
+    script = "gatherers/package_manager.jrh"
     returns "manager" {
       description = "Detected package manager"
       type = "symbol"
