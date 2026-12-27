@@ -18,7 +18,7 @@ package "linux_accounts" {
   }
 
   resource "user" {
-    description = "Ensure a local user exists with the given uid, groups, home, shell, comment, expiry date, password hash and lock, or is absent. Only /etc/passwd is consulted, so a directory (LDAP/SSSD) user of the same name is not managed. An existing user is reconciled with usermod, and the password hash with chpasswd. A new home is moved there with usermod -m, unless the target directory already exists: then it is adopted as it is and the old home is left in place. Changing uid re-owns the files in the home directory only. Needs useradd, usermod, userdel and chpasswd -e of shadow-utils. Alpine does not have the first three: there a step that has to change something fails with exit 127 (not found) until the apk package shadow is installed, for example with linux_apk.package"
+    description = "Ensure a local user exists with the given uid, groups, home, shell, comment, expiry date, password hash and lock, or is absent. Only /etc/passwd is consulted, so a directory (LDAP/SSSD) user of the same name is not managed. An existing user is reconciled with usermod, and the password hash with chpasswd. A new home is moved there with usermod -m, unless the target directory already exists: then it is adopted as it is and the old home is left in place. Changing uid re-owns the files in the home directory only. Needs useradd, usermod, userdel and chpasswd -e of shadow-utils. Alpine does not have the first three: there a step that has to change something fails with exit 127 (not found) until the apk package shadow is installed, for example with linux_apk.package. Only a step that changes nothing but the password_hash of an existing user works without it, because Alpine has chpasswd -e"
     script = "resources/user.ws"
     concurrency = "exclusive"
     param "name" { description = "User name: letters, digits, '_', '.' and '-', not starting with '-' or '.', optionally ending in '$'" type = "string" required = true }
@@ -49,7 +49,7 @@ package "linux_accounts" {
     param "expires" { description = "Date from which the account is disabled, as YYYY-MM-DD from 1970-01-02 on (a past date disables it now), or never. Empty is not compared" type = "string" default = "" }
     param "create_home" { description = "Create the home directory of a new user. With false no directory is created, and a changed home on an existing user changes the passwd entry only and moves nothing. It never removes a directory, and true does not create one for an existing user" type = "bool" default = true }
     param "system" { description = "Create a system account (uid below UID_MIN from /etc/login.defs). Cannot change after creation: when uid is not set, an existing user on the other side of UID_MIN is an error in both check and apply. When uid is set, uid decides and this only affects creation. root passes either way" type = "bool" default = false }
-    param "remove_home" { description = "When ensure = :absent: also remove the home directory and mail spool (userdel -r). userdel deletes the account first and keeps a home directory that it cannot remove, for example one that another user owns: the step then ends with an error that names the directory, which has to be removed by hand, because the next run finds no account and changes nothing" type = "bool" default = false }
+    param "remove_home" { description = "When ensure = :absent: also remove the home directory and mail spool (userdel -r). userdel deletes the account first and keeps a home directory that it cannot remove, for example one that another user owns: the step then ends with an error that names the directory, because the next run finds no account and changes nothing. Check the directory before you remove it by hand, and keep a shared system directory such as /usr/sbin" type = "bool" default = false }
   }
 
   resource "sudoers_user" {
@@ -675,8 +675,10 @@ SH
   }
 
   test "accounts_alpine_without_shadow" {
-    description = "Without the shadow package Alpine has no useradd, and the step fails"
+    description = "Without the shadow package Alpine has no useradd and no usermod, and a step that needs one fails. A password hash alone needs only chpasswd"
     image = "alpine:3.23"
+    setup = "adduser -D cwhash && adduser -D cwshell"
+    verify = "tests/accounts_alpine_without_shadow_verify.ws"
 
     step "user" {
       description = "Create a user without useradd"
@@ -690,6 +692,19 @@ SH
       resource = "user"
       expect = "already_configured"
       properties { name = "cwtest" ensure = :absent }
+    }
+
+    step "hash" {
+      description = "Change only the password hash of an existing user"
+      resource = "user"
+      properties { name = "cwhash" password_hash = "$6$cwoldsalt$6WuoAckJ/yW4meizOjdW.7nS4YDyL.Bilyc9CgqKoKPAZuncMU2.JRq.xLFfUtFF0ojeSiL7eFj6izqcro3iD0" }
+    }
+
+    step "shell" {
+      description = "Change the shell of an existing user without usermod"
+      resource = "user"
+      expect = "error"
+      properties { name = "cwshell" shell = "/sbin/nologin" }
     }
   }
 
