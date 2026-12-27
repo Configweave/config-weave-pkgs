@@ -1,9 +1,10 @@
-// What the pwsh7_latest_without_msi, pwsh7_range_without_msi and
-// pwsh7_range_channel tests verify in common.
+// What the pwsh7_latest_without_msi, pwsh7_range_without_msi,
+// pwsh7_range_channel and pwsh_range_channel tests verify in common.
 use value
 use fs
 use json
 use shell
+use sys
 
 fn expect_version(binary: string, want: string) -> Result[unit, string] {
     let out = shell::run("\"" + binary + "\" -NoProfile -NonInteractive -Command $PSVersionTable.PSVersion.ToString()", Value::Map(#{ "timeout": Value::Int(120) }))?
@@ -16,9 +17,12 @@ fn expect_version(binary: string, want: string) -> Result[unit, string] {
 // playbook once more, with the binary the testlab left in the guest, for the
 // messages.
 fn reapply(test: string) -> Result[CmdOutput, string] {
-    let books = fs::glob("C:/weave/t/*__" + test + "/playbook")?
-    if books.len() != 1 { return Err("expected one playbook of " + test + " under C:/weave/t, found " + str(books.len())) }
-    shell::run("C:/weave/config-weave.exe apply \"" + books[0].replace("\\", "/") + "\" test --json --continue-on-error", Value::Map(#{ "timeout": Value::Int(1200) }))
+    let windows = sys::family() == "windows"
+    let root = if windows { "C:/weave" } else { "/weave" }
+    let bin = root + "/config-weave" + if windows { ".exe" } else { "" }
+    let books = fs::glob(root + "/t/*__" + test + "/playbook")?
+    if books.len() != 1 { return Err("expected one playbook of " + test + " under " + root + "/t, found " + str(books.len())) }
+    shell::run(bin + " apply \"" + books[0].replace("\\", "/") + "\" test --json --continue-on-error", Value::Map(#{ "timeout": Value::Int(1200) }))
 }
 
 // On a further run `latest` is unchanged and names 7.4.9 and :zip, and each

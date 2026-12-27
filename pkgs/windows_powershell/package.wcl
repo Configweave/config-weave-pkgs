@@ -2795,6 +2795,18 @@ package "windows_powershell" {
         install_root = "/opt/microsoft/powershell/7"
       }
     }
+
+    step "other_channel_absent" {
+      description = "Removal ignores version: a stable version with channel :preview is no error, and the stable package stays"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        ensure = :absent
+        method = :repo
+        channel = :preview
+        version = "7.4.6"
+      }
+    }
   }
 
   // version = "latest" on a root that holds an older build. Setup seeds an
@@ -2940,6 +2952,29 @@ package "windows_powershell" {
         install_root = "/opt/pwsh-stable"
       }
     }
+
+    step "exact_stable_on_preview" {
+      description = "An archive root holds the release that an exact version names, so :preview keeps a stable release there"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :tarball
+        channel = :preview
+        version = "7.6.0"
+        install_root = "/opt/pwsh-none"
+      }
+    }
+
+    step "exact_preview_on_stable" {
+      description = "An archive root holds the release that an exact version names, so :stable keeps a pre-release there"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :tarball
+        version = "7.6.0-rc.1"
+        install_root = "/opt/pwsh-stable"
+      }
+    }
   }
 
   test "pwsh_range_channel_repo" {
@@ -2977,6 +3012,38 @@ package "windows_powershell" {
         method = :repo
         channel = :preview
         version = "7.6.1 - 7.6.7"
+      }
+    }
+
+    step "exact_stable_on_preview" {
+      description = "An exact stable release is an error on channel :preview"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :repo
+        channel = :preview
+        version = "7.6.7"
+      }
+    }
+
+    step "exact_preview_on_stable" {
+      description = "An exact pre-release is an error on channel :stable"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :repo
+        version = "7.6.0-rc.1"
+      }
+    }
+
+    step "exact_preview_on_lts" {
+      description = "An exact pre-release is an error on channel :lts"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :repo
+        channel = :lts
+        version = "7.6.0-rc.1"
       }
     }
   }
@@ -3818,6 +3885,16 @@ CMD
         version = ">=7.6.0-preview.5 <=7.6.0-rc.1"
       }
     }
+
+    step "winget_exact_prerelease" {
+      description = "An exact pre-release is an error on channel :stable"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :winget
+        version = "7.6.0-rc.1"
+      }
+    }
   }
 
   // A version range picks only releases of its channel. Every range names
@@ -3908,6 +3985,50 @@ CMD
         channel = :preview
         version = ">=7.6.0-preview.5 <=7.6.7"
         install_root = "C:\\cw-pwsh-preview"
+      }
+    }
+
+    step "exact_stable_on_preview" {
+      description = "An exact stable release is an error on channel :preview, and the stable install is unchanged"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        channel = :preview
+        version = "7.6.7"
+      }
+    }
+
+    step "exact_preview_on_stable" {
+      description = "An exact pre-release is an error on channel :stable, and the preview install is unchanged"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        version = "7.6.0-rc.1"
+      }
+    }
+
+    step "exact_with_url" {
+      description = "An explicit url does not change which product an exact version is"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        channel = :preview
+        version = "7.6.7"
+        url = "http://127.0.0.1:9/PowerShell.msi"
+      }
+    }
+
+    step "exact_zip" {
+      description = "An archive root holds the release that an exact version names, so :zip extracts a stable release on channel :preview"
+      resource = "pwsh_installed"
+      properties {
+        method = :zip
+        channel = :preview
+        version = "7.6.7"
+        install_root = "C:\\cw-pwsh-exact"
       }
     }
   }
