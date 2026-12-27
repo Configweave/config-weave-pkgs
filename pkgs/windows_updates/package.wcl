@@ -377,11 +377,16 @@ package "windows_updates" {
     }
   }
 
+  // Setup goes back to old definitions, so that one update is pending, and
+  // starts Defender's own update, which goes through the Windows Update Agent
+  // too. Windows refuses the install of the step while that one runs, so
+  // either of them can be the one that installs the definitions.
   test "updated_server2022" {
-    description = "On Server 2022 updated installs pending Defender definition updates through the SYSTEM task"
+    description = "On Server 2022 updated installs pending Defender definition updates while Defender updates itself"
     template = "x86_64/windows-server-2022"
     group = "win2022"
-    verify = "tests/updated_verify.ws"
+    setup = "powershell -NoProfile -Command $m = 'C:\\Program Files\\Windows Defender\\MpCmdRun.exe'; Start-Process $m -ArgumentList '-RemoveDefinitions', '-All' -Wait -WindowStyle Hidden; Start-Process $m -ArgumentList '-SignatureUpdate' -WindowStyle Hidden"
+    verify = "tests/updated_2022_verify.ws"
 
     step "definitions" {
       description = "Install the pending definition updates"
