@@ -659,6 +659,9 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
             if engine && common::param_bool(params, "install_tools", true) && !tools_installed() { win_install_tools(params)? }
             return Ok(r)
         }
+        // Setup leaves the engine running, and it sees PolyBase only once it
+        // has started again.
+        if win_adds_polybase(params, added)? { common::restart_wanted(common::win_service_name(inst))? }
     }
     if wanted.contains("OLAP") { as_apply(params)? }
     if !engine { return Ok(ApplyResult::Success) }
@@ -674,7 +677,9 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
         registry::write(r[1], r[2], v, r[3])?
     }
     if restart {
-        log::info("restarting " + svc + " to apply " + (if reg.is_empty() { "the settings of an earlier run" } else { reg.map(|r| r[0]).join(", ") }))
+        let why = reg.map(|r| r[0])
+        if win_adds_polybase(params, added)? { why.push("POLYBASE") }
+        log::info("restarting " + svc + " to apply " + (if why.is_empty() { "the settings of an earlier run" } else { why.join(", ") }))
         common::win_restart_engine(inst)?
         common::wait_for_engine(conn(params)?, 120)?
     } else if !common::dependents_left(svc)?.is_empty() {
