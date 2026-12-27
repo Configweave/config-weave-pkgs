@@ -2,7 +2,8 @@
 
 Standard package library for Config Weave: Linux, Windows and SQL Server.
 
-See [Behaviour changes in 0.5.0](#behaviour-changes-in-050) before upgrading.
+See the behaviour changes [after 0.5.0](#behaviour-changes-after-050)
+and [in 0.5.0](#behaviour-changes-in-050) before upgrading.
 
 This repository is meant to live next to `config-weave` and be vendored into
 playbooks by copying or symlinking selected package directories. Run this
@@ -30,6 +31,13 @@ pkgs/<name>/
 
 `weave.jrhi` and `jarrah.toml` in the repo root give the Jarrah LSP the exact
 host API; regenerate them with `just jrhi` after a config-weave upgrade.
+
+## Behaviour changes after 0.5.0
+
+- **windows_powershell** — With `:tarball` and `:present`, `pwsh_installed`
+  now refuses a non-symlink at `symlink` on first install and version changes
+  as well as during link repair. It reports the path before downloading or
+  changing anything.
 
 ## Behaviour changes in 0.5.0
 
@@ -131,8 +139,8 @@ now fail if they cannot verify or apply the requested state.
   on install. `module` and `script_resource` check installed versions against
   ranges. When the installed version matches, `:tarball` repairs the `pwsh`
   link without reinstalling and refuses to replace a regular file or
-  directory at `symlink`, but on installation or a version change it
-  replaces a regular file there and fails if it finds a directory.
+  directory at `symlink`. On installation or a version change, v0.5.0-alpha
+  replaced a regular file there and failed if it found a directory.
 - **windows_iis** — Expired certificates no longer satisfy `:present`.
   Use `renew_before` with `subject` alone for early renewal. `binding` lets
   you set TLS flags and preserves unspecified flags. `central_certificate_store`
@@ -1015,9 +1023,10 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   (`/opt/microsoft/powershell/7.5.4`), mark it as theirs, and refuse to
   overwrite or delete a root the MSI or a distro package owns — which is what
   makes them the only side-by-side-capable ones. With `:tarball`, a nonempty
-  `symlink` points to `pwsh` in the install root. When the version matches,
-  the resource repairs a missing or misdirected link without downloading the
-  archive and refuses to replace a regular file during repair.
+  `symlink` points to `pwsh` in the install root. With `:present`, an existing
+  path must be a symbolic link or apply fails before downloading or changing
+  anything. When the version matches, the resource repairs a missing,
+  dangling or misdirected link without downloading the archive.
   `:repo` pins the package to
   `version`. `:msi` with `ensure = :absent` removes only the requested
   channel, by product code from the Uninstall key. The MSI method carries the

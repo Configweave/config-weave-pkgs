@@ -1,10 +1,18 @@
 use value
 use fs
+use without_msi
 
 fn verify(facts: Value) -> Result[bool, string] {
     for link in ["/opt/cw-bin/pwsh", "/usr/local/bin/cw-stale"] {
         if !fs::lexists(link) { return Err("missing link " + link) }
         if fs::read_link(link)? != "/opt/cw-pwsh/pwsh" { return Err("wrong target for " + link) }
     }
-    Ok(true)
+    if fs::lexists("/opt/cw-new") { return Err("the refused install created its root") }
+    if fs::read("/opt/cw-file")? != "keep" { return Err("the regular file changed") }
+    if !fs::is_dir("/opt/cw-dir") { return Err("the directory was removed") }
+    without_msi::expect_version("/opt/cw-old/pwsh", "7.3.12")?
+    // A download error would also satisfy expect = "error".
+    let refused = "refusing to replace a non-symlink at "
+    without_msi::expect_range_messages("pwsh_repairs_tarball_links", ["missing", "misdirected"],
+        #{ "first_install": [refused + "/opt/cw-file"], "upgrade": [refused + "/opt/cw-file"], "repair": [refused + "/opt/cw-dir"] }, #{})
 }
