@@ -95,6 +95,19 @@ fn on_channel(params: Value, how: string, v: string) -> bool {
     how == "zip" || how == "tarball" || !v.contains("-")
 }
 
+// An exact version of the other product is refused before anything changes:
+// it would change the install that check does not read, or no package has it.
+// A url does not change that, because an MSI's root follows its version. The
+// archive methods install and read the root of the step, whatever the channel,
+// and removal ignores the version.
+fn exact_on_channel(params: Value, how: string, present: bool) -> Result[unit, string] {
+    let v = common::param_str(params, "version", "")
+    if !present || how == "zip" || how == "tarball" || !vrange::exact(v) || on_channel(params, how, v) { return Ok(()) }
+    let kind = if preview(params) { "a stable release" } else { "a pre-release" }
+    let right = if preview(params) { "stable" } else { "preview" }
+    Err("PowerShell " + v + " is " + kind + ", which channel :" + common::param_str(params, "channel", "stable") + " does not hold. Set channel = :" + right + " to install it")
+}
+
 // The newest tagged release of the channel that satisfies the range. A
 // pre-release counts only when the range names one, as in npm. :msi and
 // :winget take the newest one that offers an MSI (7.7 ships only zip files
@@ -589,6 +602,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
     let how = method(params)?
     let present = common::want_present(params)?
     version(params)?
+    exact_on_channel(params, how, present)?
     let p = comparison_params(params, how, present)?
     let binary = target_binary(p, how)?
     let current = installed_version(binary)?
@@ -608,6 +622,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let how = method(params)?
     let present = common::want_present(params)?
     version(params)?
+    exact_on_channel(params, how, present)?
     let candidate = comparison_params(params, how, present)?
     let link = common::param_str(params, "symlink", "")
     if present && how == "tarball" && link != "" {

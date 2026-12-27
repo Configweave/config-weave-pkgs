@@ -872,7 +872,12 @@ policy keys) live in `pkgs/windows_powershell/lib/`.
   exact release installs directly, and any other range installs the newest
   release inside it, listed from the release tags of PowerShell's git
   repository (`~7.4` is the newest 7.4 patch); the archive methods then need
-  an explicit `install_root`. A range picks only releases of `channel`. On
+  an explicit `install_root`. With `:msi`, `:winget` and `:repo` an exact
+  version must be a release of `channel`: a pre-release on `:stable` or
+  `:lts`, or a stable release on `:preview`, is an error that names the right
+  channel, also with `url`. `:zip` and `:tarball` install any exact version
+  into their own root on every channel, and `ensure = :absent` ignores the
+  version. A range picks only releases of `channel`. On
   `:preview` these are the pre-releases (`-preview.N` and `-rc.N`), so the
   range must name one: `>=7.6.0-preview.2` can, `^7` cannot. On `:stable` and
   `:lts` they are the other releases, but `:zip` and `:tarball` also take a
@@ -2010,19 +2015,22 @@ stand-ins for the services, `sqlcmd` and setup, and `win_download_checks` what
 ## Development
 
 ```sh
-just ci::check          # the merge bar: everything a change must pass
-just validate           # the one part it is made of, run on its own
+just ci::check          # validate all packages and the harness playbook
+just validate           # run validation directly
 just test               # everything: container tests, VM tests and scenarios
 just test linux_files   # one package
 just test mssql:config_converges   # one test
 just docs
 ```
 
-Every test runs in a disposable vmlab instance. A test declaring `image`
-provisions a **container** — the OCI image booted in a micro-VM, ready in
-seconds; one declaring `template` provisions a full **VM**, which is what
-anything needing a real init system, its own kernel, a reboot or a Windows
-guest uses. An unfiltered `just test` runs both kinds plus the scenarios, so
+Run the [convergence tests](AGENTS.md#test-resource-changes) for each
+resource you add or change.
+
+Every test runs in a disposable vmlab instance and requires KVM. For a
+**container** test declaring `image`, vmlab boots the OCI image in a
+micro-VM. A test declaring `template` provisions a full **VM** for tests
+that need a real init system, their own kernel, a reboot or a Windows guest.
+An unfiltered `just test` runs both kinds plus the scenarios, so
 it needs vmlab with the `x86_64/alpine-3.23`, `x86_64/debian-13`,
 `x86_64/fedora-44`, `x86_64/ubuntu-24.04`, `x86_64/windows-server-2025` and
 `x86_64/windows-server-2022` templates. Filter to a package or `package:test`
