@@ -85,12 +85,20 @@ fn release_tags() -> Result[List[string], string] {
 }
 
 // The newest tagged release that satisfies the range. A pre-release counts
-// only when the range names one, as in npm.
-fn resolve_range(params: Value) -> Result[string, string] {
+// only when the range names one, as in npm. :msi and :winget take the newest
+// one that offers an MSI (7.7 ships only zip files and MSIX).
+fn resolve_range(params: Value, how: string) -> Result[string, string] {
     let want = common::param_str(params, "version", "")
-    let v = vrange::pick("pwsh_installed", release_tags()?, want, "PowerShell's release tags")?
-    common::version_chars("the resolved release", v)?
-    Ok(v)
+    let tags = release_tags()?
+    let newest = vrange::pick("pwsh_installed", tags, want, "PowerShell's release tags")?
+    common::version_chars("the resolved release", newest)?
+    if (how != "msi" && how != "winget") || has_msi(newest)? { return Ok(newest) }
+    let older = tags.filter(|t| t != newest && vrange::satisfies("pwsh_installed", t, want, "PowerShell's release tags").unwrap_or(false))
+    if let Some(v) = newest_with_msi(older)? {
+        log::info("PowerShell " + newest + " is the newest release in the range '" + want + "', but it has no MSI. Method :" + how + " installs " + v + ", the newest release in the range with an MSI. Use method :zip to install " + newest)
+        return Ok(v)
+    }
+    Err("no PowerShell release in the range '" + want + "' has an MSI, which methods :msi and :winget need. Use method :zip to install " + newest + ", the newest release in the range, or a range that holds a release with an MSI")
 }
 
 // The current release of the channel (common::latest_release). A lookup
@@ -128,6 +136,17 @@ fn has_msi(v: string) -> Result[bool, string] {
     Err("looking for the MSI of PowerShell " + v + " at " + url + " failed: " + last)
 }
 
+// The newest of `releases` that offers an MSI, asked newest first.
+fn newest_with_msi(releases: List[string]) -> Result[Option[string], string] {
+    for v in vrange::newest(releases, releases.len()) {
+        if has_msi(v)? {
+            common::version_chars("the resolved release", v)?
+            return Ok(Some(v))
+        }
+    }
+    Ok(None)
+}
+
 // What "latest" means for :msi and :winget on the stable channel, given the
 // channel's current release: that release when it offers an MSI, else the
 // newest stable release before it that does (7.7 ships only zip files and
@@ -139,12 +158,9 @@ fn latest_with_msi(params: Value, how: string, newest: string) -> Result[string,
     let current = installed_version(target_binary(Value::Map(m), how)?)?
     if common::version_ok(current, newest, true) || has_msi(newest)? { return Ok(newest) }
     let older = release_tags()?.filter(|t| vrange::exact(t) && !t.contains("-") && common::version_cmp(t, newest) < 0)
-    for v in vrange::newest(older, older.len()) {
-        if has_msi(v)? {
-            common::version_chars("the resolved release", v)?
-            log::info("PowerShell " + newest + " is the newest stable release, but it has no MSI. version = \"latest\" with method :" + how + " follows " + v + ", the newest stable release with an MSI. Use method :zip to install " + newest)
-            return Ok(v)
-        }
+    if let Some(v) = newest_with_msi(older)? {
+        log::info("PowerShell " + newest + " is the newest stable release, but it has no MSI. version = \"latest\" with method :" + how + " follows " + v + ", the newest stable release with an MSI. Use method :zip to install " + newest)
+        return Ok(v)
     }
     Err("no stable PowerShell release up to " + newest + " offers an MSI; use method :zip")
 }
@@ -160,7 +176,7 @@ fn effective(params: Value, how: string, present: bool) -> Result[Value, string]
         let archive_like = how == "msi" || how == "zip" || how == "tarball"
         if !present || (archive_like && common::param_str(params, "url", "") != "") { return Ok(params) }
         let m = params.as_map().unwrap_or(#{})
-        m.insert("version", Value::String(resolve_range(params)?))
+        m.insert("version", Value::String(resolve_range(params, how)?))
         return Ok(Value::Map(m))
     }
     if !wants_latest(params) { return Ok(params) }

@@ -35,7 +35,10 @@ package "windows_powershell" {
   // stable channel, :msi and :winget follow the newest stable release that
   // offers an MSI (7.7 has none): when the current release has no MSI and is
   // newer than the installed build, check walks PowerShell's release tags
-  // downwards, asks GitHub for each MSI, and logs the newer release. With
+  // downwards, asks GitHub for each MSI, and logs the newer release. A
+  // version range with :msi and :winget picks the newest release in it with
+  // an MSI in the same way, on every channel, but only when apply installs:
+  // check compares the installed build with the range and asks nothing. With
   // :repo the package is pinned to the resolved release, so a repository
   // that has not published it yet is apply's error (Debian 12's preview
   // line trails the release, for example).
@@ -59,7 +62,7 @@ package "windows_powershell" {
       symbol "present" { description = "Install PowerShell" }
       symbol "absent"  { description = "Uninstall PowerShell" }
     }
-    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly; any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). \"latest\" tracks the channel's current release (an older build is drift, a newer one is never downgraded; needs the network). With :msi and :winget on channel :stable, \"latest\" is the newest stable release that offers an MSI: when a newer release has none, the step is still converged and the log names that release and :zip. An exact version without an MSI is an error with :msi and :winget; empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
+    param "version" { description = "Version range the installed build must satisfy, in npm syntax: 7.5.4 is exact, 7.4 or 7.4.x any 7.4 release, or ^7, ~7.4, >=7.4 <7.6, a || b (a pre-release counts only when the range names one). An exact version installs directly; any other range installs the newest release satisfying it, from PowerShell's git release tags (needs the network; :zip and :tarball then need install_root). With :msi and :winget that is the newest release in the range that offers an MSI: when a newer one in the range has none, the log of the install names that release and :zip, and a range in which no release has an MSI is an error. An installed build in the range is kept, without a lookup. \"latest\" tracks the channel's current release (an older build is drift, a newer one is never downgraded; needs the network). With :msi and :winget on channel :stable, \"latest\" is the newest stable release that offers an MSI: when a newer release has none, the step is still converged and the log names that release and :zip. An exact version without an MSI is an error with :msi and :winget; empty or * accepts any installed build of the channel, and :winget and :repo then install the newest. :repo pins the distro package to the resolved version" type = "string" default = "" }
     param "channel" {
       description = "Release channel: which product is installed, and which release version = \"latest\" resolves to"
       type = "symbol"
@@ -77,7 +80,7 @@ package "windows_powershell" {
       symbol "auto"    { description = "Pick :msi on Windows and :repo on Linux" }
       symbol "winget"  { description = "Windows: winget install Microsoft.PowerShell, as its MSI at machine scope, so only for releases that have an MSI; not for channel :preview, which winget offers only as MSIX" }
       symbol "msi"     { description = "Windows: download the release MSI and run msiexec; only for releases that have an MSI (7.7.0 and 7.7.1 have none)" }
-      symbol "zip"     { description = "Windows: download the release zip and extract it — the side-by-side method. \"latest\" is the newest release, also when it has no MSI" }
+      symbol "zip"     { description = "Windows: download the release zip and extract it — the side-by-side method. \"latest\" and a version range take the newest release, also when it has no MSI" }
       symbol "repo"    { description = "Linux: register packages.microsoft.com and install the distro package" }
       symbol "tarball" { description = "Linux: download the release tar.gz and extract it — the side-by-side method" }
     }
@@ -3596,6 +3599,116 @@ CMD
       properties {
         method = :winget
         version = "7.4.9"
+      }
+    }
+  }
+
+  // A version range when the newest release in it has no MSI. Every range
+  // holds only releases that exist already, so nothing here moves with a new
+  // PowerShell release: 7.4.8, 7.4.9 and 7.7.1 have a zip but no MSI, 7.4.7
+  // and 7.6.7 have one. Setup installs the 7.4.6 MSI. The step `msi_message`
+  // can never install, because its checksum is wrong: it resolves its range
+  // on each run, which lets the verify script read the message.
+  test "pwsh7_range_without_msi" {
+    description = "With :msi, a version range installs the newest release in it that has an MSI, and says so when a newer one has none. An installed build in the range is kept, a range without any MSI is an error, and :zip still installs the newest release in the range. Needs the network: the PowerShell releases and tags on GitHub"
+    template = "x86_64/windows-server-2025"
+    group = "win2025ps7rangenomsi"
+    memory = "4GiB"
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
+CMD
+    verify = "tests/pwsh7_range_without_msi_verify.ws"
+
+    step "in_range_kept" {
+      description = "The installed build is in the range, so it is converged although the range holds newer releases"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :msi
+        version = "7.4.6 - 7.4.9"
+      }
+    }
+
+    step "msi_range" {
+      description = "7.4.9 and 7.4.8 have no MSI: 7.4.6 is upgraded to 7.4.7, and later runs report no change"
+      resource = "pwsh_installed"
+      properties {
+        method = :msi
+        version = "7.4.7 - 7.4.9"
+      }
+    }
+
+    step "msi_range_none" {
+      description = "A range in which no release has an MSI is an error"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        version = "7.4.8 - 7.4.9"
+      }
+    }
+
+    step "msi_message" {
+      description = "The range resolves to 7.6.7, whose download the wrong checksum refuses"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :msi
+        version = "7.6.7 || 7.7.1"
+        sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+
+    step "zip_range" {
+      description = ":zip installs the newest release in the range, also when it has no MSI"
+      resource = "pwsh_installed"
+      properties {
+        method = :zip
+        version = "7.6.7 || 7.7.1"
+        install_root = "C:\\cw-pwsh-range"
+      }
+    }
+  }
+
+  // The same through winget, in a VM of its own because both methods share
+  // the MSI's root. Setup also installs the Visual C++ runtime, which winget
+  // needs to start as SYSTEM.
+  test "pwsh7_range_without_msi_winget" {
+    description = "With :winget, a version range installs the newest release in it that has an MSI. An installed build in the range is kept, and a range without any MSI is an error. Needs the network: aka.ms, winget's source and the PowerShell releases and tags on GitHub"
+    template = "x86_64/windows-server-2025"
+    group = "win2025ps7rangenomsiwinget"
+    memory = "4GiB"
+    setup = <<'CMD'
+powershell -NoProfile -NonInteractive -Command "$ProgressPreference = 'SilentlyContinue'; if (-not (Test-Path C:\Windows\System32\vcruntime140_1.dll)) { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\cw-vcr.exe; $null = Start-Process C:\cw-vcr.exe -ArgumentList '/install /quiet /norestart' -Wait -PassThru }; if (-not (Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { Invoke-WebRequest https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi -OutFile C:\cw-pwsh.msi; Start-Process msiexec.exe -ArgumentList '/package', 'C:\cw-pwsh.msi', '/quiet', '/norestart' -Wait }" || exit /b 1
+CMD
+    verify = "tests/pwsh7_range_without_msi_winget_verify.ws"
+
+    step "in_range_kept" {
+      description = "The installed build is in the range, so it is converged although the range holds newer releases"
+      resource = "pwsh_installed"
+      expect = "already_configured"
+      properties {
+        method = :winget
+        version = "7.4.6 - 7.4.9"
+      }
+    }
+
+    step "winget_range" {
+      description = "7.4.9 and 7.4.8 have no MSI: 7.4.6 is upgraded to 7.4.7, and later runs report no change"
+      resource = "pwsh_installed"
+      properties {
+        method = :winget
+        version = "7.4.7 - 7.4.9"
+      }
+    }
+
+    step "winget_range_none" {
+      description = "A range in which no release has an MSI is an error"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :winget
+        version = "7.4.8 - 7.4.9"
       }
     }
   }
