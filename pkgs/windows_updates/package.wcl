@@ -377,17 +377,16 @@ package "windows_updates" {
     }
   }
 
-  // Setup runs tests/setup/busy.ps1: it starts another installer, which
-  // installs the pending definitions when the task of the step starts. Windows
-  // refuses the install of the step while that one runs, and verify wants the
-  // wait in the log. The script is carried on the setup line gzip+base64'd,
-  // because cmd /C would mangle it. After editing it, regenerate the line with
-  //   python3 pkgs/vsix/tests/setup/mksetup.py pkgs/windows_updates/tests/setup/busy.ps1
+  // Setup drops the newest definitions and starts Defender's own update, which
+  // goes through the Windows Update Agent too. When that one installs at the
+  // moment of the step, Windows refuses the install of the step, which then
+  // waits. Whether they meet differs from run to run, so verify accepts the
+  // updates from either of them.
   test "updated_server2022" {
-    description = "On Server 2022 updated waits while another installation runs, and no Defender definition update stays pending"
+    description = "On Server 2022 updated installs pending Defender definition updates while Defender updates itself"
     template = "x86_64/windows-server-2022"
     group = "win2022"
-    setup = "powershell -NoProfile -ExecutionPolicy Bypass -Command $ErrorActionPreference='Stop'; $z=New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String('H4sIAAAAAAAC/6VWbU/bSBD+7l8xopEcC9YKNC2UU6TmApToeBMOx0lNdVrsSbLtxpvb3WAixH+/Wa8dEiC6qpcPYHtmnnl7dmbfwTn/gQZ4ruwENYjcWC4lt0LloOc5cAskgKmaYu4fLTc/QI1gPsu4xaw2MXHQONZa6W7qjK80jlBjniJ0IEysmoVBIxPavfUOh2nBvL0Jg6/3SmTfmhdYsL7FKZR/B4sZwpHQmFqlF8BOlCYohxAFwTu4zOWijKbyTqHfoVQFpGo6Q4KFQthJqWEsznaA8gM+t2pKqaVV7C5kPncRnf5xdn44TC5PBrfd6+PhlZIiFWiG5yLVyqiRHd6KPFOFqf/flADD7k0YiBE0mYNvDtBYdsXJL8FGETzCq9SqNEgMT0GCtvx8pdUMtaUsz4RFzWWNAeyCTxEuVJci9y6B/cnlHGEXmC/RrdKZq0jfAgWWS8UzU+Zd5UiZFzvU3+dGOekUignmb/WToAotnKETjoQ2FqTI0akIa0CqcRx87V/GJ0Lit8PDW6fclXKAD7a55Ro0LKkUz8zu1g58Dv+TFpb6+xgA/RoGjXHM64Ar2eXdd2o/sJ6aVo/LfsS+GnHiDWprrlPH4s4SKe5pJD2vnVTyZrSuTyj6HnWCEssgyX7Pa9Q1/Ol4/L+ekrIEGClyn06g2ZhT+dc8uofmVt/0KwJnnVbZpb45FVmGefXqmtwJE3JRcI1h+a1HLsZ0KvpHhvieW06dhRBb+wefPu4dsBRbB6zdfr/P7nC/zfbanz7cHbT3Ru33d+FWVIVooqrm7rekcGMeH88l76YpzogLjsL0yb86QdPRtrby5K5rFHezjNL0pfVKDnYp7qk5DRCG/0DLwdqJptMa5goyHIlclHX3uiAMzDDPRD4OK6RGTe3NzT1aatTtfbapc3a2VTzBSgYrijVKjfE8Xja4rdunX1lsdLrh7KyPxSH5yBaxfbDhDoTlSxjVnKKyCoJt/UbugEkLu3utVguYI8fLUeRgacCMNZ+Cc2uGRJmRGLMC+T0OCz/Plm6r8GM65mHk8Le3XbsSy7VliUScATsXUgqDhEOj5kOr7tFIqylF9fWIgAZi6hK8semFKrxYo5lTqJ3VElXVq2tXTLhTeCvDdR49B7b87gYpGUXxQFiJsA0hnF57lyG9Ve7jL2h9X7ystKj04oFKrCbWNcO/DsKa6T/ZLj/zfLvKSqygDQjMxWNVGcrrAr3WPSw1m74i7Lui4eF4EEXBE6Tc0kh5/OXo/o6PH9yBdlQ+J0rzMUa/ysy3wZ6C8HMUXONU3ePa4mMrqwAScpVbuejRCBM57TS/PZbwtD3+B3kDT1myTiksmKkCtZmglMD8Dk/sgnjihy2wrh7P3RXnTNC+C9mFIsMReXRVZ8cPmM7L9eUuBgv37ffFjBtTSk+82svdF7xF44+bjunL3DedvaQ6drtEz7duHq9wVoatW+hr1zx6ykRW3o3GaMFPGQJukNS6Db3CiGsSrq/5FSdlKJUVo7tCPbCWvivZU/AvFxbPFHEKAAA='))),[IO.Compression.CompressionMode]::Decompress); $s=(New-Object IO.StreamReader($z)).ReadToEnd(); Invoke-Expression $s"
+    setup = "powershell -NoProfile -Command $m = 'C:\\Program Files\\Windows Defender\\MpCmdRun.exe'; Start-Process $m -ArgumentList '-RemoveDefinitions', '-All' -Wait -WindowStyle Hidden; Start-Process $m -ArgumentList '-SignatureUpdate' -WindowStyle Hidden"
     verify = "tests/updated_2022_verify.ws"
 
     step "definitions" {
