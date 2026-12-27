@@ -2668,9 +2668,9 @@ package "windows_powershell" {
   }
 
   test "pwsh_repairs_tarball_links" {
-    description = "A matching tarball install repairs missing and misdirected links without downloading"
+    description = "Tarball installs repair links and refuse non-links before downloading"
     image = "debian:12"
-    setup = "mkdir -p /opt/cw-pwsh && printf '#!/bin/sh\\necho 7.4.6\\n' > /opt/cw-pwsh/pwsh && chmod +x /opt/cw-pwsh/pwsh && ln -s /bin/sh /usr/local/bin/cw-stale"
+    setup = "mkdir -p /opt/cw-pwsh /opt/cw-old /opt/cw-dir && printf '#!/bin/sh\\necho 7.4.6\\n' > /opt/cw-pwsh/pwsh && printf '#!/bin/sh\\necho 7.3.12\\n' > /opt/cw-old/pwsh && chmod +x /opt/cw-pwsh/pwsh /opt/cw-old/pwsh && ln -s /opt/cw-old/pwsh /usr/local/bin/cw-stale && printf keep > /opt/cw-file"
     verify = "tests/tarball_links_verify.jrh"
 
     step "missing" {
@@ -2686,7 +2686,7 @@ package "windows_powershell" {
     }
 
     step "misdirected" {
-      description = "Replace a link to another executable for a satisfied range"
+      description = "Replace a link to an older PowerShell for a satisfied range"
       resource = "pwsh_installed"
       properties {
         method = :tarball
@@ -2694,6 +2694,44 @@ package "windows_powershell" {
         install_root = "/opt/cw-pwsh"
         symlink = "/usr/local/bin/cw-stale"
         url = "https://127.0.0.1:1/unavailable.tar.gz"
+      }
+    }
+
+    step "first_install" {
+      description = "A regular file blocks installation into a new root"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :tarball
+        version = "7.4.6"
+        install_root = "/opt/cw-new"
+        symlink = "/opt/cw-file"
+        url = "https://127.0.0.1:1/unavailable.tar.gz"
+      }
+    }
+
+    step "upgrade" {
+      description = "A regular file blocks replacement of an older build"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :tarball
+        version = "7.4.6"
+        install_root = "/opt/cw-old"
+        symlink = "/opt/cw-file"
+        url = "https://127.0.0.1:1/unavailable.tar.gz"
+      }
+    }
+
+    step "repair" {
+      description = "A directory blocks link repair for a matching version"
+      resource = "pwsh_installed"
+      expect = "error"
+      properties {
+        method = :tarball
+        version = "7.4.6"
+        install_root = "/opt/cw-pwsh"
+        symlink = "/opt/cw-dir"
       }
     }
   }
