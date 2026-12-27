@@ -101,7 +101,7 @@ package "windows_domain" {
     description = "Ensure this computer is in the given workgroup — leaves its current domain or workgroup and joins it instead"
     script = "resources/workgroup_member.ws"
     concurrency = "global"
-    param "workgroup_name"      { description = "Workgroup to be a member of, e.g. WORKGROUP; compared case-insensitively, as NetBIOS names are. This resource accepts only ASCII letters, digits, hyphens and dots. It rejects underscores, a leading hyphen or dot and a trailing dot" type = "string" required = true }
+    param "workgroup_name"      { description = "Workgroup to join, e.g. WORKGROUP. Names are compared case-insensitively. Use 1 to 15 characters drawn from ASCII letters, digits and hyphens. The resource rejects a leading hyphen and disallows dots and underscores anywhere" type = "string" required = true }
     param "credential_user"     { description = "Account allowed to unjoin the current domain (UPN or DOMAIN\\user); empty = the current account must have unjoin rights. Ignored for workgroup-to-workgroup moves. Set together with credential_password" type = "string" default = "" }
     param "credential_password" { description = "Password for credential_user; use secret(\"...\")" type = "string" default = "" }
   }
