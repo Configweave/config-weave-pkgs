@@ -120,16 +120,19 @@ now fail if they cannot verify or apply the requested state.
   addresses and treats all three profiles together as `:any`. An omitted
   limit when updating a rule causes an error without changes. Specify the
   limit to keep it or use `"any"` to clear it (`profile = :any` for profiles).
-  Only TCP and UDP allow ports. The new `firewall_profile` manages profile
-  settings.
+  A step that specifies a local or remote port other than `"any"` with a
+  protocol other than TCP or UDP now fails instead of silently ignoring
+  the port. The new `firewall_profile` manages profile settings.
 - **windows_powershell** — With `:msi` or `:winget`, `pwsh_installed` picks
   the newest eligible release with an MSI for stable `"latest"` or a range.
   A matching installed version satisfies a range. Ranges respect `channel`,
   except that archive methods also accept explicitly requested prereleases.
   `:msi`, `:winget` and `:repo` reject exact versions from the wrong channel
   on install. `module` and `script_resource` check installed versions against
-  ranges. `:tarball` repairs the `pwsh` link without reinstalling and refuses
-  to replace a regular file or directory there.
+  ranges. When the installed version matches, `:tarball` repairs the `pwsh`
+  link without reinstalling and refuses to replace a regular file or
+  directory at `symlink`, but on installation or a version change it
+  replaces a regular file there and fails if it finds a directory.
 - **windows_iis** — Expired certificates no longer satisfy `:present`.
   Use `renew_before` with `subject` alone for early renewal. `binding` lets
   you set TLS flags and preserves unspecified flags. `central_certificate_store`
@@ -154,9 +157,10 @@ now fail if they cannot verify or apply the requested state.
   `setup_sha256` or `tools_sha256` respectively, or carry a valid Microsoft
   signature when the hash is omitted.
 - `sqlcmd` passes `$(...)` through to T-SQL without variable substitution.
-- On Windows, `instance` installs missing `sqlcmd` by default and adds
-  missing engine features from `features`. Adding features requires
-  `setup_path`. With `config_file`, add missing features yourself.
+- `instance` installs missing `sqlcmd` by default on Linux and Windows
+  and adds missing engine features from `features` on Windows only.
+  Adding features requires `setup_path`. With `config_file`, add missing
+  features yourself.
 - Incomplete engine or sub-feature installations now fail with recovery
   instructions unless `config_file` controls setup. Back up databases before
   uninstalling an engine. If setup succeeds without recording a requested
