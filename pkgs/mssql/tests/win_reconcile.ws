@@ -144,6 +144,29 @@ fn features_added(m: Machine) -> Result[bool, string] {
     status_is("check with the engine alone", m.check_resource("mssql.instance", instance(#{}))?, "already_configured")
 }
 
+// The other sub-features, marked as not completely installed: check and apply
+// refuse them, and the command that the error gives gets them back in order.
+fn features_incomplete(m: Machine) -> Result[bool, string] {
+    let want = instance(#{ "features": s("SQLENGINE,FULLTEXT,REPLICATION,DQ,ADVANCEDANALYTICS") })
+    let uninstall = "/Q /ACTION=Uninstall /INSTANCENAME=MSSQLSERVER /FEATURES=FULLTEXT,REPLICATION,DQ,ADVANCEDANALYTICS"
+    let names = ["SQL_FullText_Adv", "SQL_Replication_Core_Inst", "SQL_DQ_Full", "AdvancedAnalytics"]
+    for n in names {
+        psh(m, "marking " + n, "Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER\\ConfigurationState' " + n + " 2")?
+    }
+    for r in [m.check_resource("mssql.instance", want)?, m.apply_resource("mssql.instance", want)?] {
+        status_is("features not completely installed", r, "error")?
+        for n in names {
+            if !r.message.contains(n + " = 2") { return Err("features not completely installed: the error does not name " + n + ": " + r.message) }
+        }
+        if !r.message.contains("'" + uninstall + "'") { return Err("features not completely installed: the error does not have the command: " + r.message) }
+    }
+    let code = psh(m, "removing the features", "(Start-Process C:\\sqlsetup\\SETUP.EXE -ArgumentList '" + uninstall + "' -Wait -PassThru).ExitCode")?
+    if code == "3010" { m.reboot()? } else { expect("exit code of the uninstall", code, "0")?; () }
+    expect("full-text search after the uninstall", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "0")?
+    converge(m, "features after the uninstall", want)?
+    expect("full-text search after the way out", sql(m, "SELECT SERVERPROPERTY('IsFullTextInstalled')")?, "1")
+}
+
 // The same for Analysis Services, which keeps its settings in msmdsrv.ini.
 fn as_failed_restart(m: Machine) -> Result[bool, string] {
     let svc = "MSSQLServerOLAPService"
@@ -179,6 +202,8 @@ fn run(lab: Lab) -> Result[bool, string] {
     if let Err(e) = failed_restart(m) { bad.push(e) }
     lab.log("features added later are installed")
     if let Err(e) = features_added(m) { bad.push(e) }
+    lab.log("features that are not completely installed are refused, and the error gives the way out")
+    if let Err(e) = features_incomplete(m) { bad.push(e) }
 
     lab.log("a missing sqlcmd is installed")
     if let Err(e) = tools_added(m) { bad.push(e) }

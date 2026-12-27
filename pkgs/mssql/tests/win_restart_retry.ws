@@ -104,7 +104,7 @@ fn as_props(value: string) -> Map[string, Value] {
 
 // Both ask the engine through sqlcmd. The stand-in reports the group and
 // every property as wanted, and HADR as the registry has it. The stand-in
-// setup records FULLTEXT under its name and POLYBASE under another one, and
+// setup records FULLTEXT under its name and DQ under another one, and
 // writes a line to setup.log each time it runs.
 fn stand_in_tools(m: Machine) -> Result[string, string] {
     psh(m, "building the stand-in sqlcmd and setup",
@@ -119,7 +119,7 @@ fn stand_in_tools(m: Machine) -> Result[string, string] {
         "$setup = 'public class P {{ public static int Main(string[] a) {{ string f = System.IO.File.ReadAllText(a[0].Substring(a[0].IndexOf((char)61) + 1)); ' +\n" +
         "  'System.IO.File.AppendAllText(@\"C:\\cw-rst\\setup.log\", \"ran\\r\\n\"); ' +\n" +
         "  'using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@\"' + $key + 'ConfigurationState\")) {{ ' +\n" +
-        "  'if (f.Contains(\"FULLTEXT\")) k.SetValue(\"SQL_FullText_Adv\", 1); if (f.Contains(\"POLYBASE\")) k.SetValue(\"CW_Other_Name\", 1); }} return 0; }} }}'\n" +
+        "  'if (f.Contains(\"FULLTEXT\")) k.SetValue(\"SQL_FullText_Adv\", 1); if (f.Contains(\"DQ\")) k.SetValue(\"CW_Other_Name\", 1); }} return 0; }} }}'\n" +
         "Add-Type -TypeDefinition $setup -OutputType ConsoleApplication -OutputAssembly C:\\cw-rst\\setup.exe\n" +
         "$root = 'HKLM:\\' + $key\n" +
         "New-Item -Path ($root + 'MSSQLServer\\HADR') -Force | Out-Null; New-Item -Path ($root + 'ConfigurationState') -Force | Out-Null\n" +
@@ -199,17 +199,17 @@ fn setup_runs(m: Machine) -> Result[string, string] {
     psh(m, "counting the setup runs", "@(Get-Content C:\\cw-rst\\setup.log -ErrorAction SilentlyContinue).Count")
 }
 
-fn state_value(m: Machine, name: string) -> Result[string, string] {
-    psh(m, "recording " + name, "Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.CWRST\\ConfigurationState' " + name + " 1")
+fn state_value(m: Machine, name: string, value: string) -> Result[string, string] {
+    psh(m, "recording " + name, "Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.CWRST\\ConfigurationState' " + name + " " + value)
 }
 
-// Setup succeeds and does not record POLYBASE under the expected name.
+// Setup succeeds and does not record DQ under the expected name.
 fn feature_not_recorded(m: Machine) -> Result[bool, string] {
-    let want = instance_props(#{ "features": s("SQLENGINE,FULLTEXT,POLYBASE") })
+    let want = instance_props(#{ "features": s("SQLENGINE,FULLTEXT,DQ") })
     let says = |what: string, r: StepResult| -> Result[bool, string] {
         status_is(what, r, "error")?
-        expect(what + ": the error does not name POLYBASE and what setup recorded: " + r.message,
-            r.message.contains("POLYBASE") && r.message.contains("CW_Other_Name"))
+        expect(what + ": the error does not name DQ and what setup recorded: " + r.message,
+            r.message.contains("DQ") && r.message.contains("CW_Other_Name"))
     }
     says("feature not recorded", m.apply_resource("mssql.instance", want)?)?
     expect("setup did not run once", setup_runs(m)? == "1")?
@@ -219,11 +219,42 @@ fn feature_not_recorded(m: Machine) -> Result[bool, string] {
     status_is("the features that setup recorded", m.apply_resource("mssql.instance", instance_props(#{ "features": s("SQLENGINE,FULLTEXT") }))?, "already_configured")?
 
     // Setup is tried again once the record is another one.
-    state_value(m, "CW_By_Hand")?
+    state_value(m, "CW_By_Hand", "1")?
     says("feature not recorded, after a change", m.apply_resource("mssql.instance", want)?)?
     expect("setup did not run again after a change", setup_runs(m)? == "2")?
-    state_value(m, "SQL_Polybase_Core_Inst")?
+    state_value(m, "SQL_DQ_Full", "1")?
     status_is("feature recorded", m.apply_resource("mssql.instance", want)?, "already_configured")
+}
+
+// A feature, or the engine, that setup recorded as not completely installed is
+// an error in check and apply, and setup does not start for it.
+fn feature_incomplete(m: Machine) -> Result[bool, string] {
+    let want = instance_props(#{ "features": s("SQLENGINE,FULLTEXT,DQ") })
+    let runs = setup_runs(m)?
+    for c in [["SQL_FullText_Adv", "FULLTEXT", "2", "/FEATURES=FULLTEXT'"], ["SQL_Engine_Core_Inst", "SQLENGINE", "3", "/FEATURES=SQLENGINE,FULLTEXT,DQ'"]] {
+        state_value(m, c[0], c[2])?
+        let results = [m.check_resource("mssql.instance", want)?, m.apply_resource("mssql.instance", want)?]
+        state_value(m, c[0], "1")?
+        for r in results {
+            status_is(c[1] + " not completely installed", r, "error")?
+            for part in [c[1], c[0] + " = " + c[2], "/ACTION=Uninstall /INSTANCENAME=CWRST " + c[3]] {
+                expect(c[1] + " not completely installed: the error does not have '" + part + "': " + r.message, r.message.contains(part))?
+            }
+        }
+    }
+    expect("setup ran for a feature that is not completely installed", setup_runs(m)? == runs)?
+    status_is("all features complete again", m.check_resource("mssql.instance", want)?, "already_configured")
+}
+
+// This test runs as SYSTEM, for which SQL Server 2022 setup cannot add POLYBASE.
+fn polybase_refused(m: Machine) -> Result[bool, string] {
+    let want = instance_props(#{ "features": s("SQLENGINE,FULLTEXT,DQ,POLYBASE") })
+    let runs = setup_runs(m)?
+    status_is("POLYBASE as SYSTEM, check", m.check_resource("mssql.instance", want)?, "not_configured")?
+    let r = m.apply_resource("mssql.instance", want)?
+    status_is("POLYBASE as SYSTEM", r, "error")?
+    expect("POLYBASE as SYSTEM: the error does not say what to do: " + r.message, r.message.contains("POLYBASE") && r.message.contains("SYSTEM"))?
+    expect("setup ran for POLYBASE as SYSTEM", setup_runs(m)? == runs)
 }
 
 fn run(lab: Lab) -> Result[bool, string] {
@@ -261,6 +292,10 @@ fn run(lab: Lab) -> Result[bool, string] {
     if let Err(e) = agent_left(m, "mssql.availability_group", [ag, ag, ag, ag]) { bad.push(e) }
     lab.log("mssql.instance: a feature that setup did not record is an error, and setup runs once")
     if let Err(e) = feature_not_recorded(m) { bad.push(e) }
+    lab.log("mssql.instance: a feature that is not completely installed is an error")
+    if let Err(e) = feature_incomplete(m) { bad.push(e) }
+    lab.log("mssql.instance: POLYBASE on an existing engine is refused for SYSTEM")
+    if let Err(e) = polybase_refused(m) { bad.push(e) }
     if !bad.is_empty() { return Err(bad.join("; ")) }
     Ok(true)
 }
