@@ -334,7 +334,7 @@ fn remove(name: string, home: string, remove_home: bool) -> Result[unit, string]
     // home it refuses to remove. / is the home of accounts without one.
     if remove_home && home != "" && home != "/" && fs::lexists(home) {
         let why = if out.stderr.trim() == "" { "" } else { ": " + out.stderr.trim() }
-        return Err("user " + name + " is deleted, but its home directory " + home + " is still there and has to be removed by hand" + why)
+        return Err("user " + name + " is deleted, but its home directory " + home + " is still there. Check it before you remove it by hand, and keep it when it is a shared system directory" + why)
     }
     Ok(())
 }

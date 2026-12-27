@@ -84,21 +84,34 @@ fn release_tags() -> Result[List[string], string] {
     Err(what + " failed: " + last + hint)
 }
 
-// The newest tagged release that satisfies the range. A pre-release counts
-// only when the range names one, as in npm. :msi and :winget take the newest
-// one that offers an MSI (7.7 ships only zip files and MSIX).
+// Whether release `v` can satisfy a range on this channel. PowerShell builds
+// every pre-release (-preview.N, -rc.N) as the preview product and every
+// other release as the stable one: each has its own MSI root and its own
+// distro package. So a release of the other product would change that install
+// and never the one check reads. An archive goes into the root it is given,
+// so there the stable channel takes any release that the range names.
+fn on_channel(params: Value, how: string, v: string) -> bool {
+    if preview(params) { return v.contains("-") }
+    how == "zip" || how == "tarball" || !v.contains("-")
+}
+
+// The newest tagged release of the channel that satisfies the range. A
+// pre-release counts only when the range names one, as in npm. :msi and
+// :winget take the newest one that offers an MSI (7.7 ships only zip files
+// and MSIX).
 fn resolve_range(params: Value, how: string) -> Result[string, string] {
     let want = common::param_str(params, "version", "")
-    let tags = release_tags()?
-    let newest = vrange::pick("pwsh_installed", tags, want, "PowerShell's release tags")?
+    let channel = common::param_str(params, "channel", "stable")
+    let tags = release_tags()?.filter(|t| on_channel(params, how, t))
+    let newest = vrange::pick("pwsh_installed", tags, want, "channel :" + channel + " in PowerShell's release tags")?
     common::version_chars("the resolved release", newest)?
     if (how != "msi" && how != "winget") || has_msi(newest)? { return Ok(newest) }
     let older = tags.filter(|t| t != newest && vrange::satisfies("pwsh_installed", t, want, "PowerShell's release tags").unwrap_or(false))
     if let Some(v) = newest_with_msi(older)? {
-        log::info("PowerShell " + newest + " is the newest release in the range '" + want + "', but it has no MSI. Method :" + how + " installs " + v + ", the newest release in the range with an MSI. Use method :zip to install " + newest)
+        log::info("PowerShell " + newest + " is the newest release in the range '" + want + "' on channel :" + channel + ", but it has no MSI. Method :" + how + " installs " + v + ", the newest release in the range with an MSI. Use method :zip to install " + newest)
         return Ok(v)
     }
-    Err("no PowerShell release in the range '" + want + "' has an MSI, which methods :msi and :winget need. Use method :zip to install " + newest + ", the newest release in the range, or a range that holds a release with an MSI")
+    Err("no PowerShell release in the range '" + want + "' on channel :" + channel + " has an MSI, which methods :msi and :winget need. Use method :zip to install " + newest + ", the newest release in the range, or a range that holds a release with an MSI")
 }
 
 // The current release of the channel (common::latest_release). A lookup
@@ -165,16 +178,21 @@ fn latest_with_msi(params: Value, how: string, newest: string) -> Result[string,
     Err("no stable PowerShell release up to " + newest + " offers an MSI; use method :zip")
 }
 
+// An explicit url is what the archive and MSI methods install, whatever the
+// range or the channel.
+fn from_url(params: Value, how: string) -> bool {
+    (how == "msi" || how == "zip" || how == "tarball") && common::param_str(params, "url", "") != ""
+}
+
 // The params with "latest" replaced by the release it resolves to, so every
 // helper below sees a concrete version. Removal needs no release: it removes
 // whatever build is there, so it never touches the network.
 fn effective(params: Value, how: string, present: bool) -> Result[Value, string] {
     if wants_range(params) {
         range_root(params, how)?
-        // An explicit url is what the archive and MSI methods install, so
-        // there is nothing to resolve; removal removes whatever is there.
-        let archive_like = how == "msi" || how == "zip" || how == "tarball"
-        if !present || (archive_like && common::param_str(params, "url", "") != "") { return Ok(params) }
+        // With an explicit url there is nothing to resolve; removal removes
+        // whatever is there.
+        if !present || from_url(params, how) { return Ok(params) }
         let m = params.as_map().unwrap_or(#{})
         m.insert("version", Value::String(resolve_range(params, how)?))
         return Ok(Value::Map(m))
@@ -558,10 +576,12 @@ fn comparison_params(params: Value, how: string, present: bool) -> Result[Value,
     effective(params, how, present)
 }
 
-fn version_matches(params: Value, p: Value, binary: string, current: string) -> Result[bool, string] {
+fn version_matches(params: Value, p: Value, how: string, binary: string, current: string) -> Result[bool, string] {
     if current == "" { return Ok(false) }
     // A resolved "latest" is a floor. Never downgrade a newer hotfix.
     if wants_latest(params) { return Ok(common::version_ok(current, version(p)?, true)) }
+    // An archive root can hold a build of the other channel.
+    if wants_range(params) && !from_url(params, how) && !on_channel(params, how, current) { return Ok(false) }
     vrange::satisfies("pwsh_installed", current, common::param_str(params, "version", ""), binary + "'s $PSVersionTable.PSVersion")
 }
 
@@ -576,7 +596,7 @@ fn check(params: Value) -> Result[CheckResult, string] {
         if current == "" { return Ok(CheckResult::AlreadyConfigured) }
         return Ok(CheckResult::NotConfigured)
     }
-    if !version_matches(params, p, binary, current)? { return Ok(CheckResult::NotConfigured) }
+    if !version_matches(params, p, how, binary, current)? { return Ok(CheckResult::NotConfigured) }
     let link = common::param_str(params, "symlink", "")
     if how == "tarball" && link != "" && fs::read_link(link).unwrap_or("") != binary {
         return Ok(CheckResult::NotConfigured)
@@ -592,7 +612,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let link = common::param_str(params, "symlink", "")
     if present && how == "tarball" && link != "" {
         let binary = target_binary(candidate, how)?
-        if version_matches(params, candidate, binary, installed_version(binary)?)? {
+        if version_matches(params, candidate, how, binary, installed_version(binary)?)? {
             if fs::lexists(link) && fs::read_link(link).is_err() {
                 return Err("refusing to replace a non-symlink at " + link)
             }
