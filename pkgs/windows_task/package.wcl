@@ -383,4 +383,54 @@ package "windows_task" {
       properties { path = "\\" ensure = :absent }
     }
   }
+
+  test "task_server2022" {
+    description = "On Server 2022 a task with triggers, a task with a stored password and a task folder converge, and a task is removed"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "mkdir C:\\cw-task-2022 & icacls C:\\cw-task-2022 /grant *S-1-5-32-545:(OI)(CI)M & net user cwtask22 Wv-Pa55w0rd1 /add & schtasks /create /tn cw2022-gone /tr cmd.exe /sc onstart /ru SYSTEM /f"
+    verify = "tests/task_2022_verify.ws"
+
+    step "triggers" {
+      description = "Create a SYSTEM task with three triggers in a new folder"
+      resource = "task"
+      properties {
+        name = "triggers"
+        folder = "\\cw2022\\new"
+        description = "three triggers"
+        time_limit = 1h
+        actions = [{ path: "cmd.exe", arguments: "/c rem" }]
+        triggers = [
+          { type: "daily", at: "03:00", repeat_every: "15min", repeat_for: "8h" },
+          { type: "monthly", at: "05:00", days: [1, "last"] },
+          { type: "startup", delay: "90s" }
+        ]
+      }
+    }
+
+    step "password_account" {
+      description = "Run as a local user with a stored password; the user lacks the batch logon right"
+      resource = "task"
+      properties {
+        name = "password"
+        folder = "\\cw2022"
+        user = ".\\cwtask22"
+        password = "Wv-Pa55w0rd1"
+        password_revision = "1"
+        actions = [{ path: "cmd.exe", arguments: "/c whoami > C:\\cw-task-2022\\who.txt" }]
+      }
+    }
+
+    step "gone" {
+      description = "Remove a seeded task"
+      resource = "task"
+      properties { name = "cw2022-gone" ensure = :absent }
+    }
+
+    step "folder" {
+      description = "Create a folder"
+      resource = "folder"
+      properties { path = "\\cw2022-folder" }
+    }
+  }
 }

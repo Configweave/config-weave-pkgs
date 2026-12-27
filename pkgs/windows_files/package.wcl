@@ -806,4 +806,42 @@ package "windows_files" {
       properties { path = "C:\\weave-xml\\ini.xml" xpath = "/ConfigurationSettings/ThreadPool" value = "1" }
     }
   }
+
+  test "files_server2022" {
+    description = "On Server 2022 a file, a template, a directory, exact NTFS rules and a link converge"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    setup = "mkdir C:\\weave-files-2022\\exact & echo old> C:\\weave-files-2022\\drift.txt & icacls C:\\weave-files-2022\\exact /grant *S-1-5-32-546:(OI)(CI)F"
+    verify = "tests/files_2022_verify.ws"
+
+    step "dir" {
+      description = "Create a directory"
+      resource = "directory"
+      properties { path = "C:\\weave-files-2022\\new" }
+    }
+
+    step "drift_file" {
+      description = "Replace the stale content of a seeded file"
+      resource = "file"
+      properties { path = "C:\\weave-files-2022\\drift.txt" content = "new content\n" }
+    }
+
+    step "rendered" {
+      description = "Render a template with CRLF line endings"
+      resource = "template"
+      properties { path = "C:\\weave-files-2022\\rendered.txt" template = "host={{ host }}\n" vars = { host: "weave" } line_endings = :crlf }
+    }
+
+    step "exact_rules" {
+      description = "Leave exactly the listed rules, removing a seeded Guests rule"
+      resource = "permissions"
+      properties { path = "C:\\weave-files-2022\\exact" acl = ["NT AUTHORITY\\SYSTEM:FullControl", "BUILTIN\\Administrators:FullControl"] acl_mode = :exact }
+    }
+
+    step "link" {
+      description = "Create a symbolic link to a directory"
+      resource = "symlink"
+      properties { path = "C:\\weave-files-2022\\link" target = "C:\\weave-files-2022\\exact" }
+    }
+  }
 }

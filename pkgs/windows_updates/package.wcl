@@ -376,4 +376,20 @@ package "windows_updates" {
       }
     }
   }
+
+  test "updated_server2022" {
+    description = "On Server 2022 updated installs pending Defender definition updates through the SYSTEM task"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    verify = "tests/updated_verify.ws"
+
+    step "definitions" {
+      description = "Install the pending definition updates"
+      resource = "updated"
+      properties {
+        query = "IsInstalled=0 and IsHidden=0 and Type='Software' and CategoryIDs contains 'e0789628-ce08-4437-be74-2495b842f43b'"
+        source = :windows_update
+      }
+    }
+  }
 }

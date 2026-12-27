@@ -359,6 +359,39 @@ package "windows_account" {
     }
   }
 
+  test "local_accounts_server2022" {
+    description = "On Server 2022 a local user, a group and a membership converge"
+    template = "x86_64/windows-server-2022"
+    group = "win2022"
+    verify = "tests/accounts_verify.ws"
+
+    step "ops_group" {
+      description = "Create the weave-ops local group"
+      resource = "local_group"
+      properties { name = "weave-ops" description = "config-weave test group" }
+    }
+
+    step "svc_user" {
+      description = "Create the weave-svc local user"
+      resource = "local_user"
+      properties {
+        name = "weave-svc"
+        password = "Qx7!vTr9pLm2#Zk4"
+        full_name = "Weave Service"
+        description = "config-weave test account"
+        password_never_expires = true
+        account_never_expires = true
+      }
+    }
+
+    step "svc_in_ops" {
+      description = "Put weave-svc into weave-ops"
+      resource = "local_group_member"
+      requires = ["ops_group", "svc_user"]
+      properties { group = "weave-ops" member = "weave-svc" }
+    }
+  }
+
   // The AD resources against a real directory: one server promoted to a
   // DC by plain PowerShell. Users, groups and memberships converge, have
   // drift seeded behind their backs (password, display name, enabled, OU,

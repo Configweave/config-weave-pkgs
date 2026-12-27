@@ -1695,7 +1695,9 @@ port to a protocol without ports needs `local_port = "any"` (or
 `remote_port` a port with `protocol = :any`, `:icmpv4` or `:icmpv6` is an
 error now, and nothing is changed. Such a step used to ignore the port, so the
 rule was wider than the step read. Write `any` as the port or leave it empty,
-or use `:tcp` or `:udp`. A step with `ensure = :absent` still deletes the rule.
+or use `:tcp` or `:udp`. When the rule on the machine has a port limit, only
+`any` works: an empty port is an error then. A step with `ensure = :absent`
+still deletes the rule.
 
 ### `windows_defender`
 
@@ -1994,11 +1996,15 @@ seconds; one declaring `template` provisions a full **VM**, which is what
 anything needing a real init system, its own kernel, a reboot or a Windows
 guest uses. An unfiltered `just test` runs both kinds plus the scenarios, so
 it needs vmlab with the `x86_64/alpine-3.23`, `x86_64/debian-13`,
-`x86_64/fedora-44`, `x86_64/ubuntu-24.04` and `x86_64/windows-server-2025`
-templates. Filter to a package or `package:test` while iterating — the
+`x86_64/fedora-44`, `x86_64/ubuntu-24.04`, `x86_64/windows-server-2025` and
+`x86_64/windows-server-2022` templates. Filter to a package or `package:test` while iterating — the
 container tests need no template at all. That is why `just test` sits outside
 `ci::check`: it is KVM-bound and slow, so convergence stays a deliberate human
 action and the merge bar does not claim to prove it.
+
+The Windows and SQL Server tests run on Windows Server 2025. Each of these
+packages also has at least one small test on Windows Server 2022, with `2022`
+in its name. No test runs on a Windows client or on an older server.
 
 A Windows test also needs a Windows build of config-weave to copy into the
 guest. config-weave finds the installed release exe at

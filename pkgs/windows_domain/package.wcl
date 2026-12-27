@@ -196,6 +196,33 @@ package "windows_domain" {
     }
   }
 
+  test "workgroup_change_server2022" {
+    description = "On Server 2022 the membership facts read back, and moving to another workgroup reports reboot_required"
+    template = "x86_64/windows-server-2022"
+    verify = "tests/workgroup_change_verify.ws"
+
+    gather "membership" {
+      description = "Membership facts of an unjoined server"
+      from = "membership"
+      expect {
+        part_of_domain = false
+        workgroup = "WORKGROUP"
+        domain = ""
+        netbios_name = ""
+        is_dc = false
+        role = "standalone_server"
+        fsmo_known = true
+      }
+    }
+
+    step "to_testwg" {
+      description = "Move from WORKGROUP to TESTWG"
+      resource = "workgroup_member"
+      expect = "reboot_required"
+      properties { workgroup_name = "TESTWG" }
+    }
+  }
+
   // Multi-VM, reboot-driven test of the whole DC lifecycle over a declared
   // vmlab lab (forest root serving DNS, an additional DC, a member server,
   // and a second forest). The driver brings each VM up by name and applies

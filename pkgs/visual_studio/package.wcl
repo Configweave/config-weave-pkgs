@@ -210,4 +210,22 @@ package "visual_studio" {
       }
     }
   }
+
+  test "install_server2022" {
+    description = "On Server 2022 Build Tools 2022 installs from the Microsoft bootstrapper"
+    template = "x86_64/windows-server-2022"
+    memory = "8GiB"
+    verify = "tests/install_verify.ws"
+
+    step "build_tools" {
+      description = "Build Tools 2022 with the MSBuild workload, channel_url matching the release channel"
+      resource = "instance"
+      properties {
+        version = "17"
+        product = :build_tools
+        workloads = ["Microsoft.VisualStudio.Workload.MSBuildTools"]
+        channel_url = "https://aka.ms/vs/17/release/channel"
+      }
+    }
+  }
 }

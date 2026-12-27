@@ -1,0 +1,19 @@
+// vmlab lab for the windows_storage scenario `data_disk_server2022`: one
+// Windows Server 2022 machine with one blank data disk besides its system disk.
+
+import <vmlab.wcl>
+
+lab "cw-windows-storage-2022" {
+
+  // A guest agent refresh that fails leaves the agent unable to answer the
+  // first exec; keep the agent the template sealed.
+  agent_update = false
+
+  vm "disk22" {
+    template = "x86_64/windows-server-2022"
+    cpus     = 2
+    memory   = 4GiB
+    nic { nat = true }
+    disk "data1" { size = 4GiB }
+  }
+}
