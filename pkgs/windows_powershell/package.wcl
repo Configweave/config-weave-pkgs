@@ -94,7 +94,7 @@ package "windows_powershell" {
     param "explorer_context_menu" { description = "MSI ADD_EXPLORER_CONTEXT_MENU_OPENPOWERSHELL: add the Open PowerShell here shell item" type = "bool" default = false }
     param "file_context_menu" { description = "MSI ADD_FILE_CONTEXT_MENU_RUNPOWERSHELL: add the Run with PowerShell shell item" type = "bool" default = false }
     param "microsoft_update" { description = "MSI USE_MU and ENABLE_MU: receive PowerShell updates through Microsoft Update" type = "bool" default = false }
-    param "symlink" { description = "Linux :tarball only — link to the extracted pwsh. An empty path skips the link. When the version matches, a missing or misdirected link is repaired without downloading the archive. :absent removes it only when it points into the root" type = "string" default = "" }
+    param "symlink" { description = "Linux :tarball only — link to the extracted pwsh. An empty path skips the link. With :present, an existing path must be a symbolic link or apply fails before downloading or changing anything. When the version matches, a missing or misdirected link is repaired without downloading the archive. :absent removes it only when it points into the root" type = "string" default = "" }
   }
 
   // Enable-PSRemoting configures the endpoint of whichever edition runs it,

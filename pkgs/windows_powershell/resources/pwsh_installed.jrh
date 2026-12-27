@@ -623,14 +623,15 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let present = common::want_present(params)?
     version(params)?
     exact_on_channel(params, how, present)?
-    let candidate = comparison_params(params, how, present)?
     let link = common::param_str(params, "symlink", "")
-    if present && how == "tarball" && link != "" {
+    let manage_link = present && how == "tarball" && link != ""
+    if manage_link && fs::lexists(link) && fs::read_link(link).is_err() {
+        return Err("refusing to replace a non-symlink at " + link)
+    }
+    let candidate = comparison_params(params, how, present)?
+    if manage_link {
         let binary = target_binary(candidate, how)?
         if version_matches(params, candidate, how, binary, installed_version(binary)?)? {
-            if fs::lexists(link) && fs::read_link(link).is_err() {
-                return Err("refusing to replace a non-symlink at " + link)
-            }
             return ensure_link(binary, link)
         }
     }
