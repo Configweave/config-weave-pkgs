@@ -62,7 +62,7 @@ now fail if they cannot verify or apply the requested state.
   their products are installed.
 - **Windows update schedules** — Registry timestamps replace the old files.
   Expect `windows_updates.updated`, `windows_packages.chocolatey_updated`
-  and `windows_packages.winget_cache_updated` to check for updates again. This
+  and `windows_packages.winget_cache_updated` to run again. This also
   applies to `windows_powershell` steps `modules_updated` and `help_updated`
   on Windows unless you set `stamp_path`.
 
@@ -70,8 +70,7 @@ now fail if they cannot verify or apply the requested state.
 
 - Across Linux packages, Git and Subversion, `check` warns and reports
   the step as unconfigured if an earlier step could supply a missing
-  prerequisite.
-  `apply` fails if they are still missing when needed.
+  prerequisite. `apply` fails if it is still missing when needed.
 - **linux_files and linux_kde** — Writes through file symlinks and edits
   to KDE configuration files normally replace the target. Other hard links
   keep the old content. A failed replacement leaves the old file or no file.
@@ -88,7 +87,8 @@ now fail if they cannot verify or apply the requested state.
   host files with ownership and mode set before replacement.
 - **linux_accounts** — `sudoers_user` now maps `john.doe` to
   `/etc/sudoers.d/john^doe`. Migration fails if the old file is unreadable,
-  contains a NUL byte or mixes the user's rule with other directives or users.
+  contains a NUL byte or includes anything besides that user's single rule,
+  comments and blank lines.
   `user` fails if `remove_home = true` leaves the home behind. It accepts
   `groups`, `groups_mode`, `comment`, `password_hash`, `expires`, `locked`
   and `create_home`.
