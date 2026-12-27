@@ -1,21 +1,16 @@
-// Following symlinks on the way to a file in a user's tree, from an engine
-// that usually runs as root.
+// Which symlinks are followed on the way to a file in a user's tree.
 //
 // linux_ssh, linux_kde and git each carry this file, because a package is
 // vendored on its own: keep the three copies the same.
 //
-// The rule: a symlink that belongs to root or to the account config-weave
-// runs as is followed. A symlink of anyone else is followed only when the
-// directory it leads to belongs to the owner of the link, who can then
-// change the files there without config-weave too (a ~/.config or
-// ~/.gitconfig kept in a dotfiles directory, for example). Every other
-// symlink is an error naming it. The whole path is walked, and so is the
-// target of each link.
+// A symlink that belongs to root or to the account config-weave runs as is
+// followed. A symlink of anyone else is followed only when the directory it
+// leads to belongs to the owner of the link (a ~/.config or ~/.gitconfig kept
+// in a dotfiles directory, for example). Every other symlink is an error
+// naming it. The whole path is walked, and so is the target of each link.
 //
-// resolve returns the path with every link replaced, and callers read and
-// write that path, never the one they were given. Paths are checked before
-// they are opened, not while: a directory that its owner replaces with a
-// link between the last check and the open is still followed.
+// resolve returns the path with every link replaced. Callers read and write
+// that path, never the one they were given.
 use value
 use fs
 use path
