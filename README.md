@@ -2012,11 +2012,13 @@ just docs
 ```
 
 Run the [convergence tests](AGENTS.md#test-resource-changes) for each
-resource you add or change. A test declaring `image` uses a **container**
-and needs a container engine or vmlab. A test declaring `template`
-provisions a full **VM**, which is what
-anything needing a real init system, its own kernel, a reboot or a Windows
-guest uses. An unfiltered `just test` runs both kinds plus the scenarios, so
+resource you add or change.
+
+Every test runs in a disposable vmlab instance and requires KVM. For a
+**container** test declaring `image`, vmlab boots the OCI image in a
+micro-VM. A test declaring `template` provisions a full **VM** for tests
+that need a real init system, their own kernel, a reboot or a Windows guest.
+An unfiltered `just test` runs both kinds plus the scenarios, so
 it needs vmlab with the `x86_64/alpine-3.23`, `x86_64/debian-13`,
 `x86_64/fedora-44`, `x86_64/ubuntu-24.04`, `x86_64/windows-server-2025` and
 `x86_64/windows-server-2022` templates. Filter to a package or `package:test`

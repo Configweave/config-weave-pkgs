@@ -31,25 +31,26 @@ run on a machine with the tools. For example, from the repository root:
 config-weave test . linux_files:template_renders
 ```
 
-Use a container engine or vmlab for `image` tests. Full Linux and Windows
-VM tests (`template`) and multi-VM scenarios need vmlab, KVM and the
-specified templates. See [Development](README.md#development) for Windows
-guest requirements. Avoid unfiltered runs, which include every test and
-scenario. The `mssql:win_bi` scenario alone can take about an hour.
+Every test requires vmlab and KVM. Tests declaring `image` boot an OCI
+image in a micro-VM and need no template. Tests declaring `template` and
+multi-VM scenarios also need the templates they name. See
+[Development](README.md#development) for Windows guest requirements.
+Avoid unfiltered runs, which include every test and scenario. The
+`mssql:win_bi` scenario alone can take about an hour.
 
 Keep setup small because package installs can take minutes.
 `config-weave check` and the test runner check all steps against the initial
-state. During `config-weave apply`, each step is checked after the steps it `requires` have
-run. The test protocol applies twice to verify idempotence, so do not add
-a duplicate step. Include each test's summary and any failures in the
-pull request.
+state. During `config-weave apply`, each step is checked after the steps
+it `requires` have run. The test protocol applies twice to verify
+idempotence, so do not add a duplicate step. Include each test's summary
+and any failures in the pull request.
 
 ## GitHub checks and releases
 
-Merge `next` into `main` after GitHub checks pass.
-[The release workflow](.github/workflows/release.yml) runs validation on
-manual dispatch and pushes to `release/**` and `main`. It does not run
-automatically on pull requests or pushes to `next`.
+Manually run the [Release workflow](.github/workflows/release.yml) on
+`next` and merge `next` into `main` after GitHub checks pass. The workflow
+runs validation on manual dispatch and pushes to `release/**` and `main`.
+It does not run automatically on pull requests or pushes to `next`.
 
 Only pushes to `main` also run the version job. Once checks pass, the
 workflow tags HEAD and publishes a GitHub release if the HEAD commit
