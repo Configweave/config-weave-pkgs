@@ -420,9 +420,11 @@ Local users, groups and per-user sudo rules. 3 resources:
   `john.doe` finds its rule there by the name in it, and moves it to the new
   file or removes it. A `:present` step for `john_doe` moves that rule to
   `john^doe` before it writes its own, and an `:absent` step for `john_doe`
-  leaves it alone. A file edited by hand, where the rule of `john.doe` stands
-  next to a rule of `john_doe` or after any other rule, is an error for the
-  user whose step would lose a rule: split it by hand.
+  leaves it alone. The old file is moved or removed only when it holds that
+  one rule and nothing else but comments and empty lines. When it holds more,
+  such as a `Defaults` line or a rule of another user, both check and apply
+  end with an error that names the file, and nothing is changed: move the
+  other lines to a file of their own by hand.
   The rule is checked with `visudo -cf` under a name sudo ignores and only
   then renamed into place, so an invalid rule never goes live. `user` may be
   `%group`.
