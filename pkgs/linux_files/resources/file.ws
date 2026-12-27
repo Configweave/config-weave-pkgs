@@ -75,7 +75,7 @@ fn download_opts(size: int, sha: string, retries: int) -> Value {
 // before it has its mode. An interrupted run leaves at most that directory,
 // which the next attempt deletes before it starts.
 fn download(url: string, p: string, params: Value, opts: Value) -> Result[unit, string] {
-    let real = common::real_path(p)?
+    let real = common::write_target(p)?
     let dir = common::private_dir_for(p, real)?
     let done = fetch(url, path::join(dir, "download"), p, real, params, opts)
     fs::delete_dir(dir).unwrap_or(())

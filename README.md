@@ -150,8 +150,9 @@ modes. 9 resources and 2 gatherers:
   renamed into place, so other users cannot read content that `mode` closes
   to them, and a step that fails leaves the old file, or no file. The old
   file's owner, group and mode (those of the target, when `path` is a
-  symlink) are kept unless `mode`/`owner`/`group` say otherwise. Another hard
-  link of the file keeps the old content. A download
+  symlink) are kept unless `mode`/`owner`/`group` say otherwise. A symlink to
+  something that is not a regular file is an error. Another hard link of the
+  file keeps the old content. A download
   goes to a private directory `.<name>.cw-tmp` beside the target, is
   verified against `size` and `sha256` before it replaces anything, and a
   failed or short download is retried (`retries`, default 3), so an

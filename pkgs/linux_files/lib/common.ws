@@ -279,6 +279,17 @@ fn real_path(p: string) -> Result[string, string] {
     Ok(if real == "" { "/" } else { real })
 }
 
+// The path to write for `p`: real_path, or an Err when `p` is a symlink to
+// something that is not a regular file. A rename would replace a device or a
+// named pipe there.
+fn write_target(p: string) -> Result[string, string] {
+    let real = real_path(p)?
+    if fs::read_link(p).is_ok() && fs::lexists(real) && !fs::is_file(real) {
+        return Err(p + " is a symlink to " + real + ", which is not a regular file")
+    }
+    Ok(real)
+}
+
 // An owner or group for fs::write_with. getent knows the accounts of every
 // name service of the host. fs::write_with itself takes a numeric id, and
 // looks a name up when there is no getent.
@@ -339,7 +350,7 @@ fn install_tmp(tmp: string, p: string, real: string, a: Attrs) -> Result[unit, s
 // followed first, and one that appears after that is an error. Only a target
 // that nothing can be renamed over (see in_place) is written directly.
 fn write_file(p: string, text: string, a: Attrs) -> Result[unit, string] {
-    let real = real_path(p)?
+    let real = write_target(p)?
     let opts: Map[string, Value] = #{ "follow_symlinks": Value::String("never") }
     if a.owner != "" { opts.insert("owner", principal("owner", "passwd", a.owner)?) }
     if a.group != "" { opts.insert("group", principal("group", "group", a.group)?) }
@@ -353,7 +364,7 @@ fn write_file(p: string, text: string, a: Attrs) -> Result[unit, string] {
             apply_attrs(real, a)?
             return fs::write_with(real, text, Value::Map(#{ "follow_symlinks": Value::Bool(false) }))
         }
-        if replace_unopened(tmp, real, text, opts).is_ok() { return Ok(()) }
+        if fs::read_link(p).is_err() && replace_unopened(tmp, real, text, opts).is_ok() { return Ok(()) }
     }
     done
 }

@@ -61,6 +61,11 @@ fn verify_private() -> Result[unit, string] {
     for f in ["link-new", "link-keep", "link-download", "link-bad", "link-bad-download"] {
         expect(f, fs::read_link(d + f)?, "/srv/cw-targets/" + f)?
     }
+    for f in ["link-pipe", "link-pipe-line", "link-pipe-download"] {
+        expect(f, fs::read_link(d + f)?, "/srv/cw-targets/pipe")?
+    }
+    expect("pipe", sh("stat -c %F /srv/cw-targets/pipe")?, "fifo")?
+    expect("pipe content", sh("timeout 1 cat /srv/cw-targets/pipe || true")?, "")?
     for f in ["link-bad", "link-bad-download"] {
         if fs::lexists("/srv/cw-targets/" + f) { return Err("a failed step left /srv/cw-targets/" + f) }
     }

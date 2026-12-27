@@ -2,7 +2,7 @@ package "linux_files" {
   description = "Manage Linux filesystem state"
 
   resource "file" {
-    description = "Ensure a file exists with exact content or fetched from a URL, or is absent. Content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes. Another hard link of the file keeps the old content. Content that is not valid UTF-8 counts as drift and is replaced. Check runs no shell command unless mode, owner or group is set."
+    description = "Ensure a file exists with exact content or fetched from a URL, or is absent. Content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes; a target that is not a regular file is an error. Another hard link of the file keeps the old content. Content that is not valid UTF-8 counts as drift and is replaced. Check runs no shell command unless mode, owner or group is set."
     script = "resources/file.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
@@ -25,7 +25,7 @@ package "linux_files" {
   }
 
   resource "template" {
-    description = "Render a Tera template to a file with exact content, or ensure the file is absent. Rendered content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes. Another hard link of the file keeps the old content. Existing content that differs, or is not valid UTF-8, is drift"
+    description = "Render a Tera template to a file with exact content, or ensure the file is absent. Rendered content is written to a new temp file beside the target, which gets its owner, group and mode before it is renamed into place, so other users cannot read content that mode closes to them, and a step that fails leaves the old file, or no file. The old file's owner, group and mode are kept unless mode/owner/group say otherwise. A symlink at path is written through, and its target keeps the same attributes; a target that is not a regular file is an error. Another hard link of the file keeps the old content. Existing content that differs, or is not valid UTF-8, is drift"
     script = "resources/template.ws"
     concurrency = "parallel"
     param "path" { description = "Absolute file path (no .. segments)" type = "string" required = true }
@@ -636,6 +636,9 @@ chown 65534:65534 /srv/cw-targets/link-keep /srv/cw-targets/link-download
 chmod 600 /srv/cw-targets/link-keep
 chmod 640 /srv/cw-targets/link-download
 for f in link-new link-keep link-download link-bad link-bad-download; do ln -s "/srv/cw-targets/$f" "$f"; done
+mkfifo /srv/cw-targets/pipe
+for f in link-pipe link-pipe-line link-pipe-download; do ln -s /srv/cw-targets/pipe "$f"; done
+nohup sh -c 'exec 3<>/srv/cw-targets/pipe; sleep 600' >/dev/null 2>&1 &
 cat > /srv/server.py <<'PY'
 import glob, http.server, os, time
 log = open("/srv/server.log", "a", buffering=1)
@@ -735,6 +738,27 @@ SETUP
       resource = "file"
       expect = "error"
       properties { path = "/srv/cw-private/link-bad-download" url = "http://127.0.0.1:8080/payload" sha256 = "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b" mode = "0600" owner = "cw-no-such-user" }
+    }
+
+    step "link_pipe" {
+      description = "A symlink to a named pipe is an error, and the pipe stays"
+      resource = "file"
+      expect = "error"
+      properties { path = "/srv/cw-private/link-pipe" content = "new\n" }
+    }
+
+    step "link_pipe_line" {
+      description = "The same for a text edit"
+      resource = "line_in_file"
+      expect = "error"
+      properties { path = "/srv/cw-private/link-pipe-line" line = "new" }
+    }
+
+    step "link_pipe_download" {
+      description = "The same for a download"
+      resource = "file"
+      expect = "error"
+      properties { path = "/srv/cw-private/link-pipe-download" url = "http://127.0.0.1:8080/payload" sha256 = "d4e4877bac978b7952f0d544fc52ebff5411d351d129f1f056fa43f11da9af2b" }
     }
 
     step "link_keep" {
