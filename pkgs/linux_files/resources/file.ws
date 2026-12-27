@@ -75,16 +75,16 @@ fn download_opts(size: int, sha: string, retries: int) -> Value {
 // before it has its mode. An interrupted run leaves at most that directory,
 // which the next attempt deletes before it starts.
 fn download(url: string, p: string, params: Value, opts: Value) -> Result[unit, string] {
-    let dir = common::tmp_sibling(p)
-    common::private_dir(dir)?
-    let done = fetch(url, path::join(dir, "download"), p, params, opts)
+    let real = common::write_target(p)?
+    let dir = common::private_dir_for(p, real)?
+    let done = fetch(url, path::join(dir, "download"), p, real, params, opts)
     fs::delete_dir(dir).unwrap_or(())
     done
 }
 
-fn fetch(url: string, tmp: string, p: string, params: Value, opts: Value) -> Result[unit, string] {
+fn fetch(url: string, tmp: string, p: string, real: string, params: Value, opts: Value) -> Result[unit, string] {
     http::download(url, tmp, opts)?
-    common::install_tmp(tmp, p, common::attrs(params)?)
+    common::install_tmp(tmp, p, real, common::attrs(params)?)
 }
 
 fn check(params: Value) -> Result[CheckResult, string] {

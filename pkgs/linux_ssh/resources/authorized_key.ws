@@ -115,8 +115,7 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
         let text = common::read_user_file(p)?
         let next = rewrite(text, identity(key), "")
         if next != text {
-            links::still_real(path::parent(p))?
-            common::write_atomic(p, next)?
+            common::write_atomic(p, next, "", "")?
         }
         return Ok(ApplyResult::Success)
     }
@@ -134,10 +133,8 @@ fn apply(params: Value) -> Result[ApplyResult, string] {
     let text = common::read_user_file(p)?
     let next = rewrite(text, identity(key), key)
     links::still_real(d)?
-    if next != text || !existed { common::write_atomic(p, next)? }
+    if next != text || !existed || common::stat_line(p)? != "600 " + ids { common::write_atomic(p, next, ids, "0600")? }
     fs::chmod(d, Value::String("0700"))?
-    fs::chmod(p, Value::String("0600"))?
     common::chown_ids(d, ids)?
-    common::chown_ids(p, ids)?
     Ok(ApplyResult::Success)
 }
