@@ -234,12 +234,38 @@ fn win_adds_polybase(params: Value, added: List[string]) -> Result[bool, string]
     Ok(added.contains("POLYBASE") && common::win_instance_id(instance_name(params)?)?.starts_with("MSSQL16."))
 }
 
+// Whether setup recorded POLYBASE as completely installed.
+fn win_polybase_complete(params: Value) -> Result[bool, string] {
+    let have = registry::read(state_key(common::win_instance_id(instance_name(params)?)?), recorded_name("POLYBASE"))?
+    Ok(if let Some(v) = have { v.as_int().unwrap_or(1) == 1 } else { false })
+}
+
 fn win_refuse_polybase(params: Value, added: List[string]) -> Result[unit, string] {
     if !win_adds_polybase(params, added)? { return Ok(()) }
     let out = shell::powershell("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value", Value::Null)?
     if !out.success { return Err(common::cmd_error("reading the account of this run", out)) }
     if out.stdout.trim() != "S-1-5-18" { return Ok(()) }
-    Err("SQL Server 2022 setup cannot add POLYBASE to instance " + instance_name(params)? + " when it runs as SYSTEM, the account of this run: it fails and leaves the feature half installed. Setup was not started. Run config-weave once as an administrator account that is a sysadmin of the instance, or remove POLYBASE from 'features'")
+    Err(polybase_error(instance_name(params)?))
+}
+
+fn polybase_error(inst: string) -> string {
+    "SQL Server 2022 setup cannot add POLYBASE to instance " + inst + " when it runs as SYSTEM, the account of this run: it fails and leaves the feature half installed. Setup was not started. Run config-weave once as an administrator account that is a sysadmin of the instance, or remove POLYBASE from 'features'"
+}
+
+// The same for an engine that does not exist yet, where the version is only
+// known from setup.exe: SQL Server 2022 is 16.0. The machine must also be in
+// no domain. When any of this cannot be read, setup runs.
+fn win_refuse_new_polybase(params: Value, features: List[string], setup: string) -> Result[unit, string] {
+    let inst = instance_name(params)?
+    if !features.contains("POLYBASE") || win_has(inst, "SQL")? { return Ok(()) }
+    let out = shell::powershell("$ErrorActionPreference = 'Stop'; $v = (Get-Item -LiteralPath " + common::ps_q(setup) + ").VersionInfo; " +
+        "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq 'S-1-5-18' -and $v.FileMajorPart -eq 16 -and $v.FileMinorPart -eq 0 -and " +
+        "(Get-CimInstance Win32_ComputerSystem).PartOfDomain -eq $false", Value::Null)?
+    if !out.success {
+        log::info("cannot tell whether setup can install POLYBASE for this account: " + out.stderr.trim())
+        return Ok(())
+    }
+    if out.stdout.trim() == "True" { Err(polybase_error(inst)) } else { Ok(()) }
 }
 
 // --- features that setup does not record ---
@@ -544,10 +570,15 @@ fn win_config_ini(params: Value, features: List[string]) -> Result[string, strin
 
 // Runs setup.exe with `args`; 3010 means it wants a reboot. A URL is
 // downloaded and checked for the run (see common::microsoft_installer) and
-// deleted afterwards.
-fn win_run_setup(params: Value, args: string) -> Result[ApplyResult, string] {
+// deleted afterwards. `features` is what it installs, empty when that is not
+// known (config_file) or for an uninstall.
+fn win_run_setup(params: Value, args: string, features: List[string]) -> Result[ApplyResult, string] {
     let setup = common::require(params, "setup_path")?
     let got = common::microsoft_installer(setup, "sqlserver-setup.exe", common::param_str(params, "setup_sha256", ""), "setup_sha256")?
+    if let Err(e) = win_refuse_new_polybase(params, features, got[0]) {
+        if got[1] != "" { fs::delete_dir(got[1]).unwrap_or(()) }
+        return Err(e)
+    }
     let extra = common::param_str(params, "extra_args", "")
     let all = if extra != "" { args + " " + extra } else { args }
     let script = "$c = (Start-Process -FilePath " + common::ps_q(got[0]) + " -ArgumentList " + common::ps_q(all) + " -Wait -PassThru).ExitCode; exit $c"
@@ -566,7 +597,7 @@ fn win_install(params: Value, features: List[string]) -> Result[ApplyResult, str
     if cfg != "" {
         // A full ConfigurationFile.ini wins: pass it through and only add the EULA.
         log::info("running SQL Server setup for instance " + inst + " from " + cfg)
-        return win_run_setup(params, "/Q /IACCEPTSQLSERVERLICENSETERMS /ConfigurationFile=" + ini_value("config_file", cfg)?)
+        return win_run_setup(params, "/Q /IACCEPTSQLSERVERLICENSETERMS /ConfigurationFile=" + ini_value("config_file", cfg)?, [])
     }
     let ini = win_config_ini(params, features)?
     let dir = fs::temp_dir()?
@@ -578,7 +609,7 @@ fn win_install(params: Value, features: List[string]) -> Result[ApplyResult, str
     let file = path::join(dir, "ConfigurationFile.ini")
     fs::write(file, ini)?
     log::info("running SQL Server setup for instance " + inst + " (" + features.join(",") + ")")
-    let res = win_run_setup(params, "/ConfigurationFile=\"" + file + "\"")
+    let res = win_run_setup(params, "/ConfigurationFile=\"" + file + "\"", features)
     let cleanup = fs::delete_dir(dir)
     let r = res?
     cleanup?
@@ -628,6 +659,7 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
     let wanted = components(params)?
     let engine = wanted.contains("SQL")
     // Both refuse what setup cannot do, so they come before any change.
+    // win_run_setup does the same for POLYBASE on a new engine.
     let added = win_missing_features(params)?
     win_refuse_polybase(params, added)?
     if split[0].contains("SQL") && common::param_bool(params, "install_tools", true) && !tools_installed() {
@@ -652,6 +684,10 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
                 ", but config_file replaces the generated setup options, so config-weave cannot add only those features; add them to the instance yourself")
         }
         let r = win_install(params, features)?
+        // Setup leaves the engine running, and it sees PolyBase only once it
+        // has started again. The mark comes before anything that can fail, so
+        // that the next run restarts the engine then.
+        if win_adds_polybase(params, added)? && win_polybase_complete(params)? { common::restart_wanted(common::win_service_name(inst))? }
         if let Err(e) = win_features_recorded(params) {
             return Err(if r == ApplyResult::RebootRequired { e + " (setup also asks for a reboot)" } else { e })
         }
@@ -659,9 +695,6 @@ fn win_apply(params: Value) -> Result[ApplyResult, string] {
             if engine && common::param_bool(params, "install_tools", true) && !tools_installed() { win_install_tools(params)? }
             return Ok(r)
         }
-        // Setup leaves the engine running, and it sees PolyBase only once it
-        // has started again.
-        if win_adds_polybase(params, added)? { common::restart_wanted(common::win_service_name(inst))? }
     }
     if wanted.contains("OLAP") { as_apply(params)? }
     if !engine { return Ok(ApplyResult::Success) }
@@ -704,7 +737,7 @@ fn win_remove(params: Value) -> Result[ApplyResult, string] {
     let inst = instance_name(params)?
     let features = feature_list(params)?.join(",")
     log::info("uninstalling " + features + " from SQL Server instance " + inst)
-    win_run_setup(params, "/Q /ACTION=Uninstall /INSTANCENAME=" + ini_value("instance", inst)? + " /FEATURES=" + features)
+    win_run_setup(params, "/Q /ACTION=Uninstall /INSTANCENAME=" + ini_value("instance", inst)? + " /FEATURES=" + features, [])
 }
 
 // ==== Linux ==================================================================
