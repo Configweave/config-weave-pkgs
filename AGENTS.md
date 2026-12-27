@@ -42,8 +42,10 @@ To test both repos together, point `CONFIG_WEAVE` at a local build:
   then `git config core.sshCommand "ssh -o IdentitiesOnly=yes -i $HOME/.ssh/cw-pkgs.pub"`.
 - There is no affected-test selector: validation always covers every package,
   and it takes seconds.
-- GitHub CI runs only on pushes to `main` (`.github/workflows/release.yml`):
-  `just ci::check`, then a tag and GitHub release when HEAD carries
+- In `.github/workflows/release.yml`, manual runs and pushes to `release/**`
+  run only `just ci::check`. Pushes to `main` also run the version job.
+  After the check passes on a push to `main`, CI tags HEAD and publishes
+  a GitHub release when HEAD carries
   `pre-release: true` (vX.Y.Z-alpha) or `release: true` (vX.Y.Z).
 
 ## Convergence (required before merge)
