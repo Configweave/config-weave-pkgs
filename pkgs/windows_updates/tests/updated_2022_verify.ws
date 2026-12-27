@@ -16,5 +16,5 @@ fn verify(facts: Value) -> Result[bool, string] {
         "if (Get-ScheduledTask -TaskName config-weave-windows-updates -ErrorAction SilentlyContinue) {{ 'the update task is still registered' }}\n", Value::Null)?
     if !out.success { return Err("verify failed: " + out.stderr.trim()) }
     if out.stdout.trim() != "" { return Err(out.stdout.trim() + "; install.log: " + fs::read(log)?) }
-    Ok(true)
+    Err("temporary, install.log: " + fs::read(log)?)
 }
