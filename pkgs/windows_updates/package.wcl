@@ -377,11 +377,11 @@ package "windows_updates" {
     }
   }
 
-  // Setup runs tests/setup/busy.ps1: it starts another installer,
-  // which installs the pending definitions when the task of the step starts. Windows refuses the install of the step while
-  // that one runs, and verify wants the wait in the log. The script is carried
-  // on the setup line gzip+base64'd, because cmd /C would mangle it. After
-  // editing it, regenerate the line with
+  // Setup runs tests/setup/busy.ps1: it starts another installer, which
+  // installs the pending definitions when the task of the step starts. Windows
+  // refuses the install of the step while that one runs, and verify wants the
+  // wait in the log. The script is carried on the setup line gzip+base64'd,
+  // because cmd /C would mangle it. After editing it, regenerate the line with
   //   python3 pkgs/vsix/tests/setup/mksetup.py pkgs/windows_updates/tests/setup/busy.ps1
   test "updated_server2022" {
     description = "On Server 2022 updated waits while another installation runs, and no Defender definition update stays pending"
